@@ -1924,13 +1924,22 @@ Private Function DEMO_Sheet_DeleteOwned( _
 '
 ' RETURNS
 '   String
-'     Empty on success; otherwise "<number> | <source> | <description>" of the
-'     failed Delete, and of a failed DisplayAlerts write-back after " || "
+'     Empty on success; otherwise each failure as
+'     "<step>: <number> | <source> | <description>", joined by " || ". The
+'     steps are "DisplayAlerts read", "DisplayAlerts write", "Delete" and
+'     "DisplayAlerts write-back"; a skipped Delete and a setting that could
+'     not be written back are reported in words.
 '
 ' BEHAVIOR
-'   - Turns DisplayAlerts off for the Delete only, so Excel does not ask for
-'     confirmation, and writes back the value it read
-'   - Attempts the Delete once; Excel refuses to delete the last visible sheet
+'   - Reads DisplayAlerts, then turns it off for the Delete only, so Excel
+'     does not ask for confirmation; every step's failure is collected
+'   - Marks the write as attempted before making it, so the write-back runs
+'     whenever the write may have changed the setting
+'   - Attempts the Delete once, and only while the alerts are known to be off;
+'     otherwise it skips the Delete rather than risk a confirmation dialog
+'     during a rollback. Excel refuses to delete the last visible sheet.
+'   - Writes back the value it read. When that value could not be read, it
+'     reports that DisplayAlerts may have been left False instead of guessing.
 '
 ' ERROR POLICY
 '   Does not raise
@@ -1942,12 +1951,17 @@ Private Function DEMO_Sheet_DeleteOwned( _
 ' NOTES
 '   - Callers append a non-empty result to their saved error as a
 '     "Cleanup failure: " line
+'   - No test seam reaches the DisplayAlerts failure branches; Excel does not
+'     fail these accesses on its own in the certified hosts
 '
 ' HISTORY
 '   2026-11-14 - Added for #74.
+'   2026-12-07 - Checks the DisplayAlerts write, skips the Delete when the
+'                alerts may be on, and reports a setting it cannot write back
+'                (#223).
 '
 ' UPDATED
-'   2026-11-14
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -1958,6 +1972,8 @@ Private Function DEMO_Sheet_DeleteOwned( _
     Dim Failures        As String   'Collected failures
     Dim AlertsOn        As Boolean  'DisplayAlerts before the Delete
     Dim AlertsRead      As Boolean  'TRUE when AlertsOn was read
+    Dim AlertsWritten   As Boolean  'TRUE once the False write was attempted
+    Dim AlertsOff       As Boolean  'TRUE when the alerts are known to be off
     Dim FailNumber      As Long     'Error number of one step
     Dim FailSource      As String   'Error source of one step
     Dim FailDescription As String   'Error description of one step
@@ -1969,38 +1985,66 @@ Private Function DEMO_Sheet_DeleteOwned( _
 
         On Error Resume Next
 
-    'Suppress the confirmation prompt for this Delete only
+    'Read the alert setting so it can be written back
         Err.Clear
         AlertsOn = Application.DisplayAlerts
         FailNumber = Err.Number
+        FailSource = Err.Source
+        FailDescription = Err.Description
         AlertsRead = (FailNumber = 0)
+        If Not AlertsRead Then
+            Failures = DEMO_Sheet_AddFailure(Failures, "DisplayAlerts read", _
+                FailNumber, FailSource, FailDescription)
+        End If
 
+    'Suppress the confirmation prompt for this Delete only; mark the write
+    'before making it, so a partial write is still written back
+        AlertsWritten = True
         Err.Clear
         Application.DisplayAlerts = False
-
-    'Delete the owned worksheet once
-        Err.Clear
-        WS.Delete
         FailNumber = Err.Number
         FailSource = Err.Source
         FailDescription = Err.Description
-        If FailNumber <> 0 Then
-            Failures = CStr(FailNumber) & " | " & FailSource & " | " & FailDescription
+        If FailNumber = 0 Then
+            AlertsOff = True
+        Else
+            Failures = DEMO_Sheet_AddFailure(Failures, "DisplayAlerts write", _
+                FailNumber, FailSource, FailDescription)
+            AlertsOff = (AlertsRead And Not AlertsOn)
         End If
 
-    'Write back the alert setting that was read
-        If AlertsRead Then
+    'Delete the owned worksheet once, only while no prompt can appear
+        If AlertsOff Then
             Err.Clear
-            Application.DisplayAlerts = AlertsOn
+            WS.Delete
             FailNumber = Err.Number
             FailSource = Err.Source
             FailDescription = Err.Description
             If FailNumber <> 0 Then
-                If Len(Failures) > 0 Then
-                    Failures = Failures & " || "
+                Failures = DEMO_Sheet_AddFailure(Failures, "Delete", _
+                    FailNumber, FailSource, FailDescription)
+            End If
+        Else
+            Failures = DEMO_Sheet_JoinFailure(Failures, _
+                "Delete: skipped because DisplayAlerts could not be turned off")
+        End If
+
+    'Write back the alert setting, or report that it is unknown
+        If AlertsWritten Then
+            If AlertsRead Then
+                Err.Clear
+                Application.DisplayAlerts = AlertsOn
+                FailNumber = Err.Number
+                FailSource = Err.Source
+                FailDescription = Err.Description
+                If FailNumber <> 0 Then
+                    Failures = DEMO_Sheet_AddFailure(Failures, "DisplayAlerts write-back", _
+                        FailNumber, FailSource, FailDescription)
                 End If
-                Failures = Failures & "DisplayAlerts: " & CStr(FailNumber) & _
-                    " | " & FailSource & " | " & FailDescription
+            Else
+                Failures = DEMO_Sheet_JoinFailure(Failures, _
+                    "DisplayAlerts write-back: the earlier value is unknown; " & _
+                    "DisplayAlerts may have been left False")
             End If
         End If
 
@@ -2008,6 +2052,70 @@ Private Function DEMO_Sheet_DeleteOwned( _
         On Error GoTo 0
 
         DEMO_Sheet_DeleteOwned = Failures
+
+End Function
+
+Private Function DEMO_Sheet_AddFailure( _
+    ByVal Failures As String, _
+    ByVal StepName As String, _
+    ByVal FailNumber As Long, _
+    ByVal FailSource As String, _
+    ByVal FailDescription As String) _
+    As String
+'
+'------------------------------------------------------------------------------
+'                           ADD ONE CLEANUP FAILURE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Appends one failed step to a cleanup failure list
+'
+' RETURNS
+'   String
+'     Failures with "<StepName>: <number> | <source> | <description>" joined
+'     by " || "
+'
+' UPDATED
+'   2026-12-07
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Format the step and join it to the list
+        DEMO_Sheet_AddFailure = DEMO_Sheet_JoinFailure(Failures, _
+            StepName & ": " & CStr(FailNumber) & " | " & FailSource & " | " & FailDescription)
+
+End Function
+
+Private Function DEMO_Sheet_JoinFailure( _
+    ByVal Failures As String, _
+    ByVal FailureText As String) _
+    As String
+'
+'------------------------------------------------------------------------------
+'                           JOIN ONE CLEANUP FAILURE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Appends one failure text to a cleanup failure list
+'
+' RETURNS
+'   String
+'     FailureText when Failures is empty; otherwise Failures, " || " and
+'     FailureText
+'
+' UPDATED
+'   2026-12-07
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Join the text with the separator when the list already holds one
+        If Len(Failures) = 0 Then
+            DEMO_Sheet_JoinFailure = FailureText
+        Else
+            DEMO_Sheet_JoinFailure = Failures & " || " & FailureText
+        End If
 
 End Function
 
