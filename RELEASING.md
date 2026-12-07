@@ -112,6 +112,12 @@ Every release needs a link reference to this repository, either
 the newest release heading, so I bump `VERSION` and date the changelog section
 in the same change.
 
+The release workflow publishes a version's whole changelog section as the
+release body, and GitHub refuses a body longer than 125,000 characters. The
+same check therefore fails when any version section, `[Unreleased]` included,
+exceeds 100,000 characters, so the section is condensed in a pull request and
+never after the tag.
+
 ## ✅ Readiness review
 
 - The runtime, title-bar, snapshot, and facade modules match the installation manifest.
