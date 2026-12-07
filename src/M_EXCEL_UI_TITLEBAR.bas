@@ -345,15 +345,15 @@ Option Private Module
     'text quotes them, so a report names the function that actually ran.
 #If VBA7 Then
     #If Win64 Then
-Private Const API_GET_WINDOW_STYLE  As String = "GetWindowLongPtrA"
-Private Const API_SET_WINDOW_STYLE  As String = "SetWindowLongPtrA"
+        Private Const API_GET_WINDOW_STYLE  As String = "GetWindowLongPtrA"
+        Private Const API_SET_WINDOW_STYLE  As String = "SetWindowLongPtrA"
     #Else
-Private Const API_GET_WINDOW_STYLE  As String = "GetWindowLongA"
-Private Const API_SET_WINDOW_STYLE  As String = "SetWindowLongA"
+        Private Const API_GET_WINDOW_STYLE  As String = "GetWindowLongA"
+        Private Const API_SET_WINDOW_STYLE  As String = "SetWindowLongA"
     #End If
 #Else
-Private Const API_GET_WINDOW_STYLE  As String = "GetWindowLongA"
-Private Const API_SET_WINDOW_STYLE  As String = "SetWindowLongA"
+    Private Const API_GET_WINDOW_STYLE  As String = "GetWindowLongA"
+    Private Const API_SET_WINDOW_STYLE  As String = "SetWindowLongA"
 #End If
 
     'The five frame bits this module claims. Nothing outside this set is written.
@@ -2381,6 +2381,7 @@ Private Function UI_TryResolveWindowForHwnd( _
 '------------------------------------------------------------------------------
 ' EXIT PROCEDURE
 '------------------------------------------------------------------------------
+    'Exit before the error-handler block
         Exit Function
 
 '------------------------------------------------------------------------------

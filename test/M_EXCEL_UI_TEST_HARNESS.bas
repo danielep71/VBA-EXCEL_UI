@@ -748,11 +748,21 @@ Public Sub TST_CertInjectRunFault( _
 '
 ' INPUTS
 '   FaultKind
-'     TEST_CERT_RUN_FAULT_NONE disarms.
-'     TEST_CERT_RUN_FAULT_CLEANUP makes the run execute no unit, invert
-'     Application.DisplayStatusBar after the entry baseline is captured, and
-'     write no evidence file. Cleanup verification, the evidence and the raise
-'     are the real ones.
+'     One of the TEST_CERT_RUN_FAULT_* constants:
+'     - NONE disarms.
+'     - CLEANUP runs no unit and inverts Application.DisplayStatusBar after
+'       the entry baseline is captured; no case is expected.
+'     - UNIT runs the synthetic mandatory unit SelfTest.ForcedFailure, whose
+'       one expected case SelfTest.ForcedCase fails.
+'     - INVENTORY runs the synthetic unit SelfTest.InventoryGap, which passes
+'       SelfTest.PresentCase while the expected SelfTest.AbsentCase never
+'       starts.
+'     - ISOLATED runs the synthetic isolated unit SelfTest.IsolatedChange,
+'       which inverts Application.DisplayStatusBar, in place of the isolated
+'       units; the run puts the status bar back and runs no live unit.
+'     Under any fault other than NONE the run skips the real isolated units
+'     and writes no evidence file. Cleanup verification, the inventory
+'     comparison, the evidence and the raise are the real ones.
 '
 ' RETURNS
 '   Nothing
@@ -769,17 +779,18 @@ Public Sub TST_CertInjectRunFault( _
 '
 ' NOTES
 '   The fault is consumed by the next certification call whether or not it
-'   fires, so a fault left armed cannot reach a later run. The caller restores
-'   the status bar itself; the run under fault does not.
+'   fires, so a fault left armed cannot reach a later run. Under CLEANUP the
+'   caller restores the status bar itself; the run under fault does not.
 '
 ' CALLED FROM
 '   - Test_EXCEL_UI_RunOwnershipCleanupChecks
 '
 ' HISTORY
+'   2026-12-07 - INPUTS list every fault kind the run accepts (#213).
 '   2026-11-18 - Added (#35).
 '
 ' UPDATED
-'   2026-11-18
+'   2026-12-07
 '------------------------------------------------------------------------------
 
         m_CertRunFault = FaultKind
@@ -1159,19 +1170,28 @@ Public Sub TST_CertRecordUnit( _
 '   - TST_CertRecordEntry
 '
 ' NOTES
-'   Unlike TST_CertRecordSkip it does not test m_CertActive. On Error Resume
-'   Next stays in force for the whole body.
+'   Unlike TST_CertRecordSkip and the case-recording procedures, it does not
+'   test m_CertActive. Its only caller, TST_CertRecordOutcome, is reached
+'   from TST_CertRunUnit and TST_CertRecordIsolatedUnit, which are Private to
+'   M_EXCEL_UI_TEST_CERTIFICATION and which
+'   Test_EXCEL_UI_RunReleaseCertification calls only after it has set
+'   m_CertActive to TRUE, so every outcome it receives belongs to an active
+'   run. A call from anywhere else would write to the record whether or not
+'   a run is active. On Error Resume Next stays in force for the whole body.
 '
 ' CALLED FROM
-'   - TST_CertRunUnit
+'   - TST_CertRecordOutcome, for TST_CertRunUnit and
+'     TST_CertRecordIsolatedUnit
 '
 ' HISTORY
+'   2026-12-07 - NOTES and CALLED FROM name the real caller and why skipping
+'                the m_CertActive test is safe (#213).
 '   2026-11-16 - Stores the outcome through the shared record path, which
 '                publishes it only once it is complete (#50).
 '   2026-08-19
 '
 ' UPDATED
-'   2026-11-16
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -6227,8 +6247,11 @@ Public Sub TST_SnapshotState( _
 '     reads the three properties of each window by index.
 '
 ' ERROR POLICY
-'   - Does NOT raise to callers
-'   - Best-effort capture; unknown Ribbon or TitleBar state is marked via flags
+'   - Has no error handler: an error from an Application or Window read
+'     raises to the caller, and the outputs written before it keep their
+'     values
+'   - The Ribbon and title-bar reads are best effort; an unknown state is
+'     marked by RibbonKnown or TitleBarKnown, not raised
 '
 ' DEPENDENCIES
 '   - TST_TryGetRibbonVisible
@@ -6242,7 +6265,7 @@ Public Sub TST_SnapshotState( _
 '   None
 '
 ' UPDATED
-'   2026-07-25
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -6708,10 +6731,12 @@ Private Function TST_RestoreBoolean( _
 '   - TST_RestoreWindowBoolean
 '
 ' HISTORY
+'   2026-12-07 - Logs a failed write under its own name rather than
+'                TST_RestoreState (#213).
 '   2026-11-18 - Added (#35).
 '
 ' UPDATED
-'   2026-11-18
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -6733,7 +6758,7 @@ Private Function TST_RestoreBoolean( _
 ' WRITE AND READ BACK
 '------------------------------------------------------------------------------
         If Not TST_TrySetBooleanProperty(Target, PropName, Value, Msg) Then
-            TST_Log "TST_RestoreState", "Restore." & PropName, Msg
+            TST_Log "TST_RestoreBoolean", "Restore." & PropName, Msg
             TST_CertAddFinding Findings, "restore." & PropName, _
                 Label & " could not be restored | " & Msg
 

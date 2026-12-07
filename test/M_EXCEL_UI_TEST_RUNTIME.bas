@@ -1830,7 +1830,7 @@ Public Sub TST_Case_ScreenUpdatingPreserved()
 '     and asserts it is still True.
 '   - Sets it False, calls UI_SetExcelUI hiding StatusBar and Gridlines,
 '     and asserts it is still False.
-'   - Restores the saved value.
+'   - Restores the saved value on the success path.
 '
 ' ERROR POLICY
 '   - Raises on assertion failure
@@ -1844,10 +1844,11 @@ Public Sub TST_Case_ScreenUpdatingPreserved()
 ' NOTES
 '   The saved value is put back on the success path only: the case has no
 '   handler, so an assertion failure leaves ScreenUpdating as the case set
-'   it.
+'   it. The run-level restore recovers it: TST_RunRegressionPack, which runs
+'   the case, puts back the ScreenUpdating value it found when it exits.
 '
 ' UPDATED
-'   2026-07-25
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -2467,7 +2468,13 @@ Public Sub TST_Case_QuietScopeOwnershipIsVerified()
 '
 ' ERROR POLICY
 '   - Raises on assertion failure
-'   - Restores ScreenUpdating itself; the scope is not trusted to
+'   - Restores ScreenUpdating itself on the success path; the scope is not
+'     trusted to. An assertion failure leaves ScreenUpdating as the failing
+'     branch left it, and TST_RunRegressionPack, which runs the case, puts
+'     back the value it found when it exits
+'   - Each branch arms the fault seam directly before the
+'     UI_RuntimeBeginQuietUpdate call that consumes it, so an assertion
+'     failure cannot leave the seam armed
 '
 ' DEPENDENCIES
 '   - UI_InternalInjectQuietUpdateFault
@@ -2483,7 +2490,7 @@ Public Sub TST_Case_QuietScopeOwnershipIsVerified()
 '   - TST_RunRegressionPack
 '
 ' UPDATED
-'   2026-08-29
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------

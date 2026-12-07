@@ -333,7 +333,9 @@ Public Sub Test_EXCEL_UI_RunCertificationSelfTest()
 '   2026-11-27 - Release certification runs it once, as an isolated unit (#42).
 '   2026-08-21 - Refused to run while an explicit snapshot exists, rather than
 '                replacing and then discarding it.
-'   2026-08-21
+'   2026-08-21 - Added: checks that a failure inside release certification
+'                reaches the caller with its error number and description
+'                (#34).
 '
 ' UPDATED
 '   2026-11-27
