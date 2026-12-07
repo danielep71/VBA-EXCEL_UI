@@ -592,7 +592,8 @@ Private Function TST_RibbonProbeBuildJson() _
 '
 ' RETURNS
 '   String
-'     A single-line JSON document.
+'     A single-line JSON document, or an empty string when a field cannot be
+'     read.
 '
 ' BEHAVIOR
 '   - Sets the bitness to "x64" or "x86" from the VBA7 and Win64
@@ -617,7 +618,7 @@ Private Function TST_RibbonProbeBuildJson() _
 '   - Test_EXCEL_UI_RunRibbonSdiProbe
 '
 ' UPDATED
-'   2026-08-19
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -630,7 +631,8 @@ Private Function TST_RibbonProbeBuildJson() _
 '------------------------------------------------------------------------------
 ' BUILD DOCUMENT
 '------------------------------------------------------------------------------
-    'A document must be produced even when a field cannot be read
+    'Never raise: a field that cannot be read skips the assignment below, and
+    'the function returns an empty string
         On Error Resume Next
 
 #If VBA7 Then
@@ -1032,10 +1034,13 @@ Public Sub TST_Case_SnapshotCaptureResultSuccess( _
 ' NOTES
 '   Clears any explicit snapshot on entry, and clears the one it captured
 '   on the success path only: the case has no handler, so an assertion
-'   failure leaves that snapshot in place.
+'   failure leaves that snapshot in place. Under release certification the
+'   unit boundary (TST_CertExecuteUnit) releases it and records it as a
+'   cleanup finding; Test_EXCEL_UI_RunAll and Test_EXCEL_UI_RunCore leave
+'   it in place.
 '
 ' UPDATED
-'   2026-07-29
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -1134,11 +1139,18 @@ Public Sub TST_Case_SnapshotResetResultSuccess( _
 ' NOTES
 '   Clears any explicit snapshot on entry, and clears the one it captured
 '   on the success path only: the case has no handler, so an assertion
-'   failure leaves that snapshot in place. It also sets ScreenUpdating to
-'   True around the restore and puts the saved value back afterwards.
+'   failure leaves that snapshot in place. Under release certification the
+'   unit boundary (TST_CertExecuteUnit) releases it and records it as a
+'   cleanup finding; Test_EXCEL_UI_RunAll and Test_EXCEL_UI_RunCore leave
+'   it in place.
+'
+'   It also sets ScreenUpdating to True around the restore and puts the
+'   saved value back once the ScreenUpdating check has passed. When that
+'   check fails, TST_RunRegressionPack, which runs the case, puts back the
+'   ScreenUpdating value it found when it exits.
 '
 ' UPDATED
-'   2026-07-29
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------

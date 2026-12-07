@@ -1340,7 +1340,7 @@ Public Sub TST_Case_TitleBarShowPublicPaths()
 '   so a failure names the fixture and the path in its assertion label.
 '
 ' UPDATED
-'   2026-11-18
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -1350,7 +1350,6 @@ Public Sub TST_Case_TitleBarShowPublicPaths()
     Const PROC_NAME As String = "TST_Case_TitleBarShowPublicPaths"
 
     Dim ShowPath    As Long 'Public show path, 1 or 2
-    Dim Scenario    As Long 'Baseline fixture; not used
 
 '------------------------------------------------------------------------------
 ' RUN THE FIXTURES
@@ -4854,11 +4853,12 @@ Public Sub TST_Case_ActiveFramePairRefusesMismatch()
 '   result cases.
 '
 ' CALLED FROM
-'   - TST_RunRegressionPack
-'   - TST_RunTitleBarOnlyPack
+'   - TST_CertDispatchCase, when TST_RunRegressionPack runs the case through
+'     TST_CertRunCase with IncludeTitleBarTests TRUE
+'   - TST_RunTitleBarOnlyPack, directly
 '
 ' UPDATED
-'   2026-09-03
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -5032,15 +5032,17 @@ Public Sub TST_Case_TitleBarApiErrorCapture()
 '   operation, error or handle, fails the exact comparison.
 '
 ' CALLED FROM
-'   - TST_RunRegressionPack
-'   - TST_RunTitleBarOnlyPack
+'   - TST_CertDispatchCase, when TST_RunRegressionPack runs the case through
+'     TST_CertRunCase with IncludeTitleBarTests TRUE
+'   - TST_RunTitleBarOnlyPack, directly
 '
 ' HISTORY
+'   2026-12-07 - CALLED FROM names the direct callers (#213).
 '   2026-11-06 - Checked both entry-style restorations (#66).
 '   2026-11-06
 '
 ' UPDATED
-'   2026-11-06
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------

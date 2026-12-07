@@ -443,6 +443,8 @@ Public Sub Demo_Test_RunCleanupChecks()
 '
 ' HISTORY
 '   2026-11-27 - S49; skipped scenarios counted apart; INCOMPLETE summary (#199).
+'   2026-11-16 - Prints its START line through DEMO_CT_Print, which mirrors
+'                it to the log of Demo_Test_RunLogged (#197).
 '   2026-11-15 - S45-S48 (#187).
 '   2026-11-14 - S35-S44 (#74).
 '   2026-11-14 - S31-S34 (#73).
@@ -6087,14 +6089,17 @@ Private Function DEMO_CT_AddActiveX( _
 '   - ERR_ACTIVEX_SETUP and PROC_ACTIVEX_SETUP
 '
 ' NOTES
-'   The Resume Next scope opened for the Add call runs to the end of the
-'   function, so the Err.Raise and the naming statement run inside it.
+'   The Resume Next scope covers only the Add call and the capture of its
+'   error: On Error GoTo 0 closes it before the check, so the Err.Raise and
+'   the naming statement raise to the caller.
 '
 ' HISTORY
+'   2026-12-07 - NOTES corrected: the Resume Next scope ends after the Add
+'                call (#213).
 '   2026-11-14 - Added for #73.
 '
 ' UPDATED
-'   2026-11-14
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------

@@ -275,12 +275,14 @@ Public Sub Demo_CreateDemoSheet()
 '     apply and selection-profile procedures read back
 '
 ' HISTORY
+'   2026-12-07 - Calls DEMO_Prepare_LabeledInputSection without the worksheet
+'                argument it never read (#213).
 '   2026-11-14 - Fast-mode cleanup restores the entry cursor and reports a
 '                failed restoration (#70).
 '   2026-07-25
 '
 ' UPDATED
-'   2026-11-14
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -319,7 +321,7 @@ Public Sub Demo_CreateDemoSheet()
 ' BUILD CONTROL PANEL APPLICATION-LEVEL UI STATE
 '------------------------------------------------------------------------------
     'Apply the standard section, label, and input formatting
-        DEMO_Prepare_LabeledInputSection WS, WS.Range("G4:H4"), _
+        DEMO_Prepare_LabeledInputSection WS.Range("G4:H4"), _
             "APPLICATION LEVEL UI STATE", WS.Range("G5:G8"), WS.Range("H5:H8")
 
 '------------------------------------------------------------------------------
@@ -341,7 +343,7 @@ Public Sub Demo_CreateDemoSheet()
 ' BUILD CONTROL PANEL WINDOW-LEVEL UI STATE
 '------------------------------------------------------------------------------
     'Apply the standard section, label, and input formatting
-        DEMO_Prepare_LabeledInputSection WS, WS.Range("G11:H11"), _
+        DEMO_Prepare_LabeledInputSection WS.Range("G11:H11"), _
             "WINDOW LEVEL UI STATE", WS.Range("G12:G15"), WS.Range("H12:H15")
 
 '------------------------------------------------------------------------------

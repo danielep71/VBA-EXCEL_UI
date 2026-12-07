@@ -81,8 +81,6 @@ Option Private Module
 '   - The injected-fault error numbers are vbObjectError + 2190 to + 2196; the
 '     probe and the fault suppliers do nothing until
 '     DEMO_InternalCleanupProbeBegin arms them
-'   - mResetWorkbookName, mResetSheetName and mResetShapeName are declared but
-'     no code uses them
 '
 ' DESIGN
 '   - This module is workbook-oriented and defaults to ThisWorkbook for build
@@ -106,6 +104,10 @@ Option Private Module
 '   1.1.0
 '
 ' HISTORY
+'   2026-12-07 - Removed the unused mResetWorkbookName, mResetSheetName and
+'                mResetShapeName and the unread WS parameter of
+'                DEMO_Prepare_LabeledInputSection; DEMO_SB_SetProgress
+'                names this project in the status bar (#213).
 '   2026-11-15 - DEMO_Sheet_BuildTemplate keeps manual page breaks, and both
 '                procedures write DisplayPageBreaks only when it is True, so
 '                a demo build does not wait for the printer driver (#187).
@@ -120,7 +122,7 @@ Option Private Module
 '   2026-09-10 - Single-pass demo cleanup and owned protection restoration.
 '
 ' UPDATED
-'   2026-11-15
+'   2026-12-07
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -187,10 +189,6 @@ Option Private Module
 '------------------------------------------------------------------------------
 ' PRIVATE VARIABLES
 '------------------------------------------------------------------------------
-    Private mResetWorkbookName  As String
-    Private mResetSheetName     As String
-    Private mResetShapeName     As String
-
     Private mCleanupProbeArmed                              As Boolean  'Count probe sites
     Private mCleanupProbeCounts(1 To DEMO_PROBE_SITE_COUNT) As Long     'Hits per probe site
     Private mCleanupFaults                                  As Long     'Armed one-shot fault bits
@@ -3975,17 +3973,22 @@ Public Sub DEMO_Apply_BoolValidation( _
 '     Target cell or range that should receive the TRUE/FALSE validation list.
 '
 '   WS_Name (optional)
-'     Worksheet where the helper list should be created or maintained.
+'     Worksheet on which DEMO_Create_BoolList writes the helper list.
 '
 '   ListName (optional)
-'     Workbook-level list name to use in the validation formula.
+'     Workbook-level name that the validation formula refers to, as
+'     "=" & ListName. It does not name the list that is created, which is
+'     always BoolList.
 '
 ' RETURNS
 '   Nothing
 '
 ' BEHAVIOR
-'   - Ensures the helper list exists
-'   - Applies list validation using the workbook-level name
+'   - Exits without doing anything when Target is Nothing
+'   - Calls DEMO_Create_BoolList, which writes the TRUE/FALSE helper list on
+'     WS_Name and recreates the workbook-level name BoolList, whatever
+'     ListName is
+'   - Applies list validation with the formula "=" & ListName
 '
 ' ERROR POLICY
 '   Raises errors normally.
@@ -3995,11 +3998,13 @@ Public Sub DEMO_Apply_BoolValidation( _
 '   - DEMO_Apply_ValidationList
 '
 ' NOTES
-'   - The list name is created by DEMO_Create_BoolList, which always creates
-'     BoolList; a different ListName must already exist in the workbook
+'   - The only list this procedure creates is BoolList. With the default
+'     ListName the validation uses that list; any other ListName must already
+'     name a list in the workbook, and BoolList is still created
+'   - Nothing calls it at present (#226)
 '
 ' UPDATED
-'   2026-04-19
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -4017,7 +4022,7 @@ Public Sub DEMO_Apply_BoolValidation( _
 '------------------------------------------------------------------------------
 ' APPLY VALIDATION
 '------------------------------------------------------------------------------
-    'Apply validation using the workbook-level BoolList name
+    'Apply validation using the workbook-level name ListName
         DEMO_Apply_ValidationList Target, "=" & ListName
 
 End Sub
@@ -4031,7 +4036,8 @@ Public Sub DEMO_Set_WorkbookName( _
 '                              SET WORKBOOK NAME
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Creates or refreshes a workbook-level defined name pointing to one cell.
+'   Creates or refreshes a workbook-level defined name pointing to a range;
+'   every caller passes one cell.
 '
 ' WHY THIS EXISTS
 '   DEMO workbooks use workbook-level names so action macros can read
@@ -4045,14 +4051,15 @@ Public Sub DEMO_Set_WorkbookName( _
 '     Workbook-level name to create or refresh.
 '
 '   TargetCell
-'     Single target cell that the name should refer to.
+'     Range that the name should refer to. Callers pass one cell; nothing
+'     checks the cell count.
 '
 ' RETURNS
 '   Nothing
 '
 ' BEHAVIOR
 '   - Deletes the existing workbook-level name when present
-'   - Recreates the name to point to the requested target cell
+'   - Recreates the name to point to TargetCell
 '
 ' ERROR POLICY
 '   Raises errors normally.
@@ -4068,7 +4075,7 @@ Public Sub DEMO_Set_WorkbookName( _
 '     Nothing is checked, not the cell count
 '
 ' UPDATED
-'   2026-04-19
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -4603,7 +4610,6 @@ Public Sub DEMO_Append_TableRow( _
 End Sub
 
 Public Sub DEMO_Prepare_LabeledInputSection( _
-    ByVal WS As Worksheet, _
     ByVal SectionHeaderRange As Range, _
     ByVal SectionTitle As String, _
     ByVal LabelRange As Range, _
@@ -4624,9 +4630,6 @@ Public Sub DEMO_Prepare_LabeledInputSection( _
 '   Centralizing that setup avoids repeated formatting code in each DEMO sheet
 '
 ' INPUTS
-'   WS
-'     Target worksheet
-'
 '   SectionHeaderRange
 '     Range used for the section title band
 '
@@ -4656,10 +4659,10 @@ Public Sub DEMO_Prepare_LabeledInputSection( _
 '   - DEMO_Format_InputCell
 '
 ' NOTES
-'   - WS is accepted but not read; the ranges carry their own worksheet
+'   - The three ranges carry their own worksheet, so no worksheet is passed
 '
 ' UPDATED
-'   2026-04-19
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -5698,21 +5701,21 @@ Public Sub DEMO_SB_SetProgress( _
     ByVal StepText As String)
 '
 '------------------------------------------------------------------------------
-'                             SHOW SUITE PROGRESS
+'                              SHOW DEMO PROGRESS
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Writes regression-suite progress to the Excel status bar
+'   Writes the progress of a long demo step to the Excel status bar
 '
 ' WHY THIS EXISTS
-'   The regression suite can take noticeable time to complete. A visible
-'   progress message makes execution easier to follow
+'   A long demo step can take noticeable time to complete. A progress message
+'   in the status bar shows that it is still running and how far it has got
 '
 ' INPUTS
 '   CurrentStep
 '     Current completed step count
 '
 '   TotalSteps
-'     Total number of planned suite steps
+'     Total number of planned steps
 '
 '   StepText
 '     Short description of the current step
@@ -5724,8 +5727,7 @@ Public Sub DEMO_SB_SetProgress( _
 '   - Sets TotalSteps to 1 when it is smaller
 '   - Clamps CurrentStep between 0 and TotalSteps
 '   - Formats CurrentStep / TotalSteps as a whole percentage
-'   - Writes "cPerformanceManager Regression Suite | n/N | p% | StepText" to
-'     the status bar
+'   - Writes "EXCEL_UI demo | n/N | p% | StepText" to the status bar
 '
 ' ERROR POLICY
 '   Raises errors normally. Out-of-range counts are clamped, not rejected.
@@ -5736,9 +5738,10 @@ Public Sub DEMO_SB_SetProgress( _
 ' NOTES
 '   - This routine never clears the status bar
 '   - The clamping changes only the local copies of the two counts
+'   - Nothing calls it at present (#226)
 '
 ' UPDATED
-'   2026-04-19
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -5775,9 +5778,9 @@ Public Sub DEMO_SB_SetProgress( _
 '------------------------------------------------------------------------------
 ' WRITE STATUS BAR
 '------------------------------------------------------------------------------
-    'Write the suite-progress message to the Excel status bar
+    'Write the progress message to the Excel status bar
         Application.StatusBar = _
-            "cPerformanceManager Regression Suite | " & _
+            "EXCEL_UI demo | " & _
             CStr(CurrentStep) & "/" & CStr(TotalSteps) & " | " & _
             PercentText & " | " & StepText
 
