@@ -1035,6 +1035,21 @@ measured against that baseline.
 
 ### 🐛 Fixed
 
+- **Checked on Excel 16.0 build 20527, 64-bit (2026-12-07).** The demo builder no longer deletes a sheet it
+  created with confirmation prompts possibly on, and no longer leaves
+  `DisplayAlerts` changed without saying so
+  ([#223](https://github.com/danielep71/VBA-EXCEL_UI/issues/223)).
+  `DEMO_Sheet_DeleteOwned`, which removes that sheet on a failure path,
+  ignored a failed `DisplayAlerts = False` and wrote the setting back only
+  when the earlier read had succeeded. It now reports a failed read or write,
+  skips the `Delete` when the alerts may still be on, writes back whenever the
+  write was attempted, and reports a setting it cannot write back because the
+  earlier value is unknown. Each failure now names its step (`DisplayAlerts
+  read`, `DisplayAlerts write`, `Delete`, `DisplayAlerts write-back`) in the
+  "Cleanup failure" line of the original error. No test seam reaches these
+  branches; the existing cleanup scenarios cover the path where every step
+  succeeds. The run on `197cb87` passed certification, the eight runners,
+  both workbook compiles and `Demo_Test_RunCleanupChecks`.
 - **Not yet checked on Excel.** The page-break scenarios of the demo cleanup
   harness report a printer driver that cannot lay out a sheet as a skip, not as
   an unexpected error
