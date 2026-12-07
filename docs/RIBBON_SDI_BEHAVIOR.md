@@ -49,7 +49,7 @@ answered.
 Save unsaved work first — the probe creates and closes temporary workbooks and
 toggles the Ribbon.
 
-1. Import all four `src/` modules and the five modules of `test/`, or build a
+1. Import all four `src/` modules and the six modules of `test/`, or build a
    development workbook as [WORKBOOK_SYNC.md](WORKBOOK_SYNC.md) describes.
 2. **Debug → Compile VBAProject.**
 3. In the Immediate Window (**Ctrl+G**):

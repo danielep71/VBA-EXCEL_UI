@@ -517,8 +517,8 @@ owned bits passes it. On `release/v1.1.3`, each hWnd slot also retains its
 owning Excel `Window` object as a generation identity; equal style bits are
 only a consistency check and cannot authenticate a recycled handle. The
 regression keeps the numeric hWnd and changes only the window generation, with
-equal-zero and equal-nonzero owned bits; [#32](https://github.com/danielep71/VBA-EXCEL_UI/issues/32) remains open until it passes on
-Excel.
+equal-zero and equal-nonzero owned bits; it passed on Excel 16.0 build 20430
+(64-bit) on 2026-11-17, and [#32](https://github.com/danielep71/VBA-EXCEL_UI/issues/32) is closed.
 While the component does not own a hidden
 state for a window, the live owned bits are re-read on every call, so a
 legitimate frame change made by Excel or another add-in is adopted rather than

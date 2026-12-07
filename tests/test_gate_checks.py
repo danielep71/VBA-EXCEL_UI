@@ -964,9 +964,12 @@ class ReviewFindingCrosswalk(GateTestCase):
 
     def test_fails_when_a_renumbered_row_disagrees_on_the_state(self) -> None:
         row = self.row("ICR-UI-111-P2-04")
-        self.repo.replace("CHANGELOG.md", row, row.replace("| Open (v1.1.3) |", "| Closed |"))
-        self.assertFails("ICR-UI-111-P2-04 is Closed but its current identifier "
-                         "ICR-UI-112-P2-05 is Open")
+        disposition = row.rstrip().rstrip("|").rsplit("|", 1)[1].strip()
+        state = "Open" if disposition.startswith("Open") else "Closed"
+        other = "Closed" if state == "Open" else "Open"
+        self.repo.replace("CHANGELOG.md", row, row.replace(f"| {disposition} |", f"| {other} |"))
+        self.assertFails(f"ICR-UI-111-P2-04 is {other} but its current identifier "
+                         f"ICR-UI-112-P2-05 is {state}")
 
     def test_fails_on_a_chained_renumbering(self) -> None:
         row = self.row("ICR-UI-112-P2-05")
