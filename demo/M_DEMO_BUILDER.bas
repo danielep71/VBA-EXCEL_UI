@@ -24,7 +24,6 @@ Option Private Module
 '     - validation lists
 '     - helper-list storage
 '     - placeholder DEMO buttons
-'     - table / log setup
 '     - reading and writing Forms and ActiveX check boxes
 '
 '   Centralizing that logic in one module keeps DEMO-sheet construction:
@@ -43,19 +42,19 @@ Option Private Module
 '     calls, apart from the cleanup probe routines, which only
 '     M_DEMO_CLEANUP_TESTS calls
 '   - Groups the helpers by job:
-'       * sheet lifecycle: DEMO_Sheet_BuildTemplate, DEMO_Sheet_Reset,
-'         DEMO_Sheet_GetOrCreate and the helpers they share
+'       * sheet lifecycle: DEMO_Sheet_BuildTemplate, DEMO_Sheet_Reset and
+'         the helpers they share
 '       * fast mode: DEMO_FastMode_Begin, DEMO_FastMode_End and
 '         DEMO_FastMode_EndPreservingError
-'       * formatting, borders, validation lists, workbook names and tables
-'       * shape buttons (DEMO_Btn_*), the status-bar progress message
-'         (DEMO_SB_SetProgress) and Forms / ActiveX check boxes (DEMO_CB_*)
+'       * formatting, borders, validation lists and workbook names
+'       * shape buttons (DEMO_Btn_*) and Forms / ActiveX check boxes
+'         (DEMO_CB_*)
 '       * the cleanup probe and its one-shot fault suppliers
 '   - The only state the code reads or writes is the cleanup probe: the armed
 '     flag, the hit counter of each probe site and the armed fault bits
 '
 ' ERROR POLICY
-'   - Build, format, validation, table, button and check-box builder helpers
+'   - Build, format, validation, button and check-box builder helpers
 '     raise errors normally, as vbObjectError + 2xxx with the procedure name as
 '     the source
 '   - DEMO_Sheet_BuildTemplate, DEMO_Sheet_Reset and DEMO_FastMode_Begin run one
@@ -79,6 +78,8 @@ Option Private Module
 '
 ' NOTES
 '   - Option Private Module keeps the public routines out of other VBA projects
+'   - Members that only this module calls are Private; COLOR_BUTTON stays
+'     Public because it is the default FillColor of the Public DEMO_Btn_Add
 '   - The injected-fault error numbers are vbObjectError + 2190 to + 2196; the
 '     probe and the fault suppliers do nothing until
 '     DEMO_InternalCleanupProbeBegin arms them
@@ -105,6 +106,12 @@ Option Private Module
 '   1.1.0
 '
 ' HISTORY
+'   2026-12-08 - Removed DEMO_Format_OutputCell, DEMO_Apply_BoolValidation,
+'                DEMO_Create_Table, DEMO_Clear_TableBody,
+'                DEMO_Append_TableRow, DEMO_Create_TableSection,
+'                DEMO_SB_SetProgress and the COLOR_HEADER, COLOR_SUBHEADER,
+'                COLOR_TABLE and COLOR_HELP constants, which nothing called
+'                or read; members only this module uses are Private (#226).
 '   2026-12-08 - DEMO_Sheet_BuildTemplate and DEMO_Sheet_GetOrCreate make the
 '                sheet that was active before a failed call active again
 '                after removing the worksheet they created (#225).
@@ -134,26 +141,24 @@ Option Private Module
 '------------------------------------------------------------------------------
 ' PUBLIC CONSTANTS
 '------------------------------------------------------------------------------
-    Public Const COLOR_TITLE        As Long = 0 'RGB(0, 0, 0)
-    Public Const COLOR_SUBTITLE     As Long = 6568980
-    Public Const COLOR_HEADER       As Long = 6568980
-    Public Const COLOR_SUBHEADER    As Long = 13145700
-    Public Const COLOR_INPUT        As Long = 13172735
-    Public Const COLOR_LABEL_BACK   As Long = 15787740
-    Public Const COLOR_LABEL_FONT   As Long = 0
-    'Public Const COLOR_BUTTON       As Long = &HFF660A
+    'Public because it is the default FillColor of the Public DEMO_Btn_Add
     Public Const COLOR_BUTTON   As Long = 13145700
-    Public Const COLOR_TABLE    As Long = 16774635
-    Public Const COLOR_HELP     As Long = 6697728
-    'Buttons color tokens
-    Public Const BTN_PRIMARY_N  As Long = &HFF660A  ' #0A66FF (BGR in VBA)
-    Public Const BTN_PRIMARY_H  As Long = &HB34700  ' #0047B3
-    Public Const BTN_PRIMARY_P  As Long = &H853000  ' #003085
-    Public Const WHITE          As Long = &HFFFFFF
 
 '------------------------------------------------------------------------------
 ' PRIVATE CONSTANTS
 '------------------------------------------------------------------------------
+    Private Const COLOR_TITLE       As Long = 0 'RGB(0, 0, 0)
+    Private Const COLOR_SUBTITLE    As Long = 6568980
+    Private Const COLOR_INPUT       As Long = 13172735
+    Private Const COLOR_LABEL_BACK  As Long = 15787740
+    Private Const COLOR_LABEL_FONT  As Long = 0
+
+    'Buttons color tokens
+    Private Const BTN_PRIMARY_N As Long = &HFF660A  ' #0A66FF (BGR in VBA)
+    Private Const BTN_PRIMARY_H As Long = &HB34700  ' #0047B3
+    Private Const BTN_PRIMARY_P As Long = &H853000  ' #003085
+    Private Const WHITE         As Long = &HFFFFFF
+
     Private Const DEFAULT_BOOL_WS       As String = "DEMO"
     Private Const DEFAULT_BOOLLIST_NAME As String = "BoolList"
 
@@ -1718,7 +1723,7 @@ Public Sub DEMO_Set_RangeBorder( _
 
 End Sub
 
-Public Function DEMO_Sheet_GetOrCreate( _
+Private Function DEMO_Sheet_GetOrCreate( _
     ByVal WB As Workbook, _
     ByVal SheetName As String) _
     As Worksheet
@@ -3585,7 +3590,7 @@ Private Function DEMO_FormulaBarValue( _
 
 End Function
 
-Public Sub DEMO_Format_Labels( _
+Private Sub DEMO_Format_Labels( _
     ByVal TargetRange As Range)
 '
 '------------------------------------------------------------------------------
@@ -3651,7 +3656,7 @@ Public Sub DEMO_Format_Labels( _
 
 End Sub
 
-Public Sub DEMO_Format_InputCell( _
+Private Sub DEMO_Format_InputCell( _
     ByVal TargetRange As Range)
 '
 '------------------------------------------------------------------------------
@@ -3712,72 +3717,6 @@ Public Sub DEMO_Format_InputCell( _
 ' APPLY BORDER
 '------------------------------------------------------------------------------
     'Apply borders to the input range
-        DEMO_Set_RangeBorder TargetRange, RGB(0, 0, 0), xlThin, True
-
-End Sub
-
-Public Sub DEMO_Format_OutputCell( _
-    ByVal TargetRange As Range)
-'
-'------------------------------------------------------------------------------
-'                              FORMAT OUTPUT CELL
-'------------------------------------------------------------------------------
-' PURPOSE
-'   Formats one or more output/result cells consistently.
-'
-' WHY THIS EXISTS
-'   DEMO sheets often contain read-only output or result areas that should be
-'   visually distinct from labels and editable input cells.
-'
-' INPUTS
-'   TargetRange
-'     Range of output cells to format.
-'
-' RETURNS
-'   Nothing
-'
-' BEHAVIOR
-'   - Exits quietly if TargetRange Is Nothing
-'   - Applies a neutral output style
-'   - Applies borders
-'
-' ERROR POLICY
-'   Raises errors normally.
-'
-' DEPENDENCIES
-'   - DEMO_Set_RangeBorder
-'   - Range.Interior, Font, VerticalAlignment and HorizontalAlignment
-'
-' NOTES
-'   - The style is no fill, black regular font and left alignment; the border
-'     is black, thin and includes the inside lines
-'
-' UPDATED
-'   2026-04-19
-'------------------------------------------------------------------------------
-
-'------------------------------------------------------------------------------
-' VALIDATE
-'------------------------------------------------------------------------------
-    'Exit quietly when no target range was supplied
-        If TargetRange Is Nothing Then Exit Sub
-
-'------------------------------------------------------------------------------
-' APPLY FORMAT
-'------------------------------------------------------------------------------
-    'Apply the standard output formatting
-        With TargetRange
-            .Interior.Pattern = xlNone
-            .Font.Color = RGB(0, 0, 0)
-            .Font.Bold = False
-            .VerticalAlignment = xlCenter
-            .HorizontalAlignment = xlLeft
-        End With
-
-'------------------------------------------------------------------------------
-' APPLY BORDER
-'------------------------------------------------------------------------------
-    'Apply borders to the output range
         DEMO_Set_RangeBorder TargetRange, RGB(0, 0, 0), xlThin, True
 
 End Sub
@@ -3906,7 +3845,7 @@ Public Sub DEMO_Write_BandHeader( _
 
 End Sub
 
-Public Sub DEMO_Apply_ValidationList( _
+Private Sub DEMO_Apply_ValidationList( _
     ByVal TargetCell As Range, _
     ByVal ListText As String)
 '
@@ -4000,7 +3939,7 @@ Public Sub DEMO_Apply_ValidationList( _
 
 End Sub
 
-Public Sub DEMO_Apply_NumericValidation( _
+Private Sub DEMO_Apply_NumericValidation( _
     ByVal Target As Range, _
     ByVal MinValue As Double, _
     ByVal MaxValue As Double, _
@@ -4129,7 +4068,7 @@ Public Sub DEMO_Apply_NumericValidation( _
 
 End Sub
 
-Public Sub DEMO_Create_BoolList( _
+Private Sub DEMO_Create_BoolList( _
     Optional ByVal WS_Name As String = DEFAULT_BOOL_WS)
 '
 '------------------------------------------------------------------------------
@@ -4230,82 +4169,7 @@ Public Sub DEMO_Create_BoolList( _
 
 End Sub
 
-Public Sub DEMO_Apply_BoolValidation( _
-    ByVal Target As Range, _
-    Optional ByVal WS_Name As String = DEFAULT_BOOL_WS, _
-    Optional ByVal ListName As String = DEFAULT_BOOLLIST_NAME)
-'
-'------------------------------------------------------------------------------
-'                            APPLY BOOL VALIDATION
-'------------------------------------------------------------------------------
-' PURPOSE
-'   Applies a locale-independent TRUE/FALSE validation list to a target range.
-'
-' WHY THIS EXISTS
-'   Boolean dropdowns built from native Excel logical values can be localized by
-'   host language. This helper ensures the validation list is based on a stable
-'   text list instead.
-'
-' INPUTS
-'   Target
-'     Target cell or range that should receive the TRUE/FALSE validation list.
-'
-'   WS_Name (optional)
-'     Worksheet on which DEMO_Create_BoolList writes the helper list.
-'
-'   ListName (optional)
-'     Workbook-level name that the validation formula refers to, as
-'     "=" & ListName. It does not name the list that is created, which is
-'     always BoolList.
-'
-' RETURNS
-'   Nothing
-'
-' BEHAVIOR
-'   - Exits without doing anything when Target is Nothing
-'   - Calls DEMO_Create_BoolList, which writes the TRUE/FALSE helper list on
-'     WS_Name and recreates the workbook-level name BoolList, whatever
-'     ListName is
-'   - Applies list validation with the formula "=" & ListName
-'
-' ERROR POLICY
-'   Raises errors normally.
-'
-' DEPENDENCIES
-'   - DEMO_Create_BoolList
-'   - DEMO_Apply_ValidationList
-'
-' NOTES
-'   - The only list this procedure creates is BoolList. With the default
-'     ListName the validation uses that list; any other ListName must already
-'     name a list in the workbook, and BoolList is still created
-'   - Nothing calls it at present (#226)
-'
-' UPDATED
-'   2026-12-07
-'------------------------------------------------------------------------------
-
-'------------------------------------------------------------------------------
-' VALIDATE
-'------------------------------------------------------------------------------
-    'Exit quietly when no target range was supplied
-        If Target Is Nothing Then Exit Sub
-
-'------------------------------------------------------------------------------
-' ENSURE BOOL LIST
-'------------------------------------------------------------------------------
-    'Ensure the workbook-level TRUE/FALSE helper list exists
-        DEMO_Create_BoolList WS_Name
-
-'------------------------------------------------------------------------------
-' APPLY VALIDATION
-'------------------------------------------------------------------------------
-    'Apply validation using the workbook-level name ListName
-        DEMO_Apply_ValidationList Target, "=" & ListName
-
-End Sub
-
-Public Sub DEMO_Set_WorkbookName( _
+Private Sub DEMO_Set_WorkbookName( _
     ByVal WB As Workbook, _
     ByVal NameText As String, _
     ByVal TargetCell As Range)
@@ -4563,7 +4427,7 @@ Public Sub DEMO_Btn_Add( _
 
 End Sub
 
-Public Sub DEMO_Hide_HelperColumns( _
+Private Sub DEMO_Hide_HelperColumns( _
     ByVal WS As Worksheet, _
     ByVal ColumnAddress As String)
 '
@@ -4626,264 +4490,6 @@ Public Sub DEMO_Hide_HelperColumns( _
 '------------------------------------------------------------------------------
     'Hide the requested helper columns
         WS.Columns(ColumnAddress).Hidden = True
-
-End Sub
-
-Public Function DEMO_Create_Table( _
-    ByVal TargetRange As Range, _
-    ByVal TableName As String, _
-    Optional ByVal TableStyleName As String = "TableStyleMedium2") _
-    As ListObject
-'
-'------------------------------------------------------------------------------
-'                                 CREATE TABLE
-'------------------------------------------------------------------------------
-' PURPOSE
-'   Creates or recreates an Excel ListObject on a target range.
-'
-' WHY THIS EXISTS
-'   DEMO workbooks often benefit from standardized result or log tables.
-'   This helper centralizes table creation so callers do not need to repeat the
-'   same ListObject setup logic.
-'
-' INPUTS
-'   TargetRange
-'     Source range for the table, including header row.
-'
-'   TableName
-'     Name to assign to the ListObject.
-'
-'   TableStyleName (optional)
-'     Built-in or custom table style name.
-'
-' RETURNS
-'   ListObject
-'     The created table object.
-'
-' BEHAVIOR
-'   - Deletes an existing same-sheet table with the same name when present
-'   - Creates a new ListObject from the supplied range
-'   - Applies the requested table style
-'
-' ERROR POLICY
-'   Raises errors normally.
-'
-' DEPENDENCIES
-'   - Worksheet.ListObjects: Add and Delete
-'   - ListObject.Name and TableStyle
-'
-' NOTES
-'   - The existing table is looked up on the worksheet of TargetRange, and a
-'     missing one is ignored (On Error Resume Next)
-'   - TargetRange must include the header row
-'
-' UPDATED
-'   2026-04-19
-'------------------------------------------------------------------------------
-
-'------------------------------------------------------------------------------
-' DECLARE
-'------------------------------------------------------------------------------
-    Const PROC_NAME As String = "M_DEMO_BUILDER.DEMO_Create_Table"
-
-    Dim Lo  As ListObject   'Created or replaced table
-
-'------------------------------------------------------------------------------
-' VALIDATE
-'------------------------------------------------------------------------------
-    'Reject a missing target range
-        If TargetRange Is Nothing Then
-            Err.Raise vbObjectError + 2010, _
-                      "M_DEMO_BUILDER.DEMO_Create_Table", _
-                      "Target range cannot be Nothing."
-        End If
-
-    'Reject a blank table name
-        If Len(Trim$(TableName)) = 0 Then
-            Err.Raise vbObjectError + 2011, _
-                      "M_DEMO_BUILDER.DEMO_Create_Table", _
-                      "Table name cannot be blank."
-        End If
-
-'------------------------------------------------------------------------------
-' DELETE EXISTING TABLE
-'------------------------------------------------------------------------------
-    'Delete an existing same-sheet table with the requested name when present
-        On Error Resume Next
-        TargetRange.Worksheet.ListObjects(TableName).Delete
-        On Error GoTo 0
-
-'------------------------------------------------------------------------------
-' CREATE TABLE
-'------------------------------------------------------------------------------
-    'Create the new table from the target range
-        Set Lo = TargetRange.Worksheet.ListObjects.Add( _
-                    SourceType:=xlSrcRange, _
-                    Source:=TargetRange, _
-                    XlListObjectHasHeaders:=xlYes)
-
-    'Assign the requested table name
-        Lo.Name = TableName
-
-    'Apply the requested table style
-        Lo.TableStyle = TableStyleName
-
-'------------------------------------------------------------------------------
-' ASSIGN RESULT
-'------------------------------------------------------------------------------
-    'Return the created table
-        Set DEMO_Create_Table = Lo
-
-End Function
-
-Public Sub DEMO_Clear_TableBody( _
-    ByVal TableObject As ListObject)
-'
-'------------------------------------------------------------------------------
-'                               CLEAR TABLE BODY
-'------------------------------------------------------------------------------
-' PURPOSE
-'   Clears the data body of a table while preserving its header row and
-'   structure.
-'
-' WHY THIS EXISTS
-'   DEMO result/log tables often need to be cleared between runs without
-'   destroying the table definition itself.
-'
-' INPUTS
-'   TableObject
-'     Table to clear.
-'
-' RETURNS
-'   Nothing
-'
-' BEHAVIOR
-'   - Exits quietly if TableObject Is Nothing
-'   - Deletes the DataBodyRange when present
-'
-' ERROR POLICY
-'   Raises errors normally.
-'
-' DEPENDENCIES
-'   - ListObject.DataBodyRange
-'
-' NOTES
-'   - The body rows are deleted with DataBodyRange.Delete, not cleared
-'
-' UPDATED
-'   2026-04-19
-'------------------------------------------------------------------------------
-
-'------------------------------------------------------------------------------
-' VALIDATE
-'------------------------------------------------------------------------------
-    'Exit quietly when no table was supplied
-        If TableObject Is Nothing Then Exit Sub
-
-'------------------------------------------------------------------------------
-' CLEAR BODY
-'------------------------------------------------------------------------------
-    'Delete the table body rows when present
-        If Not TableObject.DataBodyRange Is Nothing Then
-            TableObject.DataBodyRange.Delete
-        End If
-
-End Sub
-
-Public Sub DEMO_Append_TableRow( _
-    ByVal TableObject As ListObject, _
-    ByVal RowValues As Variant)
-'
-'------------------------------------------------------------------------------
-'                               APPEND TABLE ROW
-'------------------------------------------------------------------------------
-' PURPOSE
-'   Appends one row of values to an Excel table.
-'
-' WHY THIS EXISTS
-'   DEMO result/log tables are easier to populate consistently through one
-'   helper routine rather than repeating ListRow logic in multiple macros.
-'
-' INPUTS
-'   TableObject
-'     Table that should receive the new row.
-'
-'   RowValues
-'     One-dimensional Variant array of values to write into the new row.
-'     Typical use:
-'       Array(Value1, Value2, Value3, ...)
-'
-' RETURNS
-'   Nothing
-'
-' BEHAVIOR
-'   - Exits quietly if TableObject Is Nothing
-'   - Adds one new ListRow
-'   - Writes the supplied array values into the new row, left to right
-'   - Stops at the smaller of:
-'       * the number of supplied values
-'       * the number of table columns
-'
-' ERROR POLICY
-'   Raises errors normally.
-'
-' DEPENDENCIES
-'   - ListObject.ListRows.Add and ListColumns.Count
-'   - ListRow.Range
-'   - Application.Min
-'
-' NOTES
-'   - The first value written is element LBound(RowValues), whatever the base
-'     of the array
-'
-' UPDATED
-'   2026-04-19
-'------------------------------------------------------------------------------
-
-'------------------------------------------------------------------------------
-' DECLARE
-'------------------------------------------------------------------------------
-    Const PROC_NAME As String = "M_DEMO_BUILDER.DEMO_Append_TableRow"
-
-    Dim LR          As ListRow  'Newly appended row
-    Dim i           As Long     'Column/value index
-    Dim LoBound     As Long     'Lower bound of the values array
-    Dim HiBound     As Long     'Upper bound of the values array
-    Dim MaxWrite    As Long     'Maximum number of values to write
-
-'------------------------------------------------------------------------------
-' VALIDATE
-'------------------------------------------------------------------------------
-    'Exit quietly when no table was supplied
-        If TableObject Is Nothing Then Exit Sub
-
-    'Reject a non-array RowValues argument
-        If Not IsArray(RowValues) Then
-            Err.Raise vbObjectError + 2012, _
-                      "M_DEMO_BUILDER.DEMO_Append_TableRow", _
-                      "RowValues must be a one-dimensional array."
-        End If
-
-'------------------------------------------------------------------------------
-' ADD ROW AND SIZE WRITE
-'------------------------------------------------------------------------------
-    'Add one new row to the table
-        Set LR = TableObject.ListRows.Add
-
-    'Get the bounds of the supplied values array
-        LoBound = LBound(RowValues)
-        HiBound = UBound(RowValues)
-
-    'Determine how many values can be written
-        MaxWrite = Application.Min(HiBound - LoBound + 1, TableObject.ListColumns.Count)
-
-'------------------------------------------------------------------------------
-' WRITE VALUES
-'------------------------------------------------------------------------------
-    'Write the supplied values into the new row, left to right
-        For i = 1 To MaxWrite
-            LR.Range.Cells(1, i).Value = RowValues(LoBound + i - 1)
-        Next i
 
 End Sub
 
@@ -5338,211 +4944,6 @@ Public Sub DEMO_Btn_AddGrid( _
 
 End Sub
 
-Public Function DEMO_Create_TableSection( _
-    ByVal WS As Worksheet, _
-    ByVal SectionHeaderRange As Range, _
-    ByVal SectionTitle As String, _
-    ByVal HeaderTopLeft As Range, _
-    ByRef Headers As Variant, _
-    ByVal TableName As String, _
-    Optional ByVal TableStyleName As String = "TableStyleMedium6") As ListObject
-'
-'------------------------------------------------------------------------------
-'                             CREATE TABLE SECTION
-'------------------------------------------------------------------------------
-' PURPOSE
-'   Builds a standard titled section containing a formatted ListObject table
-'
-' WHY THIS EXISTS
-'   Many DEMO sheets need the same output/log pattern:
-'     - section header band
-'     - one formatted header row
-'     - one seeded blank row
-'     - immediate ListObject creation
-'
-'   Centralizing this pattern keeps sheet builders much shorter and more
-'   consistent
-'
-' INPUTS
-'   WS
-'     Target worksheet
-'
-'   SectionHeaderRange
-'     Range used for the section title band
-'
-'   SectionTitle
-'     Title text for the section
-'
-'   HeaderTopLeft
-'     Top-left cell of the table header row
-'
-'   Headers
-'     One-dimensional array of column captions
-'
-'   TableName
-'     Name to assign to the ListObject
-'
-'   TableStyleName
-'     Table style to apply after creation
-'
-' RETURNS
-'   ListObject
-'     The created ListObject
-'
-' BEHAVIOR
-'   - Validates the requested worksheet, ranges, headers, and table name
-'   - Writes the section header
-'   - Writes the header captions across one row
-'   - Formats the header row
-'   - Seeds one blank data row
-'   - Replaces an existing same-sheet table with the same name when present
-'   - Creates the ListObject immediately
-'
-' ERROR POLICY
-'   Raises errors normally
-'
-' DEPENDENCIES
-'   - DEMO_Write_BandHeader
-'
-' NOTES
-'   Headers must be supplied as a one-dimensional array with at least one
-'   element
-'
-' UPDATED
-'   2026-04-19
-'------------------------------------------------------------------------------
-
-'------------------------------------------------------------------------------
-' DECLARE
-'------------------------------------------------------------------------------
-    Const PROC_NAME As String = "M_DEMO_BUILDER.DEMO_Create_TableSection"
-
-    Dim HeaderCount As Long         'Number of table columns
-    Dim i           As Long         'Loop index
-    Dim HeaderRange As Range        'Formatted header row
-    Dim TableRange  As Range        'Range used to create the ListObject
-    Dim Lo          As ListObject   'Created table object
-
-'------------------------------------------------------------------------------
-' VALIDATE
-'------------------------------------------------------------------------------
-    'Reject a missing worksheet reference
-        If WS Is Nothing Then
-            Err.Raise vbObjectError + 2121, _
-                      "M_DEMO_BUILDER.DEMO_Create_TableSection", _
-                      "Worksheet reference cannot be Nothing."
-        End If
-
-    'Reject a missing section-header range
-        If SectionHeaderRange Is Nothing Then
-            Err.Raise vbObjectError + 2122, _
-                      "M_DEMO_BUILDER.DEMO_Create_TableSection", _
-                      "SectionHeaderRange cannot be Nothing."
-        End If
-
-    'Reject a missing header top-left cell
-        If HeaderTopLeft Is Nothing Then
-            Err.Raise vbObjectError + 2123, _
-                      "M_DEMO_BUILDER.DEMO_Create_TableSection", _
-                      "HeaderTopLeft cannot be Nothing."
-        End If
-
-    'Reject a non-array header specification
-        If Not IsArray(Headers) Then
-            Err.Raise vbObjectError + 2124, _
-                      "M_DEMO_BUILDER.DEMO_Create_TableSection", _
-                      "Headers must be a one-dimensional array."
-        End If
-
-    'Reject a blank table name
-        If Len(Trim$(TableName)) = 0 Then
-            Err.Raise vbObjectError + 2125, _
-                      "M_DEMO_BUILDER.DEMO_Create_TableSection", _
-                      "TableName cannot be blank."
-        End If
-
-'------------------------------------------------------------------------------
-' COUNT HEADER CAPTIONS
-'------------------------------------------------------------------------------
-    'Determine the number of header captions
-        HeaderCount = UBound(Headers) - LBound(Headers) + 1
-
-    'Reject an empty header specification
-        If HeaderCount < 1 Then
-            Err.Raise vbObjectError + 2126, _
-                      "M_DEMO_BUILDER.DEMO_Create_TableSection", _
-                      "Headers must contain at least one element."
-        End If
-
-'------------------------------------------------------------------------------
-' WRITE SECTION HEADER
-'------------------------------------------------------------------------------
-    'Write the section title band
-        DEMO_Write_BandHeader SectionHeaderRange, SectionTitle
-
-'------------------------------------------------------------------------------
-' WRITE TABLE HEADERS
-'------------------------------------------------------------------------------
-    'Write each header caption across the target row
-        For i = LBound(Headers) To UBound(Headers)
-            HeaderTopLeft.Offset(0, i - LBound(Headers)).Value = Headers(i)
-        Next i
-
-    'Resolve the full header row range
-        Set HeaderRange = HeaderTopLeft.Resize(1, HeaderCount)
-
-'------------------------------------------------------------------------------
-' FORMAT HEADER ROW
-'------------------------------------------------------------------------------
-    'Apply the standard table-header formatting
-        With HeaderRange
-            .Interior.Color = COLOR_SUBHEADER
-            .Font.Bold = True
-            .Font.Color = vbWhite
-            .HorizontalAlignment = xlCenter
-            .VerticalAlignment = xlCenter
-        End With
-
-'------------------------------------------------------------------------------
-' SEED INITIAL TABLE RANGE
-'------------------------------------------------------------------------------
-    'Clear the first data row so the ListObject can be created immediately
-        HeaderRange.Offset(1, 0).Resize(1, HeaderCount).ClearContents
-
-    'Define the 2-row source range for table creation
-        Set TableRange = HeaderRange.Resize(2, HeaderCount)
-
-'------------------------------------------------------------------------------
-' DELETE EXISTING SAME-SHEET TABLE
-'------------------------------------------------------------------------------
-    'Delete an existing same-sheet table with the requested name when present
-        On Error Resume Next
-        WS.ListObjects(TableName).Delete
-        On Error GoTo 0
-
-'------------------------------------------------------------------------------
-' CREATE TABLE
-'------------------------------------------------------------------------------
-    'Create the ListObject from the prepared header-plus-blank-row range
-        Set Lo = WS.ListObjects.Add( _
-                    SourceType:=xlSrcRange, _
-                    Source:=TableRange, _
-                    XlListObjectHasHeaders:=xlYes)
-
-    'Assign the requested table name
-        Lo.Name = TableName
-
-    'Apply the requested built-in table style
-        Lo.TableStyle = TableStyleName
-
-'------------------------------------------------------------------------------
-' RETURN TABLE
-'------------------------------------------------------------------------------
-    'Return the created ListObject
-        Set DEMO_Create_TableSection = Lo
-
-End Function
-
 '
 '------------------------------------------------------------------------------
 '
@@ -5551,7 +4952,7 @@ End Function
 '------------------------------------------------------------------------------
 '
 
-Public Sub DEMO_Btn_ApplyState( _
+Private Sub DEMO_Btn_ApplyState( _
     ByVal Shp As Shape, _
     ByVal StateName As String)
 '
@@ -5802,7 +5203,7 @@ Private Sub DEMO_Btn_RestoreAppearance( _
 
 End Sub
 
-Public Sub DEMO_Btn_Click()
+Private Sub DEMO_Btn_Click()
 
 '
 '------------------------------------------------------------------------------
@@ -5979,97 +5380,6 @@ Public Sub DEMO_Btn_PlayFeedback()
         On Error Resume Next
         DEMO_Btn_Click
         On Error GoTo 0
-
-End Sub
-
-Public Sub DEMO_SB_SetProgress( _
-    ByVal CurrentStep As Long, _
-    ByVal TotalSteps As Long, _
-    ByVal StepText As String)
-'
-'------------------------------------------------------------------------------
-'                              SHOW DEMO PROGRESS
-'------------------------------------------------------------------------------
-' PURPOSE
-'   Writes the progress of a long demo step to the Excel status bar
-'
-' WHY THIS EXISTS
-'   A long demo step can take noticeable time to complete. A progress message
-'   in the status bar shows that it is still running and how far it has got
-'
-' INPUTS
-'   CurrentStep
-'     Current completed step count
-'
-'   TotalSteps
-'     Total number of planned steps
-'
-'   StepText
-'     Short description of the current step
-'
-' RETURNS
-'   Nothing
-'
-' BEHAVIOR
-'   - Sets TotalSteps to 1 when it is smaller
-'   - Clamps CurrentStep between 0 and TotalSteps
-'   - Formats CurrentStep / TotalSteps as a whole percentage
-'   - Writes "EXCEL_UI demo | n/N | p% | StepText" to the status bar
-'
-' ERROR POLICY
-'   Raises errors normally. Out-of-range counts are clamped, not rejected.
-'
-' DEPENDENCIES
-'   - Application.StatusBar
-'
-' NOTES
-'   - This routine never clears the status bar
-'   - The clamping changes only the local copies of the two counts
-'   - Nothing calls it at present (#226)
-'
-' UPDATED
-'   2026-12-07
-'------------------------------------------------------------------------------
-
-'------------------------------------------------------------------------------
-' DECLARE
-'------------------------------------------------------------------------------
-    Const PROC_NAME As String = "M_DEMO_BUILDER.DEMO_SB_SetProgress"
-
-    Dim Pct         As Double   'Completion ratio
-    Dim PercentText As String   'Formatted completion percentage
-
-'------------------------------------------------------------------------------
-' NORMALIZE INPUTS
-'------------------------------------------------------------------------------
-    'Enforce a minimum total-step count
-        If TotalSteps < 1 Then
-            TotalSteps = 1
-        End If
-
-    'Clamp the current step to the valid range
-        If CurrentStep < 0 Then
-            CurrentStep = 0
-        ElseIf CurrentStep > TotalSteps Then
-            CurrentStep = TotalSteps
-        End If
-
-'------------------------------------------------------------------------------
-' FORMAT PROGRESS
-'------------------------------------------------------------------------------
-    'Compute the completion ratio
-        Pct = CurrentStep / CDbl(TotalSteps)
-    'Format the completion percentage
-        PercentText = Format$(Pct, "0%")
-
-'------------------------------------------------------------------------------
-' WRITE STATUS BAR
-'------------------------------------------------------------------------------
-    'Write the progress message to the Excel status bar
-        Application.StatusBar = _
-            "EXCEL_UI demo | " & _
-            CStr(CurrentStep) & "/" & CStr(TotalSteps) & " | " & _
-            PercentText & " | " & StepText
 
 End Sub
 
