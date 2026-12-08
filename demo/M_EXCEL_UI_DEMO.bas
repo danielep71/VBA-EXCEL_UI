@@ -124,6 +124,9 @@ Option Explicit
 '   1.1.2
 '
 ' HISTORY
+'   2026-12-07 - Demo_CreateDemoSheet plays its click feedback through
+'                DEMO_Btn_PlayFeedback, so a failed effect cannot stop the
+'                build (#224).
 '   2026-11-18 - The title-bar read tests the complete WS_CAPTION mask, so a
 '                style with only WS_BORDER or only WS_DLGFRAME is not reported
 '                as a visible title bar (#6).
@@ -139,7 +142,7 @@ Option Explicit
 '   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
 ' UPDATED
-'   2026-11-18
+'   2026-12-07
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -255,7 +258,7 @@ Public Sub Demo_CreateDemoSheet()
 '   - A restoration failure without an original error is raised itself
 '
 ' DEPENDENCIES
-'   - DEMO_Btn_Click
+'   - DEMO_Btn_PlayFeedback
 '   - DEMO_FastMode_Begin
 '   - DEMO_FastMode_EndPreservingError
 '   - DEMO_Sheet_BuildTemplate
@@ -275,6 +278,8 @@ Public Sub Demo_CreateDemoSheet()
 '     apply and selection-profile procedures read back
 '
 ' HISTORY
+'   2026-12-07 - Plays the click feedback through DEMO_Btn_PlayFeedback, which
+'                absorbs a failed effect, like every other demo action (#224).
 '   2026-12-07 - Calls DEMO_Prepare_LabeledInputSection without the worksheet
 '                argument it never read (#213).
 '   2026-11-14 - Fast-mode cleanup restores the entry cursor and reports a
@@ -306,8 +311,8 @@ Public Sub Demo_CreateDemoSheet()
         On Error GoTo CleanFail
     'Target the workbook that contains this module
         Set WB = ThisWorkbook
-    'Play the standard demo-button click feedback
-        DEMO_Btn_Click
+    'Play the standard demo-button click feedback on a best-effort basis
+        DEMO_Btn_PlayFeedback
     'Capture and apply fast-mode Application settings, the wait cursor
     'included; a failed entry has already rolled itself back
         DEMO_FastMode_Begin FastModeState

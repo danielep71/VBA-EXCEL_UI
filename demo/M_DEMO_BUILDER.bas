@@ -104,6 +104,8 @@ Option Private Module
 '   1.1.0
 '
 ' HISTORY
+'   2026-12-07 - DEMO_Btn_Click exits quietly when the active sheet is not a
+'                worksheet (#224).
 '   2026-12-07 - Removed the unused mResetWorkbookName, mResetSheetName and
 '                mResetShapeName and the unread WS parameter of
 '                DEMO_Prepare_LabeledInputSection; DEMO_SB_SetProgress
@@ -5659,10 +5661,12 @@ Public Sub DEMO_Btn_Click()
 '   - Applies a short pressed-state animation
 '   - Waits briefly using Timer() delta logic
 '   - Restores the original appearance exactly
-'   - Exits quietly if no valid shape caller exists
+'   - Exits quietly if no valid shape caller exists or the active sheet is not
+'     a worksheet
 '
 ' ERROR POLICY
-'   Best effort only; exits quietly when no valid caller shape can be resolved
+'   Best effort only; exits quietly when the active sheet is not a worksheet
+'   or no valid caller shape can be resolved
 '
 ' DEPENDENCIES
 '   - DEMO_Btn_CaptureAppearance
@@ -5673,8 +5677,13 @@ Public Sub DEMO_Btn_Click()
 '   The short visual delay uses Timer() elapsed-delta logic so it remains safe
 '   across midnight rollover
 '
-' UPDATED
+' HISTORY
+'   2026-12-07 - Exits quietly when the active sheet is not a worksheet, instead
+'                of assigning it to a Worksheet variable (#224).
 '   2026-04-19
+'
+' UPDATED
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -5696,7 +5705,9 @@ Public Sub DEMO_Btn_Click()
         CallerName = Application.Caller
     'Exit quietly when not called by a shape
         If VarType(CallerName) <> vbString Then Exit Sub
-    'Resolve the active sheet
+    'Exit quietly when the active sheet is not a worksheet, such as a chart sheet
+        If Not TypeOf ActiveSheet Is Worksheet Then Exit Sub
+    'Resolve the active worksheet
         Set WS = ActiveSheet
     'Try to resolve the calling shape on the active sheet
         On Error Resume Next
