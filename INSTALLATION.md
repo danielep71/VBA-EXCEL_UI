@@ -53,8 +53,8 @@ Windows Excel host and is tracked on the linked issue.
 |---|---|---|
 | Ribbon restore | A changed active window can make restore target the wrong window instead of failing closed. | Fail-closed restore merged and certified on Excel 16.0 build 20430 (64-bit); README describes it as release-branch state, and the Wiki follows at release: [#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23) |
 | Title-bar identity | The retained Window and native handle were proved independently, without proving that they still form the captured pair. | Pairing correction merged and certified on Excel 16.0 build 20430 (64-bit), including untouched-frame evidence on every public refusal; closed: [#45](https://github.com/danielep71/VBA-EXCEL_UI/issues/45). |
-| Recycled hWnd | Equal owned style bits could let a recycled numeric handle retrieve stale registry state. | Retained-Window identity merged. The regression keeps the stored numeric handle and changes only the window generation, with equal-zero and equal-nonzero owned bits; not yet certified: [#32](https://github.com/danielep71/VBA-EXCEL_UI/issues/32). |
-| Captionless baseline | A non-zero captionless baseline could bypass the all-zero recovery fallback. | A visible baseline requires the complete `WS_CAPTION` mask (`WS_BORDER` and `WS_DLGFRAME`), not merely a non-zero owned-bit value or either one of the two bits. The show fallback, both show readbacks and the visibility readers test `(style And WS_CAPTION) = WS_CAPTION`. Certified on Excel on a candidate head (2026-11-27). The bounded negative control for the v1.1.2 condition passed ([#66](https://github.com/danielep71/VBA-EXCEL_UI/issues/66)): [#6](https://github.com/danielep71/VBA-EXCEL_UI/issues/6). |
+| Recycled hWnd | Equal owned style bits could let a recycled numeric handle retrieve stale registry state. | Retained-Window identity merged. The regression keeps the stored numeric handle and changes only the window generation, with equal-zero and equal-nonzero owned bits; certified on Excel 16.0 build 20430 (64-bit) on 2026-11-17; closed: [#32](https://github.com/danielep71/VBA-EXCEL_UI/issues/32). |
+| Captionless baseline | A non-zero captionless baseline could bypass the all-zero recovery fallback. | A visible baseline requires the complete `WS_CAPTION` mask (`WS_BORDER` and `WS_DLGFRAME`), not merely a non-zero owned-bit value or either one of the two bits. The show fallback, both show readbacks and the visibility readers test `(style And WS_CAPTION) = WS_CAPTION`. Certified on Excel on a candidate head (2026-11-27). The bounded negative control for the v1.1.2 condition passed ([#66](https://github.com/danielep71/VBA-EXCEL_UI/issues/66)); closed: [#6](https://github.com/danielep71/VBA-EXCEL_UI/issues/6). |
 | Self-test ownership | The tagged self-test can clear a snapshot it has just refused because the caller owns it. | The v1.1.2 refusal was incomplete. Corrected on the release branch at `32baef384ee306082483ea5dcaf40abfe3224118`: [#43](https://github.com/danielep71/VBA-EXCEL_UI/issues/43) |
 | Quiet-update ownership | A suppressed or ignored write can be recorded as an achieved transition. | Corrected on the release branch: [#26](https://github.com/danielep71/VBA-EXCEL_UI/issues/26) |
 
@@ -104,7 +104,8 @@ continues the production import order:
 | 6 | `test/M_EXCEL_UI_TEST_RUNTIME.bas` | `M_EXCEL_UI_TEST_RUNTIME` | Runtime cases: visibility, structured results, target scope, failure list, and quiet-update scope |
 | 7 | `test/M_EXCEL_UI_TEST_SNAPSHOT.bas` | `M_EXCEL_UI_TEST_SNAPSHOT` | Snapshot cases, the snapshot-identity runner, and the Ribbon SDI probe |
 | 8 | `test/M_EXCEL_UI_TEST_TITLEBAR.bas` | `M_EXCEL_UI_TEST_TITLEBAR` | Title-bar cases, the title-bar pack, and the SDI title-bar identity runner |
-| 9 | `test/M_EXCEL_UI_TEST_CERTIFICATION.bas` | `M_EXCEL_UI_TEST_CERTIFICATION` | Release certification, the combined regression pack, and the certification cases |
+| 9 | `test/M_EXCEL_UI_TEST_ACHIEVED.bas` | `M_EXCEL_UI_TEST_ACHIEVED` | Achieved-state verification: write, settle, read back and compare for every managed element, with its fault seams |
+| 10 | `test/M_EXCEL_UI_TEST_CERTIFICATION.bas` | `M_EXCEL_UI_TEST_CERTIFICATION` | Release certification, the combined regression pack, and the certification cases |
 
 <!-- /generated:modules:development -->
 
@@ -159,9 +160,9 @@ saved. Compile afterwards as in step 5. See
 A successful import is not sufficient evidence that the installation is correct.
 
 `Test_EXCEL_UI_RunReleaseCertification` is defined in
-`test/M_EXCEL_UI_TEST_CERTIFICATION.bas`, one of the five test modules of the
+`test/M_EXCEL_UI_TEST_CERTIFICATION.bas`, one of the six test modules of the
 development configuration above; none of them is part of the four-module
-production package. Before release or production certification, import all five
+production package. Before release or production certification, import all six
 test modules from the **same tag or commit** as the production modules, in the
 order above, compile the complete VBA project, and then run the certification
 procedure. If the destination workbook is not intended to retain test code,
@@ -207,7 +208,7 @@ Before upgrading:
 - Replace all four production modules together from the same tag.
 - Re-import the matching optional test modules when validating an upgrade.
   Remove `M_EXCEL_UI_REGRESSION_TESTS` first if the project still holds it:
-  the five test modules replace it and declare the same runners, so the
+  the six test modules replace it and declare the same runners, so the
   project does not compile while both are present.
 - Review newly observable diagnostics and recovery behavior even when public signatures are unchanged.
 - Never restore per-window state by collection index or reuse a stale snapshot as current authority.

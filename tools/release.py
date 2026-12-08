@@ -53,7 +53,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Protocol
 
-from check_repo import LINK_REFERENCE_RE, RELEASE_HEADING_RE, VERSION_SECTION_RE, rendered_markdown_lines
+from check_repo import RELEASE_HEADING_RE, changelog_section_body, rendered_markdown_lines
 
 ROOT = Path(__file__).resolve().parents[1]
 API = "https://api.github.com"
@@ -198,29 +198,9 @@ def release_heading(changelog: str, version: str) -> tuple[int, str] | None:
 
 
 def release_notes(changelog: str, version: str) -> str | None:
-    """Return the body of the version's changelog section, or None.
-
-    The section runs from its heading to the next version heading. The link
-    references that end the file and the rule that separates sections belong
-    to no release, so they are removed from its end.
-    """
+    """Return the body of the version's changelog section, or None."""
     found = release_heading(changelog, version)
-    if found is None:
-        return None
-    start = found[0]
-    lines = changelog.split("\n")
-    end = len(lines)
-    for n, line in rendered_markdown_lines(changelog):
-        if n > start and VERSION_SECTION_RE.match(line):
-            end = n - 1
-            break
-    body = lines[start:end]
-    while body and (not body[-1].strip() or body[-1].strip() == "---"
-                    or LINK_REFERENCE_RE.match(body[-1])):
-        body.pop()
-    while body and not body[0].strip():
-        body.pop(0)
-    return "\n".join(body) + "\n" if body else None
+    return changelog_section_body(changelog, found[0]) if found else None
 
 
 def tag_notes(root: Path, tag: str) -> str:
