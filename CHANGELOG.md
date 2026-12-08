@@ -434,6 +434,15 @@ measured against that baseline.
 
 ### 🐛 Fixed
 
+- **Not yet checked on Excel.** A demo build that fails after creating its
+  worksheet now makes the sheet that was active before the call active again,
+  instead of leaving the neighbour Excel picks when it deletes that worksheet
+  ([#225](https://github.com/danielep71/VBA-EXCEL_UI/issues/225)). The header
+  of `DEMO_Sheet_BuildTemplate` now states who owns the active sheet and the
+  selection on success and on failure; scenarios S13 and S42 of
+  `Demo_Test_RunCleanupChecks` check the restored sheet, and the gate's demo
+  cleanup fixtures reject a failure path without it. Demo only; no production
+  module changed.
 - **Checked on Excel 16.0 build 20527, 64-bit (2026-12-08).** Building the
   demo sheet can no longer stop on its own click feedback:
   `Demo_CreateDemoSheet` plays it through `DEMO_Btn_PlayFeedback`, which

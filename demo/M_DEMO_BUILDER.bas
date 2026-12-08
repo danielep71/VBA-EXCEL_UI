@@ -63,6 +63,7 @@ Option Private Module
 '     is appended to its description as a "Cleanup failure: " line
 '   - DEMO_FastMode_End raises after trying every restoration; the cleanup
 '     helpers (DEMO_FastMode_Restore, DEMO_Sheet_DeleteOwned,
+'     DEMO_Sheet_ReadActive, DEMO_Sheet_ActivateEntry,
 '     DEMO_FastMode_EndPreservingError), DEMO_CB_TryGetState and
 '     DEMO_CB_TrySetState do not raise
 '   - DEMO_Btn_PlayFeedback suppresses any error from DEMO_Btn_Click
@@ -104,6 +105,9 @@ Option Private Module
 '   1.1.0
 '
 ' HISTORY
+'   2026-12-08 - DEMO_Sheet_BuildTemplate and DEMO_Sheet_GetOrCreate make the
+'                sheet that was active before a failed call active again
+'                after removing the worksheet they created (#225).
 '   2026-12-07 - DEMO_Btn_Click exits quietly when the active sheet is not a
 '                worksheet (#224).
 '   2026-12-07 - Removed the unused mResetWorkbookName, mResetSheetName and
@@ -124,7 +128,7 @@ Option Private Module
 '   2026-09-10 - Single-pass demo cleanup and owned protection restoration.
 '
 ' UPDATED
-'   2026-12-07
+'   2026-12-08
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -359,8 +363,9 @@ Public Sub DEMO_Sheet_BuildTemplate( _
 '
 ' ERROR POLICY
 '   Raises errors normally. When the call created the worksheet and then
-'   fails, it deletes that worksheet before re-raising; a failed deletion is
-'   appended to the description as a "Cleanup failure: " line.
+'   fails, it deletes that worksheet and makes the sheet that was active
+'   before the call active again before re-raising; a failed deletion or
+'   activation is appended to the description as a "Cleanup failure: " line.
 '
 ' DEPENDENCIES
 '   - DEMO_Sheet_FindWorksheet
@@ -368,6 +373,8 @@ Public Sub DEMO_Sheet_BuildTemplate( _
 '   - DEMO_Sheet_Reset
 '   - DEMO_Sheet_HidePageBreaks
 '   - DEMO_Sheet_DeleteOwned
+'   - DEMO_Sheet_ReadActive
+'   - DEMO_Sheet_ActivateEntry
 '   - DEMO_SheetNameProblem
 '   - DEMO_ParseColumnSpec
 '   - DEMO_Write_BandHeader
@@ -405,7 +412,23 @@ Public Sub DEMO_Sheet_BuildTemplate( _
 '   application-wide: it changes every window of this Excel instance. A
 '   DEMO_FastMode_Begin scope around this call does not capture or restore it.
 '
+'   The active sheet and the selection belong to this call while the target
+'   workbook is the active workbook. On success the built worksheet is the
+'   intended active sheet, with the cell at FreezeAtRow selected when panes
+'   are frozen. When the call created the worksheet and then fails, the sheet
+'   that was active before the call is made active again, with its own
+'   selection. When the rebuild of an existing worksheet fails after the
+'   view settings started, that worksheet stays active, like the rest of the
+'   destructive rebuild. In a workbook that is not active the call activates
+'   and selects nothing itself, but a worksheet it creates becomes that
+'   workbook's active sheet, as Excel makes it; when the call then fails,
+'   Excel picks the sheet that becomes active there, because activating a
+'   sheet in a workbook that is not active would change the active workbook.
+'
 ' HISTORY
+'   2026-12-08 - The sheet active before a failed call that created the
+'                worksheet is made active again; active-sheet and selection
+'                ownership documented (#225).
 '   2026-11-15 - Manual page breaks kept; indicators hidden only when shown
 '                (#187).
 '   2026-11-14 - Layout validated before any reset or creation; a worksheet
@@ -414,7 +437,7 @@ Public Sub DEMO_Sheet_BuildTemplate( _
 '   2026-11-06
 '
 ' UPDATED
-'   2026-11-15
+'   2026-12-08
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -424,6 +447,7 @@ Public Sub DEMO_Sheet_BuildTemplate( _
 
     Dim WB              As Workbook     'Target workbook
     Dim WS              As Worksheet    'Target worksheet
+    Dim EntrySheet      As Object       'Sheet active in WB before the call
     Dim LimitSheet      As Worksheet    'Worksheet the grid limits are read from
     Dim CreatedSheet    As Boolean      'TRUE when this call created WS
     Dim NameProblem     As String       'Why WS_Name is not a valid sheet name
@@ -574,6 +598,10 @@ Public Sub DEMO_Sheet_BuildTemplate( _
                       "M_DEMO_BUILDER.DEMO_Sheet_BuildTemplate", _
                       "TargetWorkbook must be a Workbook object when supplied."
         End If
+
+    'Remember the sheet active in the workbook, so a failure that removes a
+    'worksheet this call created can make it active again
+        Set EntrySheet = DEMO_Sheet_ReadActive(WB)
 
 '------------------------------------------------------------------------------
 ' LOCATE TARGET AND WORKSHEET LIMITS
@@ -825,9 +853,11 @@ CleanExit:
         On Error GoTo 0
         DEMO_CleanupProbeHit DEMO_PROBE_BUILD_CLEANUP
 
-    'Remove a worksheet this call created before it failed; keep the error
+    'Remove a worksheet this call created before it failed and make the entry
+    'sheet active again; keep the error
         If SavedErrNum <> 0 And CreatedSheet Then
             CleanupFailures = DEMO_Sheet_DeleteOwned(WS)
+            CleanupFailures = DEMO_Sheet_ActivateEntry(CleanupFailures, EntrySheet)
             If Len(CleanupFailures) > 0 Then
                 SavedErrDesc = SavedErrDesc & vbCrLf & "Cleanup failure: " & CleanupFailures
             End If
@@ -1721,36 +1751,44 @@ Public Function DEMO_Sheet_GetOrCreate( _
 '     non-worksheet sheet with that name is refused
 '   - Creates a new worksheet if the name is not found
 '   - Renames the new sheet to the requested name; when the rename fails, the
-'     new sheet is deleted before the error is re-raised, so no unnamed sheet
-'     is left behind
+'     new sheet is deleted and the sheet that was active in the workbook
+'     before it was added is made active again, before the error is
+'     re-raised, so no unnamed sheet is left behind
 '
 ' ERROR POLICY
-'   Raises errors normally. A failed deletion after a failed rename is
-'   appended to the rename error's description as a "Cleanup failure: " line.
+'   Raises errors normally. A failed deletion or activation after a failed
+'   rename is appended to the rename error's description as a "Cleanup
+'   failure: " line.
 '
 ' DEPENDENCIES
 '   - DEMO_SheetNameProblem
 '   - DEMO_Sheet_FindWorksheet
 '   - DEMO_SheetNameValue
 '   - DEMO_Sheet_DeleteOwned
+'   - DEMO_Sheet_ReadActive
+'   - DEMO_Sheet_ActivateEntry
 '   - Workbook.Worksheets.Add and Worksheet.Name
 '
 ' NOTES
 '   - Names are compared without regard to case, as Excel does
 '   - The new worksheet is added after the last worksheet, or after the last
 '     sheet of a workbook that has no worksheet
+'   - Excel makes the new worksheet the active sheet of its workbook; on
+'     success it stays active, and the caller owns that change
 '
 ' REGRESSION SEAMS
 '   The new name passes through DEMO_SheetNameValue, which fails the rename
 '   once while M_DEMO_CLEANUP_TESTS has armed that fault.
 '
 ' HISTORY
+'   2026-12-08 - After a failed rename, the sheet active before the call is
+'                made active again (#225).
 '   2026-11-14 - Name checked first; a sheet whose rename fails is removed
 '                (#74).
 '   2026-04-19
 '
 ' UPDATED
-'   2026-11-14
+'   2026-12-08
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -1759,6 +1797,7 @@ Public Function DEMO_Sheet_GetOrCreate( _
     Const PROC_NAME As String = "M_DEMO_BUILDER.DEMO_Sheet_GetOrCreate"
 
     Dim WS                  As Worksheet    'Existing or new worksheet
+    Dim EntrySheet          As Object       'Sheet active in WB before the new one
     Dim NameProblem         As String       'Why SheetName is not a valid sheet name
     Dim NameErrNumber       As Long         'Rename error number
     Dim NameErrSource       As String       'Rename error source
@@ -1803,6 +1842,8 @@ Public Function DEMO_Sheet_GetOrCreate( _
 '------------------------------------------------------------------------------
 ' CREATE SHEET
 '------------------------------------------------------------------------------
+    'Remember the sheet active in the workbook before Excel activates the new one
+        Set EntrySheet = DEMO_Sheet_ReadActive(WB)
     'Create a new worksheet after the last worksheet, or after the last sheet
     'of a workbook that has no worksheet
         If WB.Worksheets.Count > 0 Then
@@ -1825,6 +1866,7 @@ Public Function DEMO_Sheet_GetOrCreate( _
 
         If NameErrNumber <> 0 Then
             CleanupFailures = DEMO_Sheet_DeleteOwned(WS)
+            CleanupFailures = DEMO_Sheet_ActivateEntry(CleanupFailures, EntrySheet)
             If Len(CleanupFailures) > 0 Then
                 NameErrDescription = NameErrDescription & vbCrLf & "Cleanup failure: " & CleanupFailures
             End If
@@ -2117,6 +2159,132 @@ Private Function DEMO_Sheet_JoinFailure( _
             DEMO_Sheet_JoinFailure = FailureText
         Else
             DEMO_Sheet_JoinFailure = Failures & " || " & FailureText
+        End If
+
+End Function
+
+Private Function DEMO_Sheet_ReadActive( _
+    ByVal WB As Workbook) _
+    As Object
+'
+'------------------------------------------------------------------------------
+'                       READ THE ACTIVE SHEET OF A BOOK
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Returns the active sheet of WB, or Nothing when it cannot be read
+'
+' WHY THIS EXISTS
+'   A failure path that removes a sheet it created gives the caller back the
+'   sheet that was active before; reading it must not fail the build (#225)
+'
+' RETURNS
+'   Object
+'     The worksheet, chart sheet or other sheet active in WB, or Nothing
+'
+' ERROR POLICY
+'   Never raises
+'
+' HISTORY
+'   2026-12-08 - Added for #225.
+'
+' UPDATED
+'   2026-12-08
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Read the active sheet on a best-effort basis
+        On Error Resume Next
+        Set DEMO_Sheet_ReadActive = WB.ActiveSheet
+        Err.Clear
+        On Error GoTo 0
+
+End Function
+
+Private Function DEMO_Sheet_ActivateEntry( _
+    ByVal Failures As String, _
+    ByVal EntrySheet As Object) _
+    As String
+'
+'------------------------------------------------------------------------------
+'                          REACTIVATE THE ENTRY SHEET
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Makes the sheet that was active before a failed call active again
+'
+' WHY THIS EXISTS
+'   Excel activates a worksheet it adds and, when that worksheet is deleted,
+'   a neighbouring sheet, which need not be the one the caller had active.
+'   The failure paths that remove a worksheet they created call this, so the
+'   caller gets back the sheet it chose (#225)
+'
+' INPUTS
+'   Failures
+'     Cleanup failure list to append to
+'
+'   EntrySheet
+'     Sheet active in its workbook before the worksheet was created, or
+'     Nothing when it could not be read
+'
+' RETURNS
+'   String
+'     Failures, with "Reactivate entry sheet: <number> | <source> |
+'     <description>" joined when the activation failed
+'
+' BEHAVIOR
+'   - Does nothing when EntrySheet is Nothing
+'   - Does nothing when the workbook of EntrySheet is not the active workbook:
+'     activating a sheet there would change the active workbook
+'   - Otherwise activates EntrySheet
+'
+' ERROR POLICY
+'   Never raises; a failed activation is returned in the list
+'
+' DEPENDENCIES
+'   - DEMO_Sheet_AddFailure
+'   - Sheet.Parent, Sheet.Activate and Application.ActiveWorkbook
+'
+' NOTES
+'   Activating a sheet also brings back the selection that sheet had
+'
+' HISTORY
+'   2026-12-08 - Added for #225.
+'
+' UPDATED
+'   2026-12-08
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_DEMO_BUILDER.DEMO_Sheet_ActivateEntry"
+
+    Dim IsActiveBook    As Boolean  'TRUE when the entry sheet's workbook is active
+    Dim FailNumber      As Long     'Captured error number
+    Dim FailSource      As String   'Captured error source
+    Dim FailDescription As String   'Captured error description
+
+'------------------------------------------------------------------------------
+' REACTIVATE
+'------------------------------------------------------------------------------
+    'Keep the list unchanged unless the activation fails
+        DEMO_Sheet_ActivateEntry = Failures
+    'Nothing to make active when the entry sheet is unknown
+        If EntrySheet Is Nothing Then Exit Function
+    'Activate the entry sheet only inside the active workbook
+        On Error Resume Next
+        IsActiveBook = (EntrySheet.Parent Is ActiveWorkbook)
+        If Err.Number = 0 And IsActiveBook Then EntrySheet.Activate
+        FailNumber = Err.Number
+        FailSource = Err.Source
+        FailDescription = Err.Description
+        Err.Clear
+        On Error GoTo 0
+    'Report a failed read or activation
+        If FailNumber <> 0 Then
+            DEMO_Sheet_ActivateEntry = DEMO_Sheet_AddFailure(Failures, "Reactivate entry sheet", _
+                FailNumber, FailSource, FailDescription)
         End If
 
 End Function
