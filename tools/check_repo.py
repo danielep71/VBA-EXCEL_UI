@@ -2624,6 +2624,36 @@ RELEASE_HEADING_RE = re.compile(
 
 LINK_REFERENCE_RE = re.compile(r"^ {0,3}\[(?P<label>[^\]]+)\]:\s*(?P<url>\S+)")
 
+# GitHub refuses a release body longer than 125,000 characters, and the
+# release workflow publishes a version's whole changelog section as that body.
+# The check stops well short of the limit, so a section that grows during the
+# release still publishes.
+GITHUB_RELEASE_BODY_LIMIT = 125_000
+RELEASE_NOTES_LIMIT = 100_000
+
+
+def changelog_section_body(text: str, heading_line: int) -> str | None:
+    """Return the body of the version section whose heading is on heading_line.
+
+    The section runs from the line after its heading to the next version
+    heading. The link references that end the file and the rule that separates
+    sections belong to no release, so they are removed from its end. The result
+    is the release body that tools/release.py publishes for the version.
+    """
+    lines = text.split("\n")
+    end = len(lines)
+    for n, line in rendered_markdown_lines(text):
+        if n > heading_line and VERSION_SECTION_RE.match(line):
+            end = n - 1
+            break
+    body = lines[heading_line:end]
+    while body and (not body[-1].strip() or body[-1].strip() == "---"
+                    or LINK_REFERENCE_RE.match(body[-1])):
+        body.pop()
+    while body and not body[0].strip():
+        body.pop(0)
+    return "\n".join(body) + "\n" if body else None
+
 
 PreReleaseKey = tuple[tuple[int, int, str], ...]
 
@@ -2692,6 +2722,14 @@ def changelog_findings(text: str, version: str | None) -> list[str]:  # noqa: C9
     if not sections or sections[0][1] != f"## [{UNRELEASED}]":
         found = f"{sections[0][1]!r} at line {sections[0][0]}" if sections else "no version section"
         findings.append(f"CHANGELOG.md: the first version section must be '## [{UNRELEASED}]'; found {found}")
+
+    for n, line, label in sections:
+        body = changelog_section_body(text, n) or ""
+        if len(body) > RELEASE_NOTES_LIMIT:
+            findings.append(f"CHANGELOG.md:{n}: the [{label or line[3:]}] section is {len(body):,} "
+                            f"characters; it becomes a GitHub release body, which takes at most "
+                            f"{GITHUB_RELEASE_BODY_LIMIT:,}, so keep it within "
+                            f"{RELEASE_NOTES_LIMIT:,}")
 
     releases: list[tuple[int, str, date | None]] = []
     for n, line, label in sections:

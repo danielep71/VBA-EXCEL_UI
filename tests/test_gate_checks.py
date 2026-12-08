@@ -584,8 +584,8 @@ class CertificationManifest(GateTestCase):
         self.assertFails("TST_Case_TitleBarFrameRefreshDebtRetried is not a mandatory case of any unit")
 
     def test_fails_when_the_registered_version_differs(self) -> None:
-        self.repo.replace(TESTS, "TEST_CERT_MANIFEST_VERSION As Long = 1", "TEST_CERT_MANIFEST_VERSION As Long = 2")
-        self.assertFails("TEST_CERT_MANIFEST_VERSION is 2, the manifest's manifest_version is 1")
+        self.repo.replace(TESTS, "TEST_CERT_MANIFEST_VERSION As Long = 2", "TEST_CERT_MANIFEST_VERSION As Long = 3")
+        self.assertFails("TEST_CERT_MANIFEST_VERSION is 3, the manifest's manifest_version is 2")
 
     def test_fails_when_the_policy_names_no_manifest(self) -> None:
         policy = json.loads(self.repo.read_text(self.POLICY))
@@ -964,9 +964,12 @@ class ReviewFindingCrosswalk(GateTestCase):
 
     def test_fails_when_a_renumbered_row_disagrees_on_the_state(self) -> None:
         row = self.row("ICR-UI-111-P2-04")
-        self.repo.replace("CHANGELOG.md", row, row.replace("| Open (v1.1.3) |", "| Closed |"))
-        self.assertFails("ICR-UI-111-P2-04 is Closed but its current identifier "
-                         "ICR-UI-112-P2-05 is Open")
+        disposition = row.rstrip().rstrip("|").rsplit("|", 1)[1].strip()
+        state = "Open" if disposition.startswith("Open") else "Closed"
+        other = "Closed" if state == "Open" else "Open"
+        self.repo.replace("CHANGELOG.md", row, row.replace(f"| {disposition} |", f"| {other} |"))
+        self.assertFails(f"ICR-UI-111-P2-04 is {other} but its current identifier "
+                         f"ICR-UI-112-P2-05 is {state}")
 
     def test_fails_on_a_chained_renumbering(self) -> None:
         row = self.row("ICR-UI-112-P2-05")

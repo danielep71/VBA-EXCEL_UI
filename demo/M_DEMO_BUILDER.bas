@@ -63,6 +63,7 @@ Option Private Module
 '     is appended to its description as a "Cleanup failure: " line
 '   - DEMO_FastMode_End raises after trying every restoration; the cleanup
 '     helpers (DEMO_FastMode_Restore, DEMO_Sheet_DeleteOwned,
+'     DEMO_Sheet_ReadActive, DEMO_Sheet_ActivateEntry,
 '     DEMO_FastMode_EndPreservingError), DEMO_CB_TryGetState and
 '     DEMO_CB_TrySetState do not raise
 '   - DEMO_Btn_PlayFeedback suppresses any error from DEMO_Btn_Click
@@ -81,8 +82,6 @@ Option Private Module
 '   - The injected-fault error numbers are vbObjectError + 2190 to + 2196; the
 '     probe and the fault suppliers do nothing until
 '     DEMO_InternalCleanupProbeBegin arms them
-'   - mResetWorkbookName, mResetSheetName and mResetShapeName are declared but
-'     no code uses them
 '
 ' DESIGN
 '   - This module is workbook-oriented and defaults to ThisWorkbook for build
@@ -106,6 +105,15 @@ Option Private Module
 '   1.1.0
 '
 ' HISTORY
+'   2026-12-08 - DEMO_Sheet_BuildTemplate and DEMO_Sheet_GetOrCreate make the
+'                sheet that was active before a failed call active again
+'                after removing the worksheet they created (#225).
+'   2026-12-07 - DEMO_Btn_Click exits quietly when the active sheet is not a
+'                worksheet (#224).
+'   2026-12-07 - Removed the unused mResetWorkbookName, mResetSheetName and
+'                mResetShapeName and the unread WS parameter of
+'                DEMO_Prepare_LabeledInputSection; DEMO_SB_SetProgress
+'                names this project in the status bar (#213).
 '   2026-11-15 - DEMO_Sheet_BuildTemplate keeps manual page breaks, and both
 '                procedures write DisplayPageBreaks only when it is True, so
 '                a demo build does not wait for the printer driver (#187).
@@ -120,7 +128,7 @@ Option Private Module
 '   2026-09-10 - Single-pass demo cleanup and owned protection restoration.
 '
 ' UPDATED
-'   2026-11-15
+'   2026-12-08
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -187,10 +195,6 @@ Option Private Module
 '------------------------------------------------------------------------------
 ' PRIVATE VARIABLES
 '------------------------------------------------------------------------------
-    Private mResetWorkbookName  As String
-    Private mResetSheetName     As String
-    Private mResetShapeName     As String
-
     Private mCleanupProbeArmed                              As Boolean  'Count probe sites
     Private mCleanupProbeCounts(1 To DEMO_PROBE_SITE_COUNT) As Long     'Hits per probe site
     Private mCleanupFaults                                  As Long     'Armed one-shot fault bits
@@ -359,8 +363,9 @@ Public Sub DEMO_Sheet_BuildTemplate( _
 '
 ' ERROR POLICY
 '   Raises errors normally. When the call created the worksheet and then
-'   fails, it deletes that worksheet before re-raising; a failed deletion is
-'   appended to the description as a "Cleanup failure: " line.
+'   fails, it deletes that worksheet and makes the sheet that was active
+'   before the call active again before re-raising; a failed deletion or
+'   activation is appended to the description as a "Cleanup failure: " line.
 '
 ' DEPENDENCIES
 '   - DEMO_Sheet_FindWorksheet
@@ -368,6 +373,8 @@ Public Sub DEMO_Sheet_BuildTemplate( _
 '   - DEMO_Sheet_Reset
 '   - DEMO_Sheet_HidePageBreaks
 '   - DEMO_Sheet_DeleteOwned
+'   - DEMO_Sheet_ReadActive
+'   - DEMO_Sheet_ActivateEntry
 '   - DEMO_SheetNameProblem
 '   - DEMO_ParseColumnSpec
 '   - DEMO_Write_BandHeader
@@ -405,7 +412,23 @@ Public Sub DEMO_Sheet_BuildTemplate( _
 '   application-wide: it changes every window of this Excel instance. A
 '   DEMO_FastMode_Begin scope around this call does not capture or restore it.
 '
+'   The active sheet and the selection belong to this call while the target
+'   workbook is the active workbook. On success the built worksheet is the
+'   intended active sheet, with the cell at FreezeAtRow selected when panes
+'   are frozen. When the call created the worksheet and then fails, the sheet
+'   that was active before the call is made active again, with its own
+'   selection. When the rebuild of an existing worksheet fails after the
+'   view settings started, that worksheet stays active, like the rest of the
+'   destructive rebuild. In a workbook that is not active the call activates
+'   and selects nothing itself, but a worksheet it creates becomes that
+'   workbook's active sheet, as Excel makes it; when the call then fails,
+'   Excel picks the sheet that becomes active there, because activating a
+'   sheet in a workbook that is not active would change the active workbook.
+'
 ' HISTORY
+'   2026-12-08 - The sheet active before a failed call that created the
+'                worksheet is made active again; active-sheet and selection
+'                ownership documented (#225).
 '   2026-11-15 - Manual page breaks kept; indicators hidden only when shown
 '                (#187).
 '   2026-11-14 - Layout validated before any reset or creation; a worksheet
@@ -414,7 +437,7 @@ Public Sub DEMO_Sheet_BuildTemplate( _
 '   2026-11-06
 '
 ' UPDATED
-'   2026-11-15
+'   2026-12-08
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -424,6 +447,7 @@ Public Sub DEMO_Sheet_BuildTemplate( _
 
     Dim WB              As Workbook     'Target workbook
     Dim WS              As Worksheet    'Target worksheet
+    Dim EntrySheet      As Object       'Sheet active in WB before the call
     Dim LimitSheet      As Worksheet    'Worksheet the grid limits are read from
     Dim CreatedSheet    As Boolean      'TRUE when this call created WS
     Dim NameProblem     As String       'Why WS_Name is not a valid sheet name
@@ -574,6 +598,10 @@ Public Sub DEMO_Sheet_BuildTemplate( _
                       "M_DEMO_BUILDER.DEMO_Sheet_BuildTemplate", _
                       "TargetWorkbook must be a Workbook object when supplied."
         End If
+
+    'Remember the sheet active in the workbook, so a failure that removes a
+    'worksheet this call created can make it active again
+        Set EntrySheet = DEMO_Sheet_ReadActive(WB)
 
 '------------------------------------------------------------------------------
 ' LOCATE TARGET AND WORKSHEET LIMITS
@@ -825,9 +853,11 @@ CleanExit:
         On Error GoTo 0
         DEMO_CleanupProbeHit DEMO_PROBE_BUILD_CLEANUP
 
-    'Remove a worksheet this call created before it failed; keep the error
+    'Remove a worksheet this call created before it failed and make the entry
+    'sheet active again; keep the error
         If SavedErrNum <> 0 And CreatedSheet Then
             CleanupFailures = DEMO_Sheet_DeleteOwned(WS)
+            CleanupFailures = DEMO_Sheet_ActivateEntry(CleanupFailures, EntrySheet)
             If Len(CleanupFailures) > 0 Then
                 SavedErrDesc = SavedErrDesc & vbCrLf & "Cleanup failure: " & CleanupFailures
             End If
@@ -1721,36 +1751,44 @@ Public Function DEMO_Sheet_GetOrCreate( _
 '     non-worksheet sheet with that name is refused
 '   - Creates a new worksheet if the name is not found
 '   - Renames the new sheet to the requested name; when the rename fails, the
-'     new sheet is deleted before the error is re-raised, so no unnamed sheet
-'     is left behind
+'     new sheet is deleted and the sheet that was active in the workbook
+'     before it was added is made active again, before the error is
+'     re-raised, so no unnamed sheet is left behind
 '
 ' ERROR POLICY
-'   Raises errors normally. A failed deletion after a failed rename is
-'   appended to the rename error's description as a "Cleanup failure: " line.
+'   Raises errors normally. A failed deletion or activation after a failed
+'   rename is appended to the rename error's description as a "Cleanup
+'   failure: " line.
 '
 ' DEPENDENCIES
 '   - DEMO_SheetNameProblem
 '   - DEMO_Sheet_FindWorksheet
 '   - DEMO_SheetNameValue
 '   - DEMO_Sheet_DeleteOwned
+'   - DEMO_Sheet_ReadActive
+'   - DEMO_Sheet_ActivateEntry
 '   - Workbook.Worksheets.Add and Worksheet.Name
 '
 ' NOTES
 '   - Names are compared without regard to case, as Excel does
 '   - The new worksheet is added after the last worksheet, or after the last
 '     sheet of a workbook that has no worksheet
+'   - Excel makes the new worksheet the active sheet of its workbook; on
+'     success it stays active, and the caller owns that change
 '
 ' REGRESSION SEAMS
 '   The new name passes through DEMO_SheetNameValue, which fails the rename
 '   once while M_DEMO_CLEANUP_TESTS has armed that fault.
 '
 ' HISTORY
+'   2026-12-08 - After a failed rename, the sheet active before the call is
+'                made active again (#225).
 '   2026-11-14 - Name checked first; a sheet whose rename fails is removed
 '                (#74).
 '   2026-04-19
 '
 ' UPDATED
-'   2026-11-14
+'   2026-12-08
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -1759,6 +1797,7 @@ Public Function DEMO_Sheet_GetOrCreate( _
     Const PROC_NAME As String = "M_DEMO_BUILDER.DEMO_Sheet_GetOrCreate"
 
     Dim WS                  As Worksheet    'Existing or new worksheet
+    Dim EntrySheet          As Object       'Sheet active in WB before the new one
     Dim NameProblem         As String       'Why SheetName is not a valid sheet name
     Dim NameErrNumber       As Long         'Rename error number
     Dim NameErrSource       As String       'Rename error source
@@ -1803,6 +1842,8 @@ Public Function DEMO_Sheet_GetOrCreate( _
 '------------------------------------------------------------------------------
 ' CREATE SHEET
 '------------------------------------------------------------------------------
+    'Remember the sheet active in the workbook before Excel activates the new one
+        Set EntrySheet = DEMO_Sheet_ReadActive(WB)
     'Create a new worksheet after the last worksheet, or after the last sheet
     'of a workbook that has no worksheet
         If WB.Worksheets.Count > 0 Then
@@ -1825,6 +1866,7 @@ Public Function DEMO_Sheet_GetOrCreate( _
 
         If NameErrNumber <> 0 Then
             CleanupFailures = DEMO_Sheet_DeleteOwned(WS)
+            CleanupFailures = DEMO_Sheet_ActivateEntry(CleanupFailures, EntrySheet)
             If Len(CleanupFailures) > 0 Then
                 NameErrDescription = NameErrDescription & vbCrLf & "Cleanup failure: " & CleanupFailures
             End If
@@ -1926,13 +1968,22 @@ Private Function DEMO_Sheet_DeleteOwned( _
 '
 ' RETURNS
 '   String
-'     Empty on success; otherwise "<number> | <source> | <description>" of the
-'     failed Delete, and of a failed DisplayAlerts write-back after " || "
+'     Empty on success; otherwise each failure as
+'     "<step>: <number> | <source> | <description>", joined by " || ". The
+'     steps are "DisplayAlerts read", "DisplayAlerts write", "Delete" and
+'     "DisplayAlerts write-back"; a skipped Delete and a setting that could
+'     not be written back are reported in words.
 '
 ' BEHAVIOR
-'   - Turns DisplayAlerts off for the Delete only, so Excel does not ask for
-'     confirmation, and writes back the value it read
-'   - Attempts the Delete once; Excel refuses to delete the last visible sheet
+'   - Reads DisplayAlerts, then turns it off for the Delete only, so Excel
+'     does not ask for confirmation; every step's failure is collected
+'   - Marks the write as attempted before making it, so the write-back runs
+'     whenever the write may have changed the setting
+'   - Attempts the Delete once, and only while the alerts are known to be off;
+'     otherwise it skips the Delete rather than risk a confirmation dialog
+'     during a rollback. Excel refuses to delete the last visible sheet.
+'   - Writes back the value it read. When that value could not be read, it
+'     reports that DisplayAlerts may have been left False instead of guessing.
 '
 ' ERROR POLICY
 '   Does not raise
@@ -1944,12 +1995,17 @@ Private Function DEMO_Sheet_DeleteOwned( _
 ' NOTES
 '   - Callers append a non-empty result to their saved error as a
 '     "Cleanup failure: " line
+'   - No test seam reaches the DisplayAlerts failure branches; Excel does not
+'     fail these accesses on its own in the certified hosts
 '
 ' HISTORY
 '   2026-11-14 - Added for #74.
+'   2026-12-07 - Checks the DisplayAlerts write, skips the Delete when the
+'                alerts may be on, and reports a setting it cannot write back
+'                (#223).
 '
 ' UPDATED
-'   2026-11-14
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -1960,6 +2016,8 @@ Private Function DEMO_Sheet_DeleteOwned( _
     Dim Failures        As String   'Collected failures
     Dim AlertsOn        As Boolean  'DisplayAlerts before the Delete
     Dim AlertsRead      As Boolean  'TRUE when AlertsOn was read
+    Dim AlertsWritten   As Boolean  'TRUE once the False write was attempted
+    Dim AlertsOff       As Boolean  'TRUE when the alerts are known to be off
     Dim FailNumber      As Long     'Error number of one step
     Dim FailSource      As String   'Error source of one step
     Dim FailDescription As String   'Error description of one step
@@ -1971,38 +2029,66 @@ Private Function DEMO_Sheet_DeleteOwned( _
 
         On Error Resume Next
 
-    'Suppress the confirmation prompt for this Delete only
+    'Read the alert setting so it can be written back
         Err.Clear
         AlertsOn = Application.DisplayAlerts
         FailNumber = Err.Number
+        FailSource = Err.Source
+        FailDescription = Err.Description
         AlertsRead = (FailNumber = 0)
+        If Not AlertsRead Then
+            Failures = DEMO_Sheet_AddFailure(Failures, "DisplayAlerts read", _
+                FailNumber, FailSource, FailDescription)
+        End If
 
+    'Suppress the confirmation prompt for this Delete only; mark the write
+    'before making it, so a partial write is still written back
+        AlertsWritten = True
         Err.Clear
         Application.DisplayAlerts = False
-
-    'Delete the owned worksheet once
-        Err.Clear
-        WS.Delete
         FailNumber = Err.Number
         FailSource = Err.Source
         FailDescription = Err.Description
-        If FailNumber <> 0 Then
-            Failures = CStr(FailNumber) & " | " & FailSource & " | " & FailDescription
+        If FailNumber = 0 Then
+            AlertsOff = True
+        Else
+            Failures = DEMO_Sheet_AddFailure(Failures, "DisplayAlerts write", _
+                FailNumber, FailSource, FailDescription)
+            AlertsOff = (AlertsRead And Not AlertsOn)
         End If
 
-    'Write back the alert setting that was read
-        If AlertsRead Then
+    'Delete the owned worksheet once, only while no prompt can appear
+        If AlertsOff Then
             Err.Clear
-            Application.DisplayAlerts = AlertsOn
+            WS.Delete
             FailNumber = Err.Number
             FailSource = Err.Source
             FailDescription = Err.Description
             If FailNumber <> 0 Then
-                If Len(Failures) > 0 Then
-                    Failures = Failures & " || "
+                Failures = DEMO_Sheet_AddFailure(Failures, "Delete", _
+                    FailNumber, FailSource, FailDescription)
+            End If
+        Else
+            Failures = DEMO_Sheet_JoinFailure(Failures, _
+                "Delete: skipped because DisplayAlerts could not be turned off")
+        End If
+
+    'Write back the alert setting, or report that it is unknown
+        If AlertsWritten Then
+            If AlertsRead Then
+                Err.Clear
+                Application.DisplayAlerts = AlertsOn
+                FailNumber = Err.Number
+                FailSource = Err.Source
+                FailDescription = Err.Description
+                If FailNumber <> 0 Then
+                    Failures = DEMO_Sheet_AddFailure(Failures, "DisplayAlerts write-back", _
+                        FailNumber, FailSource, FailDescription)
                 End If
-                Failures = Failures & "DisplayAlerts: " & CStr(FailNumber) & _
-                    " | " & FailSource & " | " & FailDescription
+            Else
+                Failures = DEMO_Sheet_JoinFailure(Failures, _
+                    "DisplayAlerts write-back: the earlier value is unknown; " & _
+                    "DisplayAlerts may have been left False")
             End If
         End If
 
@@ -2010,6 +2096,196 @@ Private Function DEMO_Sheet_DeleteOwned( _
         On Error GoTo 0
 
         DEMO_Sheet_DeleteOwned = Failures
+
+End Function
+
+Private Function DEMO_Sheet_AddFailure( _
+    ByVal Failures As String, _
+    ByVal StepName As String, _
+    ByVal FailNumber As Long, _
+    ByVal FailSource As String, _
+    ByVal FailDescription As String) _
+    As String
+'
+'------------------------------------------------------------------------------
+'                           ADD ONE CLEANUP FAILURE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Appends one failed step to a cleanup failure list
+'
+' RETURNS
+'   String
+'     Failures with "<StepName>: <number> | <source> | <description>" joined
+'     by " || "
+'
+' UPDATED
+'   2026-12-07
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Format the step and join it to the list
+        DEMO_Sheet_AddFailure = DEMO_Sheet_JoinFailure(Failures, _
+            StepName & ": " & CStr(FailNumber) & " | " & FailSource & " | " & FailDescription)
+
+End Function
+
+Private Function DEMO_Sheet_JoinFailure( _
+    ByVal Failures As String, _
+    ByVal FailureText As String) _
+    As String
+'
+'------------------------------------------------------------------------------
+'                           JOIN ONE CLEANUP FAILURE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Appends one failure text to a cleanup failure list
+'
+' RETURNS
+'   String
+'     FailureText when Failures is empty; otherwise Failures, " || " and
+'     FailureText
+'
+' UPDATED
+'   2026-12-07
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Join the text with the separator when the list already holds one
+        If Len(Failures) = 0 Then
+            DEMO_Sheet_JoinFailure = FailureText
+        Else
+            DEMO_Sheet_JoinFailure = Failures & " || " & FailureText
+        End If
+
+End Function
+
+Private Function DEMO_Sheet_ReadActive( _
+    ByVal WB As Workbook) _
+    As Object
+'
+'------------------------------------------------------------------------------
+'                       READ THE ACTIVE SHEET OF A BOOK
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Returns the active sheet of WB, or Nothing when it cannot be read
+'
+' WHY THIS EXISTS
+'   A failure path that removes a sheet it created gives the caller back the
+'   sheet that was active before; reading it must not fail the build (#225)
+'
+' RETURNS
+'   Object
+'     The worksheet, chart sheet or other sheet active in WB, or Nothing
+'
+' ERROR POLICY
+'   Never raises
+'
+' HISTORY
+'   2026-12-08 - Added for #225.
+'
+' UPDATED
+'   2026-12-08
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Read the active sheet on a best-effort basis
+        On Error Resume Next
+        Set DEMO_Sheet_ReadActive = WB.ActiveSheet
+        Err.Clear
+        On Error GoTo 0
+
+End Function
+
+Private Function DEMO_Sheet_ActivateEntry( _
+    ByVal Failures As String, _
+    ByVal EntrySheet As Object) _
+    As String
+'
+'------------------------------------------------------------------------------
+'                          REACTIVATE THE ENTRY SHEET
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Makes the sheet that was active before a failed call active again
+'
+' WHY THIS EXISTS
+'   Excel activates a worksheet it adds and, when that worksheet is deleted,
+'   a neighbouring sheet, which need not be the one the caller had active.
+'   The failure paths that remove a worksheet they created call this, so the
+'   caller gets back the sheet it chose (#225)
+'
+' INPUTS
+'   Failures
+'     Cleanup failure list to append to
+'
+'   EntrySheet
+'     Sheet active in its workbook before the worksheet was created, or
+'     Nothing when it could not be read
+'
+' RETURNS
+'   String
+'     Failures, with "Reactivate entry sheet: <number> | <source> |
+'     <description>" joined when the activation failed
+'
+' BEHAVIOR
+'   - Does nothing when EntrySheet is Nothing
+'   - Does nothing when the workbook of EntrySheet is not the active workbook:
+'     activating a sheet there would change the active workbook
+'   - Otherwise activates EntrySheet
+'
+' ERROR POLICY
+'   Never raises; a failed activation is returned in the list
+'
+' DEPENDENCIES
+'   - DEMO_Sheet_AddFailure
+'   - Sheet.Parent, Sheet.Activate and Application.ActiveWorkbook
+'
+' NOTES
+'   Activating a sheet also brings back the selection that sheet had
+'
+' HISTORY
+'   2026-12-08 - Added for #225.
+'
+' UPDATED
+'   2026-12-08
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_DEMO_BUILDER.DEMO_Sheet_ActivateEntry"
+
+    Dim IsActiveBook    As Boolean  'TRUE when the entry sheet's workbook is active
+    Dim FailNumber      As Long     'Captured error number
+    Dim FailSource      As String   'Captured error source
+    Dim FailDescription As String   'Captured error description
+
+'------------------------------------------------------------------------------
+' REACTIVATE
+'------------------------------------------------------------------------------
+    'Keep the list unchanged unless the activation fails
+        DEMO_Sheet_ActivateEntry = Failures
+    'Nothing to make active when the entry sheet is unknown
+        If EntrySheet Is Nothing Then Exit Function
+    'Activate the entry sheet only inside the active workbook
+        On Error Resume Next
+        IsActiveBook = (EntrySheet.Parent Is ActiveWorkbook)
+        If Err.Number = 0 And IsActiveBook Then EntrySheet.Activate
+        FailNumber = Err.Number
+        FailSource = Err.Source
+        FailDescription = Err.Description
+        Err.Clear
+        On Error GoTo 0
+    'Report a failed read or activation
+        If FailNumber <> 0 Then
+            DEMO_Sheet_ActivateEntry = DEMO_Sheet_AddFailure(Failures, "Reactivate entry sheet", _
+                FailNumber, FailSource, FailDescription)
+        End If
 
 End Function
 
@@ -3975,17 +4251,22 @@ Public Sub DEMO_Apply_BoolValidation( _
 '     Target cell or range that should receive the TRUE/FALSE validation list.
 '
 '   WS_Name (optional)
-'     Worksheet where the helper list should be created or maintained.
+'     Worksheet on which DEMO_Create_BoolList writes the helper list.
 '
 '   ListName (optional)
-'     Workbook-level list name to use in the validation formula.
+'     Workbook-level name that the validation formula refers to, as
+'     "=" & ListName. It does not name the list that is created, which is
+'     always BoolList.
 '
 ' RETURNS
 '   Nothing
 '
 ' BEHAVIOR
-'   - Ensures the helper list exists
-'   - Applies list validation using the workbook-level name
+'   - Exits without doing anything when Target is Nothing
+'   - Calls DEMO_Create_BoolList, which writes the TRUE/FALSE helper list on
+'     WS_Name and recreates the workbook-level name BoolList, whatever
+'     ListName is
+'   - Applies list validation with the formula "=" & ListName
 '
 ' ERROR POLICY
 '   Raises errors normally.
@@ -3995,11 +4276,13 @@ Public Sub DEMO_Apply_BoolValidation( _
 '   - DEMO_Apply_ValidationList
 '
 ' NOTES
-'   - The list name is created by DEMO_Create_BoolList, which always creates
-'     BoolList; a different ListName must already exist in the workbook
+'   - The only list this procedure creates is BoolList. With the default
+'     ListName the validation uses that list; any other ListName must already
+'     name a list in the workbook, and BoolList is still created
+'   - Nothing calls it at present (#226)
 '
 ' UPDATED
-'   2026-04-19
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -4017,7 +4300,7 @@ Public Sub DEMO_Apply_BoolValidation( _
 '------------------------------------------------------------------------------
 ' APPLY VALIDATION
 '------------------------------------------------------------------------------
-    'Apply validation using the workbook-level BoolList name
+    'Apply validation using the workbook-level name ListName
         DEMO_Apply_ValidationList Target, "=" & ListName
 
 End Sub
@@ -4031,7 +4314,8 @@ Public Sub DEMO_Set_WorkbookName( _
 '                              SET WORKBOOK NAME
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Creates or refreshes a workbook-level defined name pointing to one cell.
+'   Creates or refreshes a workbook-level defined name pointing to a range;
+'   every caller passes one cell.
 '
 ' WHY THIS EXISTS
 '   DEMO workbooks use workbook-level names so action macros can read
@@ -4045,14 +4329,15 @@ Public Sub DEMO_Set_WorkbookName( _
 '     Workbook-level name to create or refresh.
 '
 '   TargetCell
-'     Single target cell that the name should refer to.
+'     Range that the name should refer to. Callers pass one cell; nothing
+'     checks the cell count.
 '
 ' RETURNS
 '   Nothing
 '
 ' BEHAVIOR
 '   - Deletes the existing workbook-level name when present
-'   - Recreates the name to point to the requested target cell
+'   - Recreates the name to point to TargetCell
 '
 ' ERROR POLICY
 '   Raises errors normally.
@@ -4068,7 +4353,7 @@ Public Sub DEMO_Set_WorkbookName( _
 '     Nothing is checked, not the cell count
 '
 ' UPDATED
-'   2026-04-19
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -4603,7 +4888,6 @@ Public Sub DEMO_Append_TableRow( _
 End Sub
 
 Public Sub DEMO_Prepare_LabeledInputSection( _
-    ByVal WS As Worksheet, _
     ByVal SectionHeaderRange As Range, _
     ByVal SectionTitle As String, _
     ByVal LabelRange As Range, _
@@ -4624,9 +4908,6 @@ Public Sub DEMO_Prepare_LabeledInputSection( _
 '   Centralizing that setup avoids repeated formatting code in each DEMO sheet
 '
 ' INPUTS
-'   WS
-'     Target worksheet
-'
 '   SectionHeaderRange
 '     Range used for the section title band
 '
@@ -4656,10 +4937,10 @@ Public Sub DEMO_Prepare_LabeledInputSection( _
 '   - DEMO_Format_InputCell
 '
 ' NOTES
-'   - WS is accepted but not read; the ranges carry their own worksheet
+'   - The three ranges carry their own worksheet, so no worksheet is passed
 '
 ' UPDATED
-'   2026-04-19
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -5548,10 +5829,12 @@ Public Sub DEMO_Btn_Click()
 '   - Applies a short pressed-state animation
 '   - Waits briefly using Timer() delta logic
 '   - Restores the original appearance exactly
-'   - Exits quietly if no valid shape caller exists
+'   - Exits quietly if no valid shape caller exists or the active sheet is not
+'     a worksheet
 '
 ' ERROR POLICY
-'   Best effort only; exits quietly when no valid caller shape can be resolved
+'   Best effort only; exits quietly when the active sheet is not a worksheet
+'   or no valid caller shape can be resolved
 '
 ' DEPENDENCIES
 '   - DEMO_Btn_CaptureAppearance
@@ -5562,8 +5845,13 @@ Public Sub DEMO_Btn_Click()
 '   The short visual delay uses Timer() elapsed-delta logic so it remains safe
 '   across midnight rollover
 '
-' UPDATED
+' HISTORY
+'   2026-12-07 - Exits quietly when the active sheet is not a worksheet, instead
+'                of assigning it to a Worksheet variable (#224).
 '   2026-04-19
+'
+' UPDATED
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -5585,7 +5873,9 @@ Public Sub DEMO_Btn_Click()
         CallerName = Application.Caller
     'Exit quietly when not called by a shape
         If VarType(CallerName) <> vbString Then Exit Sub
-    'Resolve the active sheet
+    'Exit quietly when the active sheet is not a worksheet, such as a chart sheet
+        If Not TypeOf ActiveSheet Is Worksheet Then Exit Sub
+    'Resolve the active worksheet
         Set WS = ActiveSheet
     'Try to resolve the calling shape on the active sheet
         On Error Resume Next
@@ -5698,21 +5988,21 @@ Public Sub DEMO_SB_SetProgress( _
     ByVal StepText As String)
 '
 '------------------------------------------------------------------------------
-'                             SHOW SUITE PROGRESS
+'                              SHOW DEMO PROGRESS
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Writes regression-suite progress to the Excel status bar
+'   Writes the progress of a long demo step to the Excel status bar
 '
 ' WHY THIS EXISTS
-'   The regression suite can take noticeable time to complete. A visible
-'   progress message makes execution easier to follow
+'   A long demo step can take noticeable time to complete. A progress message
+'   in the status bar shows that it is still running and how far it has got
 '
 ' INPUTS
 '   CurrentStep
 '     Current completed step count
 '
 '   TotalSteps
-'     Total number of planned suite steps
+'     Total number of planned steps
 '
 '   StepText
 '     Short description of the current step
@@ -5724,8 +6014,7 @@ Public Sub DEMO_SB_SetProgress( _
 '   - Sets TotalSteps to 1 when it is smaller
 '   - Clamps CurrentStep between 0 and TotalSteps
 '   - Formats CurrentStep / TotalSteps as a whole percentage
-'   - Writes "cPerformanceManager Regression Suite | n/N | p% | StepText" to
-'     the status bar
+'   - Writes "EXCEL_UI demo | n/N | p% | StepText" to the status bar
 '
 ' ERROR POLICY
 '   Raises errors normally. Out-of-range counts are clamped, not rejected.
@@ -5736,9 +6025,10 @@ Public Sub DEMO_SB_SetProgress( _
 ' NOTES
 '   - This routine never clears the status bar
 '   - The clamping changes only the local copies of the two counts
+'   - Nothing calls it at present (#226)
 '
 ' UPDATED
-'   2026-04-19
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -5775,9 +6065,9 @@ Public Sub DEMO_SB_SetProgress( _
 '------------------------------------------------------------------------------
 ' WRITE STATUS BAR
 '------------------------------------------------------------------------------
-    'Write the suite-progress message to the Excel status bar
+    'Write the progress message to the Excel status bar
         Application.StatusBar = _
-            "cPerformanceManager Regression Suite | " & _
+            "EXCEL_UI demo | " & _
             CStr(CurrentStep) & "/" & CStr(TotalSteps) & " | " & _
             PercentText & " | " & StepText
 

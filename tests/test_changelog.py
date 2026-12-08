@@ -216,5 +216,35 @@ class ChangelogStructure(unittest.TestCase):
         self.assertFinding(findings(text, "1.0.0"), "VERSION is 1.0.0, but CHANGELOG.md has no release heading")
 
 
+    # Release body length -------------------------------------------------
+    def section(self, size: int) -> str:
+        """Return GOOD with an [Unreleased] body of exactly size characters."""
+        filler = "- Entry.\n"
+        base = check_repo.changelog_section_body(GOOD, 7) or ""
+        self.assertEqual(base, "### Added\n\n- Something.\n\n```text\n## [9.9.9] - 2099-99-99\n```\n")
+        extra = size - len(base)
+        padding = filler * (extra // len(filler)) + "x" * (extra % len(filler))
+        return changed("- Something.\n", "- Something.\n" + padding)
+
+    def test_the_section_body_is_the_release_body(self) -> None:
+        from release import release_notes
+        self.assertEqual(release_notes(GOOD, "1.1.0"), "- Feature.\n")
+        self.assertEqual(check_repo.changelog_section_body(GOOD, GOOD.split("\n").index("## [1.1.0] - 2026-08-19") + 1),
+                         "- Feature.\n")
+
+    def test_a_section_at_the_limit_passes(self) -> None:
+        text = self.section(check_repo.RELEASE_NOTES_LIMIT)
+        self.assertEqual(len(check_repo.changelog_section_body(text, 7) or ""), check_repo.RELEASE_NOTES_LIMIT)
+        self.assertEqual(findings(text), [])
+
+    def test_a_section_over_the_limit_fails(self) -> None:
+        text = self.section(check_repo.RELEASE_NOTES_LIMIT + 1)
+        self.assertFinding(findings(text), "CHANGELOG.md:7: the [Unreleased] section is 100,001 characters")
+        self.assertFinding(findings(text), "takes at most 125,000, so keep it within 100,000")
+
+    def test_the_limit_stays_below_the_github_limit(self) -> None:
+        self.assertLess(check_repo.RELEASE_NOTES_LIMIT, check_repo.GITHUB_RELEASE_BODY_LIMIT)
+
+
 if __name__ == "__main__":
     unittest.main()

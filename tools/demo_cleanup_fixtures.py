@@ -219,6 +219,12 @@ def template_findings(source: str) -> list[str]:
     guard = 'if savederrnum <> 0 and createdsheet then'
     if guard not in cleanup or cleanup[cleanup.index(guard) + 1] != 'cleanupfailures = demo_sheet_deleteowned(ws)':
         errors.append('template: a failed call must remove the worksheet it created, and only that one')
+    reactivate = 'cleanupfailures = demo_sheet_activateentry(cleanupfailures, entrysheet)'
+    read = 'set entrysheet = demo_sheet_readactive(wb)'
+    first_create = next((i for i, line in enumerate(build) if line == 'set ws = demo_sheet_getorcreate(wb, ws_name)'), -1)
+    if (guard not in cleanup or cleanup[cleanup.index(guard) + 2:cleanup.index(guard) + 3] != [reactivate]
+            or read not in build or build.index(read) > first_create):
+        errors.append('template: a failed call that removes its worksheet must make the entry sheet active again (#225)')
     add = next((i for i, line in enumerate(create) if line.startswith('set ws = wb.worksheets.add(')), 0)
     if 'nameproblem = demo_sheetnameproblem(sheetname)' not in create[:add]:
         errors.append('get-or-create: the name must be checked before a sheet is added')
@@ -230,6 +236,10 @@ def template_findings(source: str) -> list[str]:
     tail = create[pos:]
     if create[pos + 1:pos + 4] != captures or 'cleanupfailures = demo_sheet_deleteowned(ws)' not in tail:
         errors.append('get-or-create: a failed rename must delete the new sheet before re-raising')
+    delete = 'cleanupfailures = demo_sheet_deleteowned(ws)'
+    after = tail[tail.index(delete) + 1:tail.index(delete) + 2] if delete in tail else []
+    if read not in create[:add] or after != [reactivate]:
+        errors.append('get-or-create: a failed rename must make the entry sheet active again (#225)')
     return errors
 
 
@@ -519,6 +529,8 @@ End Sub'''
         ('            CleanupFailures = DEMO_Sheet_DeleteOwned(WS)\n', ''),
         ('        NameProblem = DEMO_SheetNameProblem(SheetName)\n', ''),
         ('            NameErrNumber = Err.Number\n', '            NameErrNumber = 0\n'),
+        ('        Set EntrySheet = DEMO_Sheet_ReadActive(WB)\n', ''),
+        ('            CleanupFailures = DEMO_Sheet_ActivateEntry(CleanupFailures, EntrySheet)\n', ''),
     ]
     for old, new in template_mutations:
         count += 1

@@ -93,6 +93,7 @@ Option Explicit
 '   S11  Reset EnableSelection restoration failure
 '   S12  Reset operation, Protect and EnableSelection failures together
 '   S13  BuildTemplate error inside its guarded body; created sheet removed
+'        and the entry sheet active again
 '   S14  BuildTemplate propagating a nested Reset failure
 '   S15  Fast mode entered and left; INFO line with entry/fast/exit values
 '   S16  Fast-mode entry fault at ScreenUpdating, rolled back
@@ -121,7 +122,8 @@ Option Explicit
 '   S39  BuildTemplate HideRowsFrom 0; existing sheet untouched
 '   S40  BuildTemplate HideRowsFrom beyond the last row; sheet untouched
 '   S41  BuildTemplate invalid sheet name; no sheet created
-'   S42  BuildTemplate rename failure of a new sheet; no stray sheet
+'   S42  BuildTemplate rename failure of a new sheet; no stray sheet, and
+'        the entry sheet active again
 '   S43  BuildTemplate name held by a chart sheet; nothing created
 '   S44  BuildTemplate valid rebuild of a populated sheet
 '   S45  Reset removes a manual row break and a manual column break
@@ -190,6 +192,8 @@ Option Explicit
 '   Daniele Penza
 '
 ' HISTORY
+'   2026-12-08 - S13 and S42 check that the sheet active before the failed
+'                build is active again (#225).
 '   2026-11-27 - A page-layout error while S45-S48 arrange is a skip, counted
 '                apart from passes and failures; S49; RESULT: INCOMPLETE (#199).
 '   2026-11-16 - Log sink, Demo_Test_RunLogged and Demo_Test_TitleBarState
@@ -202,7 +206,7 @@ Option Explicit
 '   2026-11-06 - Added for #71.
 '
 ' UPDATED
-'   2026-11-27
+'   2026-12-08
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -443,6 +447,8 @@ Public Sub Demo_Test_RunCleanupChecks()
 '
 ' HISTORY
 '   2026-11-27 - S49; skipped scenarios counted apart; INCOMPLETE summary (#199).
+'   2026-11-16 - Prints its START line through DEMO_CT_Print, which mirrors
+'                it to the log of Demo_Test_RunLogged (#197).
 '   2026-11-15 - S45-S48 (#187).
 '   2026-11-14 - S35-S44 (#74).
 '   2026-11-14 - S31-S34 (#73).
@@ -2043,7 +2049,8 @@ Private Sub DEMO_CT_BuildOrdinaryError( _
 '   S13: DEMO_Sheet_BuildTemplate creates a worksheet, resets it, and then
 '   fails inside its guarded body at the injected DisplayFormulaBar fault.
 '   The error reaches the caller once and unchanged after one handler entry
-'   and one cleanup pass, and the worksheet this call created is gone.
+'   and one cleanup pass, the worksheet this call created is gone, and the
+'   sheet that was active before the call is active again.
 '
 ' WHY THIS EXISTS
 '   Covers an error inside the guarded body of DEMO_Sheet_BuildTemplate after
@@ -2065,13 +2072,15 @@ Private Sub DEMO_CT_BuildOrdinaryError( _
 ' BEHAVIOR
 '   - Records the sheet count and checks that WB is the active workbook and has
 '     no sheet named Scenario
+'   - Activates the first worksheet, which is not the one Excel picks when the
+'     created last worksheet is deleted, and records its name
 '   - Calls DEMO_Sheet_BuildTemplate through DEMO_CT_CallBuild with
 '     VALID_CONTENT, VALID_HIDE_ROWS, the current DisplayFormulaBar and
 '     FAULT_FORMULABAR
 '   - Checks the injected formula-bar error, the probe counters (one cleanup
 '     pass of the nested reset, one handler entry and one cleanup pass of the
-'     template), that the created sheet is gone and that the sheet count is
-'     unchanged
+'     template), that the created sheet is gone, that the sheet count is
+'     unchanged and that the first worksheet is active again
 '
 ' ERROR POLICY
 '   Does not raise. An unexpected error is recorded as the failed check
@@ -2080,9 +2089,10 @@ Private Sub DEMO_CT_BuildOrdinaryError( _
 '
 ' DEPENDENCIES
 '   - DEMO_Sheet_BuildTemplate, through DEMO_CT_CallBuild
-'   - Application.DisplayFormulaBar, Workbook.Sheets
+'   - Application.DisplayFormulaBar, Workbook.Sheets, Workbook.ActiveSheet
 '   - Harness helpers: DEMO_CT_CallBuild, DEMO_CT_Check, DEMO_CT_CheckError,
-'     DEMO_CT_CheckLong, DEMO_CT_CheckProbe, DEMO_CT_SheetExists
+'     DEMO_CT_CheckLong, DEMO_CT_CheckProbe, DEMO_CT_CheckText,
+'     DEMO_CT_SheetExists
 '   - Scenario bookkeeping: DEMO_CT_BeginScenario, DEMO_CT_EndScenario,
 '     DEMO_CT_Fail and DEMO_CT_ErrText
 '
@@ -2093,12 +2103,13 @@ Private Sub DEMO_CT_BuildOrdinaryError( _
 '   scenario requires the temporary workbook to be active.
 '
 ' HISTORY
+'   2026-12-08 - Checks that the entry sheet is active again (#225).
 '   2026-11-14 - Injected body fault on a created sheet; owned-sheet removal
 '                (#74).
 '   2026-11-06
 '
 ' UPDATED
-'   2026-11-14
+'   2026-12-08
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -2107,6 +2118,7 @@ Private Sub DEMO_CT_BuildOrdinaryError( _
     Const PROC_NAME As String = "M_DEMO_CLEANUP_TESTS.DEMO_CT_BuildOrdinaryError"
 
     Dim SheetsBefore        As Long     'Sheet count before the call
+    Dim EntryName           As String   'Name of the sheet active before the call
     Dim FailuresBefore      As Long     'Failure count at scenario start
     Dim RaisedNumber        As Long     'Error reaching the caller
     Dim RaisedSource        As String   'Its source
@@ -2127,6 +2139,10 @@ Private Sub DEMO_CT_BuildOrdinaryError( _
                       "the temporary workbook is not active, so the template skips its view settings"
         DEMO_CT_Check Not DEMO_CT_SheetExists(WB, Scenario), Scenario & ".Setup.NoSheet", _
                       "a sheet with the scenario name already exists"
+        DEMO_CT_Check WB.Worksheets.Count >= 2, Scenario & ".Setup.EntryNotLast", _
+                      "the entry sheet must differ from the one Excel activates after a deletion"
+        WB.Worksheets(1).Activate
+        EntryName = WB.ActiveSheet.Name
 
 '------------------------------------------------------------------------------
 ' ACT
@@ -2143,6 +2159,7 @@ Private Sub DEMO_CT_BuildOrdinaryError( _
         DEMO_CT_Check Not DEMO_CT_SheetExists(WB, Scenario), Scenario & ".CreatedSheetRemoved", _
                       "the worksheet this call created is still there"
         DEMO_CT_CheckLong Scenario & ".SheetCount", SheetsBefore, WB.Sheets.Count
+        DEMO_CT_CheckText Scenario & ".EntrySheetActive", EntryName, WB.ActiveSheet.Name
 
 '------------------------------------------------------------------------------
 ' EXIT PROCEDURE
@@ -4040,11 +4057,13 @@ Private Sub DEMO_CT_BuildNameFault( _
 ' PURPOSE
 '   S42: the rename of a sheet DEMO_Sheet_GetOrCreate has just created fails.
 '   The new sheet is deleted, the rename error reaches the caller unchanged,
-'   and the workbook keeps its sheet count.
+'   the workbook keeps its sheet count, and the sheet that was active before
+'   the call is active again.
 '
 ' WHY THIS EXISTS
 '   Covers a failed rename of a worksheet that DEMO_Sheet_GetOrCreate has just
-'   created: the new sheet must not be left behind (#74).
+'   created: the new sheet must not be left behind (#74), and the caller must
+'   get back the sheet it had active (#225).
 '
 ' INPUTS
 '   WB
@@ -4060,11 +4079,14 @@ Private Sub DEMO_CT_BuildNameFault( _
 '
 ' BEHAVIOR
 '   - Records the sheet count
+'   - Activates the first worksheet, which is not the one Excel picks when the
+'     new last worksheet is deleted, and records its name
 '   - Calls DEMO_Sheet_BuildTemplate through DEMO_CT_CallBuild with Scenario as
 '     the sheet name, a valid layout and FAULT_SHEET_NAME
 '   - Checks the injected naming error (ERR_NAME_FAULT, SRC_NAME_FAULT,
 '     DESC_NAME_FAULT), one handler entry and one cleanup pass of the template,
-'     an unchanged sheet count and no sheet named Scenario
+'     an unchanged sheet count, no sheet named Scenario and the first
+'     worksheet active again
 '
 ' ERROR POLICY
 '   Does not raise. An unexpected error is recorded as the failed check
@@ -4073,9 +4095,10 @@ Private Sub DEMO_CT_BuildNameFault( _
 '
 ' DEPENDENCIES
 '   - DEMO_Sheet_BuildTemplate, through DEMO_CT_CallBuild
-'   - Workbook.Sheets
+'   - Workbook.Sheets, Workbook.ActiveSheet
 '   - Harness helpers: DEMO_CT_CallBuild, DEMO_CT_Check, DEMO_CT_CheckError,
-'     DEMO_CT_CheckLong, DEMO_CT_CheckProbe, DEMO_CT_SheetExists
+'     DEMO_CT_CheckLong, DEMO_CT_CheckProbe, DEMO_CT_CheckText,
+'     DEMO_CT_SheetExists
 '   - Scenario bookkeeping: DEMO_CT_BeginScenario, DEMO_CT_EndScenario,
 '     DEMO_CT_Fail and DEMO_CT_ErrText
 '
@@ -4083,10 +4106,11 @@ Private Sub DEMO_CT_BuildNameFault( _
 '   None
 '
 ' HISTORY
+'   2026-12-08 - Checks that the entry sheet is active again (#225).
 '   2026-11-14 - Added for #74.
 '
 ' UPDATED
-'   2026-11-14
+'   2026-12-08
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -4095,6 +4119,7 @@ Private Sub DEMO_CT_BuildNameFault( _
     Const PROC_NAME As String = "M_DEMO_CLEANUP_TESTS.DEMO_CT_BuildNameFault"
 
     Dim SheetsBefore        As Long     'Sheet count before the call
+    Dim EntryName           As String   'Name of the sheet active before the call
     Dim FailuresBefore      As Long     'Failure count at scenario start
     Dim RaisedNumber        As Long     'Error reaching the caller
     Dim RaisedSource        As String   'Its source
@@ -4111,6 +4136,10 @@ Private Sub DEMO_CT_BuildNameFault( _
         FailuresBefore = DEMO_CT_BeginScenario()
 
         SheetsBefore = WB.Sheets.Count
+        DEMO_CT_Check WB.Worksheets.Count >= 2, Scenario & ".Setup.EntryNotLast", _
+                      "the entry sheet must differ from the one Excel activates after a deletion"
+        WB.Worksheets(1).Activate
+        EntryName = WB.ActiveSheet.Name
 
         DEMO_CT_CallBuild WB, Scenario, VALID_CONTENT, VALID_HIDE_ROWS, Application.DisplayFormulaBar, _
                           FAULT_SHEET_NAME, RaisedNumber, RaisedSource, RaisedDescription
@@ -4124,6 +4153,7 @@ Private Sub DEMO_CT_BuildNameFault( _
         DEMO_CT_CheckLong Scenario & ".SheetCount", SheetsBefore, WB.Sheets.Count
         DEMO_CT_Check Not DEMO_CT_SheetExists(WB, Scenario), Scenario & ".NoNamedSheet", _
                       "a sheet with the requested name exists"
+        DEMO_CT_CheckText Scenario & ".EntrySheetActive", EntryName, WB.ActiveSheet.Name
 
 '------------------------------------------------------------------------------
 ' EXIT PROCEDURE
@@ -6087,14 +6117,17 @@ Private Function DEMO_CT_AddActiveX( _
 '   - ERR_ACTIVEX_SETUP and PROC_ACTIVEX_SETUP
 '
 ' NOTES
-'   The Resume Next scope opened for the Add call runs to the end of the
-'   function, so the Err.Raise and the naming statement run inside it.
+'   The Resume Next scope covers only the Add call and the capture of its
+'   error: On Error GoTo 0 closes it before the check, so the Err.Raise and
+'   the naming statement raise to the caller.
 '
 ' HISTORY
+'   2026-12-07 - NOTES corrected: the Resume Next scope ends after the Add
+'                call (#213).
 '   2026-11-14 - Added for #73.
 '
 ' UPDATED
-'   2026-11-14
+'   2026-12-07
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
