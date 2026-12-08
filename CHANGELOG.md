@@ -434,6 +434,15 @@ measured against that baseline.
 
 ### 🐛 Fixed
 
+- **Checked on Excel 16.0 build 20527, 64-bit (2026-12-08).** Building the
+  demo sheet can no longer stop on its own click feedback:
+  `Demo_CreateDemoSheet` plays it through `DEMO_Btn_PlayFeedback`, which
+  absorbs a failed effect, like every other demo action, and `DEMO_Btn_Click`
+  exits quietly when the active sheet is not a worksheet
+  ([#224](https://github.com/danielep71/VBA-EXCEL_UI/issues/224)). Demo only;
+  no production module changed. The run on `3df1a80` passed certification, the
+  eight runners, both workbook compiles, the demo cleanup checks, two demo
+  builds and the demo title-bar check.
 - **Checked on Excel 16.0 build 20527, 64-bit (2026-12-07).** The demo builder
   no longer deletes a sheet it created while confirmation prompts may be on,
   and no longer leaves `DisplayAlerts` changed without saying so
