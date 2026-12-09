@@ -434,6 +434,19 @@ measured against that baseline.
 
 ### 🐛 Fixed
 
+- **Checked on Excel 16.0 build 20527, 64-bit (2026-12-08).** `M_DEMO_BUILDER`
+  no longer carries code that nothing runs: `DEMO_Format_OutputCell`, `DEMO_Apply_BoolValidation`,
+  `DEMO_Create_Table`, `DEMO_Clear_TableBody`, `DEMO_Append_TableRow`,
+  `DEMO_Create_TableSection` and `DEMO_SB_SetProgress` had no caller in any
+  module, and `COLOR_HEADER`, `COLOR_SUBHEADER`, `COLOR_TABLE` and `COLOR_HELP`
+  had no reader once they were gone
+  ([#226](https://github.com/danielep71/VBA-EXCEL_UI/issues/226)). The members
+  that only `M_DEMO_BUILDER` uses, among them `DEMO_Sheet_GetOrCreate` and
+  `DEMO_Btn_Click`, are now `Private`; `COLOR_BUTTON` stays `Public` because it
+  is the default fill colour of `DEMO_Btn_Add`. Demo only; no production module
+  changed. The run on `41cc809` passed certification, the eight runners, both
+  workbook compiles, the demo cleanup checks, two demo builds and the demo
+  title-bar check.
 - **Checked on Excel 16.0 build 20527, 64-bit (2026-12-08).** A demo build
   that fails after creating its worksheet now makes the sheet that was active before the call active again,
   instead of leaving the neighbour Excel picks when it deletes that worksheet
