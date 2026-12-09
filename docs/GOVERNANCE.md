@@ -13,9 +13,12 @@ change within them.
 
 While no release branch is open, start from the current `main`. While a
 release branch `release/vX.Y.Z` is open, every change targets it: VBA
-corrections, tooling, workflows and documentation alike. `main` receives that
-work in one merge, once the release is certified, so I never copy a change to
-both branches.
+corrections, tooling, workflows and documentation alike, so I never copy a
+change to both branches. `main` follows the release branch without waiting for
+the release: whenever the release branch has moved, I merge it into `main` in
+a pull request, so `main` runs the current workflows and tooling. The merge
+before the tag ([RELEASING.md](../RELEASING.md) section 8) is the last of these.
+The head of `main` is therefore not a release; a release is its `v*` tag.
 
 The one exception is a Dependabot update. While a release branch is open,
 Dependabot opens each update against both `main` and the release branch, as
