@@ -8,17 +8,26 @@
 
 <br>
 
-[![Excel VBA](https://img.shields.io/badge/Excel_VBA-64--bit%20certified-217346?style=for-the-badge&logo=microsoft-excel&logoColor=white)](https://github.com/danielep71/VBA-EXCEL_UI)
-[![Windows](https://img.shields.io/badge/Platform-Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)](#requirements)
-[![API](https://img.shields.io/badge/API-Backward_Compatible-6f42c1?style=for-the-badge)](#public-api)
-[![Modules](https://img.shields.io/badge/Production_Modules-4-c2185b?style=for-the-badge)](INSTALLATION.md)
-[![Status](https://img.shields.io/badge/Status-Stable-2ea44f?style=for-the-badge)](#status)
+[![Excel VBA](https://img.shields.io/badge/Excel_VBA-64--bit-217346?style=for-the-badge&logo=microsoft-excel&logoColor=white)](#-requirements)
+[![Windows](https://img.shields.io/badge/Platform-Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)](#-requirements)
+[![API](https://img.shields.io/badge/API-Backward_compatible-1f3a5f?style=for-the-badge)](#-public-api)
+[![Modules](https://img.shields.io/badge/Production_modules-4-1f3a5f?style=for-the-badge)](INSTALLATION.md)
+[![Release](https://img.shields.io/github/v/release/danielep71/VBA-EXCEL_UI?style=for-the-badge&label=Release&color=2ea44f)](https://github.com/danielep71/VBA-EXCEL_UI/releases/latest)
+[![Excel certification](https://img.shields.io/badge/Excel_certification-6%2F6_units_PASS-2ea44f?style=for-the-badge)](#-regression-testing)
+[![Regression](https://img.shields.io/badge/Regression-62_cases_%C2%B7_70_observations-2ea44f?style=for-the-badge)](#what-the-case-inventory-covers)
+[![License](https://img.shields.io/badge/License-MIT-2ea44f?style=for-the-badge)](LICENSE)
 
 <br>
 
-[![Release](https://img.shields.io/github/v/release/danielep71/VBA-EXCEL_UI?style=flat-square&label=release&color=217346)](https://github.com/danielep71/VBA-EXCEL_UI/releases)
-[![License](https://img.shields.io/github/license/danielep71/VBA-EXCEL_UI?style=flat-square&color=2ea44f)](LICENSE)
-[![Issues](https://img.shields.io/github/issues/danielep71/VBA-EXCEL_UI?style=flat-square&color=d73a49)](https://github.com/danielep71/VBA-EXCEL_UI/issues)
+[![Last commit](https://img.shields.io/github/last-commit/danielep71/VBA-EXCEL_UI/main?style=flat-square&label=last%20commit&color=217346)](https://github.com/danielep71/VBA-EXCEL_UI/commits/main)
+[![Clones](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdanielep71%2FVBA-EXCEL_UI%2Ftraffic-history%2Fdata%2Fbadges%2Fclones.json&style=flat-square&label=clones)](https://github.com/danielep71/VBA-EXCEL_UI)
+[![Visitors](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdanielep71%2FVBA-EXCEL_UI%2Ftraffic-history%2Fdata%2Fbadges%2Fvisitors.json&style=flat-square&label=visitors%20(14d))](https://github.com/danielep71/VBA-EXCEL_UI)
+[![Visits](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdanielep71%2FVBA-EXCEL_UI%2Ftraffic-history%2Fdata%2Fbadges%2Fvisits.json&style=flat-square&label=visits)](https://github.com/danielep71/VBA-EXCEL_UI)
+[![Downloads](https://img.shields.io/github/downloads/danielep71/VBA-EXCEL_UI/total?style=flat-square&label=downloads&color=217346)](https://github.com/danielep71/VBA-EXCEL_UI/releases/latest)
+[![P1 issues](https://img.shields.io/github/issues/danielep71/VBA-EXCEL_UI/P1?style=flat-square&label=P1&color=B60205)](https://github.com/danielep71/VBA-EXCEL_UI/issues?q=is%3Aissue%20is%3Aopen%20label%3AP1)
+[![P2 issues](https://img.shields.io/github/issues/danielep71/VBA-EXCEL_UI/P2?style=flat-square&label=P2&color=D93F0B)](https://github.com/danielep71/VBA-EXCEL_UI/issues?q=is%3Aissue%20is%3Aopen%20label%3AP2)
+[![P3 issues](https://img.shields.io/github/issues/danielep71/VBA-EXCEL_UI/P3?style=flat-square&label=P3&color=FBCA04)](https://github.com/danielep71/VBA-EXCEL_UI/issues?q=is%3Aissue%20is%3Aopen%20label%3AP3)
+[![Stars](https://img.shields.io/github/stars/danielep71/VBA-EXCEL_UI?style=flat-square&color=bf8700)](https://github.com/danielep71/VBA-EXCEL_UI/stargazers)
 
 <br>
 

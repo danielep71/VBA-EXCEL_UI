@@ -315,6 +315,7 @@ The repository currently contains these workflows:
 ~~~text
 .github/workflows/actionlint.yml
 .github/workflows/codeql.yml
+.github/workflows/daily-traffic.yml
 .github/workflows/external-links.yml
 .github/workflows/issue-triage.yml
 .github/workflows/labels-drift.yml
@@ -385,6 +386,22 @@ and asset hashes. It needs no repository secrets, and it cannot replace Excel
 certification, which happens before the tag is pushed
 ([RELEASING.md](RELEASING.md#automation)).
 
+**Daily traffic export** reads the GitHub traffic API once a day and appends
+the snapshot to CSV files on the orphan `traffic-history` branch, together with
+the shields.io endpoint files behind the README's clones, visitors and visits
+badges. GitHub keeps traffic data for 14 days only, so the branch is the longer
+history. It holds the aggregate counts GitHub already shows to repository
+administrators and nothing that identifies a visitor. The traffic API needs
+Administration: read, which the workflow token cannot have, so a dedicated
+GitHub App grants it, through a short-lived installation token that only the
+fetch step receives. The App's client ID (`TRAFFIC_APP_CLIENT_ID`, a variable)
+and private key (`TRAFFIC_APP_PRIVATE_KEY`, a secret) belong to the `analytics`
+environment, which no other workflow declares. The job builds nothing, runs no
+tests and runs only from `main`; its own `contents: write` token reaches git
+only in the push to `traffic-history`. Until the App is installed and the
+environment holds both values, the job fails at its configuration check and
+the three badges show no value.
+
 **External links** requests the public URLs already published in the tracked
 Markdown files, weekly and on demand, with a read-only token and no secrets.
 
@@ -395,9 +412,10 @@ scheduled runs use the workflow as it is on the default branch, `main`.
 #53 and #49 retain the requirement for a runnable final-repository/final-Wiki
 check before release readiness.
 
-Five jobs hold a write permission, each confined to that job: **Sync issue
+Six jobs hold a write permission, each confined to that job: **Sync issue
 labels** (`issues: write`, reconciling only from the default branch), **Keep
-milestones issue-only** (`pull-requests: write`), the push and scheduled
+milestones issue-only** (`pull-requests: write`), the **Daily traffic export**
+job (`contents: write`, pushing only to `traffic-history`), the push and scheduled
 **CodeQL** job (`security-events: write`), the **OpenSSF Scorecard** job
 (`security-events: write` and `id-token: write`), and the **Release** publish
 job (`contents: write`). Only the Release publish job publishes release

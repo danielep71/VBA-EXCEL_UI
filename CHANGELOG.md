@@ -185,6 +185,17 @@ measured against that baseline.
 
 ### ➕ Added
 
+- The README opens with two badge rows: the project (Excel VBA, platform, API,
+  production modules, release, Excel certification, regression, licence) and
+  its activity (last commit, clones, visitors over 14 days, visits, downloads,
+  open P1, P2 and P3 issues, stars)
+  ([#242](https://github.com/danielep71/VBA-EXCEL_UI/issues/242)). A new
+  **Daily traffic export** workflow keeps the GitHub traffic history, which
+  GitHub retains for 14 days only, on an orphan `traffic-history` branch and
+  writes the files the clones, visitors and visits badges read. It runs from
+  `main` only and needs a GitHub App with Administration: read, configured in
+  the `analytics` environment as [SECURITY.md](SECURITY.md) describes; until
+  then those three badges show no value.
 - **Certified on Excel 16.0 build 20527, 64-bit (2026-12-07).** Release
   certification now reads back the state each managed element achieves after a
   write ([#28](https://github.com/danielep71/VBA-EXCEL_UI/issues/28),
