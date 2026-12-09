@@ -20,11 +20,13 @@
 &nbsp;·&nbsp;
 [Workflow](#development-workflow)
 &nbsp;·&nbsp;
-[VBA rules](#source-first-vba)
+[VBA house style](docs/VBA_HOUSE_STYLE.md)
 &nbsp;·&nbsp;
 [Validation](#validation-and-evidence)
 &nbsp;·&nbsp;
 [Pull requests](#pull-requests)
+&nbsp;·&nbsp;
+[Governance](docs/GOVERNANCE.md)
 
 </div>
 
@@ -49,7 +51,8 @@ never disclose sensitive details in a public issue or pull request.
 
 Before opening work:
 
-1. Read the README, this guide, the [Code of Conduct](CODE_OF_CONDUCT.md),
+1. Read the README, this guide, the [VBA house style](docs/VBA_HOUSE_STYLE.md),
+   [Governance](docs/GOVERNANCE.md), the [Code of Conduct](CODE_OF_CONDUCT.md),
    [Security Policy](SECURITY.md), and [CHANGELOG.md](CHANGELOG.md).
 2. Search open and closed issues and pull requests for related work.
 3. Open an issue before a non-trivial feature, public-API change, dependency,
@@ -92,27 +95,9 @@ cost disproportionate to its benefit.
 ## 📁 Repository model
 
 This is a **source-first Excel UI library**. The Git diff, not an opaque workbook, is
-the review artifact.
-
-| Location | Purpose |
-|---|---|
-| `src/` | Authoritative production modules for UI, runtime, snapshots, and title-bar control |
-| `test/` | Regression and release-certification source |
-| `demo/` | Demo and reproducible host setup |
-| `tools/` | Repository/static validation |
-| `tests/` | Unit tests for the static validation in `tools/` |
-| `docs/` | Issue and label rules, measured Ribbon SDI behaviour, and the v1.1.3 implementation sequence |
-| `images/` | Documentation images, the only approved home for binary files |
-
-The README and current tree are authoritative if a listed optional directory is
-not present.
-
-Binary files belong under `images/`. Anywhere else, `tools/check_repo.py`
-rejects a tracked file that Git treats as binary (its `text` attribute is unset
-in `.gitattributes`) or whose content contains a NUL byte, unless
-`tools/binary_allowlist.txt` lists it with the SHA-256 of its exact content. The
-digest makes the approval specific to that content: replacing the file fails
-the gate until the entry is updated in the same change.
+the review artifact. [docs/REPOSITORY_STRUCTURE.md](docs/REPOSITORY_STRUCTURE.md)
+describes each directory and file, and the one directory where binary files
+may live.
 
 ---
 
@@ -139,21 +124,10 @@ the gate until the entry is updated in the same change.
 
 ### Base branch
 
-Start everyday work and governance changes from the current `main`. While a
-release branch `release/vX.Y.Z` is open, VBA corrections for that release
-target the release branch and reach `main` with the release; non-VBA repository
-changes are made on the release branch and mirrored to `main`.
-
-Every change to `main` and `release/**` goes through a pull request, including
-mine. Repository rulesets enforce it: on `main` and `release/**` a pull request
-must pass **Repository and module checks** on an up-to-date branch with every
-review thread resolved, and is merged with a merge commit; a push to the pull
-request dismisses earlier approvals. Force-pushes and deletion are blocked, and
-`v*` tags cannot be moved or deleted. The rulesets are versioned in `.github/rulesets/`,
-and the **Ruleset drift** workflow fails daily if a live ruleset differs from
-its copy. To change a ruleset, change it in the repository settings, run
-`python3 tools/check_rulesets.py --repository danielep71/VBA-EXCEL_UI --export`,
-and commit the result in a pull request that explains why.
+Start from the open release branch `release/vX.Y.Z`, or from `main` while no
+release branch is open. [docs/GOVERNANCE.md](docs/GOVERNANCE.md#base-branch)
+states the full policy, including the fixes that go to `main` directly, and the
+rulesets every pull request must satisfy.
 
 ### Commit discipline
 
@@ -178,11 +152,12 @@ claims in commit messages.
 ## 📦 Source-first VBA
 
 Exported source is authoritative.
-
-Portable text (Markdown, Python, YAML and JSON) uses LF. Exported VBA keeps its
-existing CRLF policy. Windows-native `.bat`, `.cmd`, `.ps1`, `.psm1`, `.psd1`,
-`.vbs`, `.reg` and `.ini` files use CRLF in editors and Git checkouts. This is a
-repository consistency policy, not a claim that every host rejects LF.
+[docs/VBA_HOUSE_STYLE.md](docs/VBA_HOUSE_STYLE.md) holds the rules the source
+must follow: line endings, exported-source rules, the formatter, the bounded
+VBA analyzer, WinAPI error capture, the VBA syntax rules, public contracts and
+compatibility, Excel
+state ownership, and the project engineering contract. Read it before you
+change a module.
 
 ### Disposable mutation controls
 
@@ -206,255 +181,133 @@ attempt and the insufficiently isolated generation control):
 | #43 | Four one-runner-at-a-time refusal mutants | Prove caller-owned snapshots survive each refusal |
 | #43 | Cleanup-skipping mutant | Prove the success-path snapshot-release assertion detects leakage |
 | #26 | Two quiet-scope variants | Detect the old entry-read behavior and missing ownership readback; no dedicated End-side mutation |
-| #32 | Retained-Window generation-proof variant | Fails with the current distinct-handle seam; same-numeric-hWnd generation proof is still missing |
-| #6 / #66 | Title-bar module with the v1.1.2 fallback condition restored | Negative control for captionless recovery; currently hangs, not passing evidence |
+| #32 | Retained-Window generation-proof variant | Failed with the earlier distinct-handle seam, which is not a same-numeric-hWnd generation proof |
+| #6 / #66 | Title-bar module with the v1.1.2 fallback condition restored | Negative control for captionless recovery; the first attempt hung. The bounded rerun below failed as intended on 2026-11-14, with Excel usable |
 | #45 | Active-frame-pair comparison control | Prove disagreement fails at `.Disagreed.Refused` |
 
 This inventories recorded types and purposes, not recoverable local filenames:
-the historical throwaway files were not committed. For #32, a true unchanged-
-hWnd generation control remains outstanding; do not count the distinct-handle
-seam as that evidence. Preserve reviewed results separately from disposable code.
+the historical throwaway files were not committed. For #32, the unchanged-hWnd
+generation control has not been run on Excel: with the retained-Window check
+removed, `TST_Case_TitleBarSameHwndGenerationReuse` must fail at `.Crossed`. Do
+not count the distinct-handle result as that evidence. Preserve reviewed results
+separately from disposable code.
 
-### Exported-source rules
+#### Title-bar negative control (#6, #66)
 
-- Use `Option Explicit`.
-- Preserve the repository's VBE export metadata, module names, encoding, and
-  line-ending policy.
-- Match `.bas`, `.cls`, and `.frm` filenames to their component identity.
-- Keep every required `.frm` / `.frx` pair together; treat `.frx` as binary.
-- Do not edit a binary form resource as text.
-- Do not use a workbook or add-in as the only record of a code change.
-- Do not commit Office lock files, recovery copies, local exports, test output,
-  or generated binaries unless the repository explicitly designates them as
-  source.
-- Qualify workbook, worksheet, range, and application references.
-- Avoid implicit active-workbook, active-sheet, selection, and default-member
-  dependencies.
-- Keep `On Error Resume Next` scopes narrow and intentional.
-- Preserve useful diagnostic context and clean up on success and failure.
-- Avoid new references, APIs, dependencies, or platform assumptions until their
-  support and deployment impact is agreed.
+This run is the evidence that
+[#66](https://github.com/danielep71/VBA-EXCEL_UI/issues/66) still requires:
+with the v1.1.2 captionless fallback condition restored,
+`TST_Case_TitleBarShowRejectsCaptionlessBaseline` must fail, put the frame
+back and let the pack report, and Excel must stay usable. I recorded this run
+on 2026-11-14 at `22b74c7`, on Excel 16.0 build 20430, 64-bit: it produced exactly the result below, and Excel
+stayed usable without a restart. Never commit the control; the tool below writes it only into
+the ignored scratch folder.
 
-### Formatter verification (#52)
+1. Check out the commit under test with a clean `git status`, then write the
+   control:
 
-Exported VBA source is **ASCII only**, with CRLF checkout/output line endings.
-The formatter rejects non-ASCII input, including comments, before writing; it
-never silently transliterates or changes the VBE code page. The existing Git
-attributes and Windows-native file overrides remain authoritative.
+   ```powershell
+   py -3 tools\make_titlebar_mutant.py
+   ```
 
-`tools/vba_lex.py` is the shared code/string/comment scanner used by the
-formatter and VBA analyzer. It recognizes doubled
-quotes, apostrophe comments, statement-position `Rem`, and bracketed identifiers.
-It is not a complete VBA parser. The analyzer consumes the same lexical
-boundaries for procedure-local resolution and targeted assignment analysis.
+   This is the default `v112` variant; `--variant` selects the controls of the
+   next section. It writes `.mutation-scratch\titlebar-6\M_EXCEL_UI_TITLEBAR.bas`, which
+   differs from `src\M_EXCEL_UI_TITLEBAR.bas` only in the fallback condition of
+   `UI_TrySetTitleBarVisibleForHwndWorker`: the two lines
+   `If Not m_FrameStates(Slot).HasBaseline _` and
+   `Or (RestoreBits And WS_CAPTION) <> WS_CAPTION Then` become
+   `If RestoreBits = 0 Then`. It keeps the module's `Attribute VB_Name` and
+   CRLF line endings, prints the line it changed and the SHA-256 of the source
+   and of the control, and fails without writing anything when the condition
+   is not found exactly once or the folder holds any other file. Record its
+   output.
+2. Build a new development workbook from the commit, then overlay the
+   control. The synchronizer imports from `-SourceDir` only the modules it
+   finds there, identified by `Attribute VB_Name`, so this replaces
+   `M_EXCEL_UI_TITLEBAR` and nothing else. Confirm with `Y` when the listing
+   names that one module:
 
-Conditional blocks (including their directives and whitespace) and continued
-logical statements are preserved. `--check` reports that their formatting was
-skipped; clean preserved input may pass. Malformed literals, interrupted or
-unterminated continuations/conditionals, non-ASCII text and ambiguous label
-renames fail before any file is written. Line endings normalize to CRLF.
+   ```powershell
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Sync-EXCEL_UI-VBA.ps1 -WorkbookPath ".\.mutation-scratch\EXCEL_UI_TitleBar6.xlsm" -Mode Development -NewWorkbook
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Sync-EXCEL_UI-VBA.ps1 -WorkbookPath ".\.mutation-scratch\EXCEL_UI_TitleBar6.xlsm" -SourceDir ".\.mutation-scratch\titlebar-6"
+   ```
 
-Before publication, the formatter compares ordered executable tokens and
-statement boundaries, preserving literal bytes and Option statements; only the
-explicit house-label renaming and Option relocation are normalized. This
-bounded equivalence check is not compilation or Excel runtime certification.
-Every fixture is exercised by the existing formatter self-test in static CI.
+3. Save and close your work and quit every Excel instance. Start a dedicated
+   instance, for example with `excel.exe /x`, and open only
+   `EXCEL_UI_TitleBar6.xlsm`. No other workbook may be open in it.
+4. Enable macros, run **Debug → Compile VBAProject**, and run
+   `Test_EXCEL_UI_RunTitleBarOnly` from the Immediate window.
 
-`--write` preflights all inputs and replaces each changed file through a flushed
-same-directory temporary file and `os.replace`. Existing permissions are kept,
-symlinks are refused, and failed writes/replacements remove their temporary
-file. This is atomic per file, not a multi-file transaction or a guarantee
-against power loss. The legacy source/destination form uses the same writer.
+The expected result follows from the source, and the 2026-11-14 run matched it. The
+round-trip, owned-bit and no-baseline cases pass, because the v1.1.2
+condition still recovers an all-zero baseline. In
+`TST_Case_TitleBarShowRejectsCaptionlessBaseline` the show worker keeps the
+non-zero captionless baseline, finds nothing to write and reports that no
+caption is visible, so:
 
-Always inspect the resulting diff and re-import any changed VBA modules into
-the VBE before committing them. A formatter change that leaves every module
-byte-identical does not create a new Excel runtime result.
+- the case logs `TRACE` lines up to `show worker returned; assertions: enter`,
+  then `restoration helper returned | owned bits read back=True`, then
+  `@ FAIL | CaptionlessBaseline.ShowReportsSuccess | CaptionlessBaseline.ShowReportsSuccess expected=True actual=False`;
+- `Test_EXCEL_UI_RunTitleBarOnly @ FAIL` follows with error `-2147216803`
+  (`TEST_ERR_BASE + 1`, hex `8004125D`) and source
+  `CaptionlessBaseline.ShowReportsSuccess`, and Excel shows that run-time
+  error; choose **End**;
+- the title bar is visible, because the case put the entry style back through
+  the harness and read the owned bits back, and Excel responds normally.
 
-### Bounded VBA analyzer (#31)
+Any other first failure means the control did not run as intended. A failure
+at `TST_Case_TitleBarShowRejectsCaptionlessBaseline.Precondition` means
+Windows did not keep the captionless frame on that host, so the case cannot
+detect the defect there. A `TST_Case_TitleBarRoundTrip` or
+`TST_Case_TitleBarShowRecoversWithoutBaseline` failure means the workbook
+does not hold the control described above. Record the commit, the tool's
+output, the Excel version, build and bitness, the Immediate window output
+and whether Excel stayed usable without a restart, and attach them to #66.
+Then close the workbook without saving, quit the instance and delete the
+scratch files.
 
-`python tools/vba_analyze.py` checks all `.bas` files in `src/`, `test/` and
-`demo/`. The static gate runs it and its independent malformed/benign fixtures
-on configured pushes and pull requests. Diagnostics identify the source path,
-physical start line, rule and compilation configuration. A continued statement
-uses its first physical line. Dynamic dispatch appears as `INVENTORY` in the
-gate log; these entries are unresolved host/binding work, not validated calls.
+If Excel stops responding anyway, do not run the control again. VBA cleanup
+cannot run once execution has stopped, so recover outside VBA and outside the
+API under test:
 
-The analyzer collects procedure, DLL, constant, variable, type and enum names;
-resolves project-prefixed references against visible declarations; and checks
-simple unqualified assignment targets under `Option Explicit`. Parameters,
-locals and visible module/project names are recognized after continuation and
-colon normalization. This is declaration coverage, not type checking: member,
-array-element, `With` and host-object resolution, argument compatibility and
-complete expression/loop-variable analysis still require the VBA compiler.
+1. Press **Ctrl+Break** once. If the VBE opens in break mode, record the
+   highlighted line and the last `TRACE` line in the Immediate window.
+2. End that Excel process alone in Task Manager, under **Details**. The
+   title-bar style belongs to that process's windows and disappears with
+   them, and no other workbook was open in it, so nothing else is lost.
+3. Record the last `TRACE` line: it names the stage that did not return
+   (style write, frame refresh, baseline reset, show worker or restoration).
+   Report it on #66 with the commit and the tool's output.
 
-Labels resolve within their procedure, opener/end kinds must agree, and
-duplicates are checked independently for VBA7 x64, VBA7 x86 and legacy x86.
-Conditional directives use a nested stack. Boolean `VBA7`/`Win64` expressions
-and local Boolean `#Const` definitions are supported; unknown symbols or
-unsupported expressions fail explicitly, including in inactive nested blocks.
-Each effective VBA7 `Declare` requires `PtrSafe`; prefixed DLL declarations
-require an explicit `Alias`. The eight known WinAPI contracts have versioned
-ABI-v1 fixtures covering parameter types, ByVal passing and return types. This
-is not a general DLL export/ABI verifier.
+Ending the process recovers the machine; it is not the bounded,
+host-restoring result #66 asks for.
 
-The error-preservation rule covers straight-line handler segments and direct
-reads of `Err.Number`, `Err.Source` and `Err.Description` after a call or
-`On Error` statement. Arguments are read before the call changes the state;
-saved-local re-raises pass. A subsequent error-producing operation under
-`On Error Resume Next` is a fresh source, while a scalar flag assignment is
-not. Scalar capture intrinsics (`IIf`, `Len`, `CStr`, `CLng`, `CBool`, `CInt`,
-`CDbl`, `CSng`) are treated as capture expressions. This does not prove their
-arguments cannot raise. Branches, loops and label joins delimit the analysis;
-there is no interprocedural or whole-control-flow proof, cleanup proof, or
-protection against re-raise loops.
+#### Complete-mask controls (#6)
 
-Run `Debug -> Compile VBAProject` and the relevant Excel tests after VBA edits.
-Passing static analysis does not produce runtime evidence. The mandatory
-certification-manifest registration check remains dependent on #42's manifest;
-the current analyzer does not certify case completeness or execution.
+`WS_CAPTION` is the composite `WS_BORDER Or WS_DLGFRAME`, and the title-bar
+module tests the complete mask, `(style And WS_CAPTION) = WS_CAPTION`, in four
+places: the visibility reader, the show fallback condition and the two show
+readbacks. Four further controls put the any-bit test,
+`(style And WS_CAPTION) <> 0`, back. They are built and run exactly like the
+control above, with `--variant` naming the one to write, one at a time, each in
+a new workbook. None has been run on Excel yet; the table records what the
+source predicts and a Python model of the decisions confirms the prediction
+(`tests/test_make_titlebar_mutant.py`).
 
-### WinAPI error capture (#27)
+| `--variant` | What it restores | First failing assertion on Excel |
+| --- | --- | --- |
+| `fallback` | `Or (RestoreBits And WS_CAPTION) = 0 Then` | `TST_Case_TitleBarShowRejectsPartialCaptionBaseline`: `BorderOnly.FireAndForget.CaptionVisible expected=True actual=False`. The no-op readback still sees the partial caption and the show reports `title-bar show completed without a visible caption`, so the frame stays partial. |
+| `reader` | `IsVisible = ((StyleValue And WS_CAPTION) <> 0)` | `TST_Case_TitleBarVisibilityRequiresCompleteCaption`: `BorderOnly.ProductionReader expected=False actual=True` |
+| `anybit` | all four any-bit tests | `TST_Case_TitleBarVisibilityRequiresCompleteCaption` at `BorderOnly.ProductionReader` (it runs first). With the reader repaired, the show case would fail at `BorderOnly.FireAndForget.CaptionVisible expected=True actual=False`, because the show reports success over the partial caption. |
+| `readbacks` | the no-op and post-write readbacks only | None expected. With the fallback condition intact a show merges the full owned frame, so neither readback can see a partial caption. They are defence in depth, and the `fallback` row shows the no-op one working. |
 
-In `src/` and `test/`, read a native error code only through
-`Err.LastDllError`, and do not declare `GetLastError`. VBA sets
-`Err.LastDllError` after every `Declare` call, the next `Declare` call replaces
-it, and `Err.Clear` or any `On Error` statement resets it. Write every native
-call whose error you report as three adjacent statements:
-
-```vba
-SetLastError 0                                  ' immediately before the call
-ApiResult = GetWindowLongPtr(hWnd, GWL_STYLE)   ' result copied to a local
-DllError = Err.LastDllError                     ' the very next statement
-```
-
-Put nothing between them: no other call, no formatting or logging helper and
-no `On Error` statement. Take a regression seam before `SetLastError 0`, and
-replace captured values only after the capture. `GetWindowLong[Ptr]` and
-`SetWindowLong[Ptr]` can return zero legitimately, so treat zero with a
-captured error of zero as a valid value, zero with a non-zero captured error as
-a failure, and any non-zero result as success. Report a failure with the
-exported API name, the operation, the captured error and the target hWnd.
-
-The gate's `WinAPI error capture` check
-(`tools/winapi_capture_fixtures.py`) enforces this sequence separately for VBA7
-x64, VBA7 x86 and legacy x86, and proves itself against passing and failing
-fixtures first. It reads statement order only: it does not follow `GoTo` and
-cannot observe the error a call leaves, so
-`TST_Case_TitleBarApiErrorCapture` must still pass on a real Excel host. The
-demo modules in `demo/` are not yet held to this rule (#144).
-
-The VBA that follows this rule, the gate check and the regression case exist
-only on `release/v1.1.3` until v1.1.3 is released. On `main`, the title-bar
-module still declares `GetLastError`, the check is not registered in
-`tools/check_repo.py` and the case is absent, so a passing gate on `main` does
-not enforce this sequence.
-
-### Public contracts and compatibility
-
-Demo cleanup (#71) is single-pass, not a host watchdog. With
-`ReProtectAtEnd=True`, reset captures the fifteen Boolean `Worksheet.Protect`
-options and `EnableSelection` before unprotecting, then attempts to restore
-them only if that invocation's unprotect returned successfully. A missing or
-incorrect password must not arm reprotection. With `ReProtectAtEnd=False`
-(the existing default), leaving the sheet unprotected is intentional.
-
-An operation error retains its number/source and description prefix; cleanup
-failures append a separately identified diagnostic. A cleanup-only failure is
-raised to the caller. This does not restore deleted cells, shapes, tables or
-range-level permissions, nor guarantee recovery after Reset/End or a blocked
-Excel call. `UserInterfaceOnly` is restored for the current session, not promised
-across workbook reopening. Source fixtures do not establish Excel outcomes.
-Before closure, use disposable worksheets and a bounded host harness to test
-ordinary failure, missing/wrong password, reprotection and selection failure,
-and read back every captured option at the exact tested commit.
-
-`demo/M_DEMO_CLEANUP_TESTS.bas` is that harness; it exists only on
-`release/v1.1.3` until v1.1.3 is released. Build a new demo workbook from the
-commit under test:
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Sync-EXCEL_UI-VBA.ps1 -WorkbookPath "C:\work\EXCEL_UI_Demo.xlsm" -Mode Demo -NewWorkbook
-```
-
-Open it, run **Debug → Compile VBAProject**, and run
-`Demo_Test_RunCleanupChecks` from the Immediate window or the Macros dialog. It
-creates a temporary workbook, runs fourteen scenarios on sheets of its own,
-closes the workbook without saving and prints one `PASS` or `FAIL` line per
-scenario, then a summary line that starts with `DEMO CLEANUP CHECKS: PASS` or
-`DEMO CLEANUP CHECKS: FAIL`. A failed run also raises an error after cleanup. An
-operation error after a successful unprotect, a failed Protect and a failed
-`EnableSelection` restoration have no worksheet cause that can be produced on
-demand, so the harness injects them through the one-shot
-`DEMO_InternalCleanupProbe*` seams of `M_DEMO_BUILDER`. Those seams stay inert
-unless the harness arms them. Record the commit, Excel build and bitness with
-the Immediate window output.
-
-Treat documented procedures, functions, classes, enums, parameters, defaults,
-return values, errors, side effects, workbook formats, and supported platforms
-as contracts.
-
-A contract-changing contribution must:
-
-1. identify affected callers and migration needs;
-2. explain what changes and what remains unchanged;
-3. add or update regression coverage;
-4. update user-facing documentation and examples; and
-5. state whether the release impact is patch, minor, or major.
-
-Do not make an internal helper public merely to simplify a test. Use an explicit
-test seam where the project supports one.
-
-External compatibility is a promise about the `[supported]` facade in
-`M_EXCEL_UI`. It is not the same promise as the deployment rule that all four
-`src/` modules are replaced together: internal boundaries may move in a patch
-release without any caller-visible change, which is why a mixed-version project
-fails to compile even when the external API is untouched.
-
-Preserve the `[supported]` facade unless an explicitly approved breaking release
-requires otherwise:
-
-- public procedure and function names;
-- parameter order;
-- optional defaults;
-- enum values;
-- show/hide/leave-unchanged semantics;
-- fire-and-forget behavior;
-- ordered structured-result behavior;
-- application and window scope;
-- `UI_ShowExcelUI` as the emergency show-all operation.
-
-New backward-compatible parameters must normally be optional and trailing.
-
-### Excel state ownership
-
-Assume these surfaces belong to the caller or host unless the project explicitly
-owns them:
-
-```text
-Application.Calculation
-Application.EnableEvents
-Application.ScreenUpdating
-Application.DisplayAlerts
-Application.StatusBar
-active workbook / worksheet / selection
-window styles, shortcuts, timers, names, links, connections, and shapes
-```
-
-Capture state before changing it. Restore only state the component successfully
-changed and still owns. Cleanup must not conceal the original failure.
-
----
-
-## 🧩 Project engineering contract
-
-| Area | Required behavior |
-|---|---|
-| **Module boundaries** | Preserve the UI, runtime, snapshot, and title-bar dependency direction. |
-| **Window identity** | Never restore per-window state by collection index; handle closed, recreated, and newly opened windows explicitly. |
-| **Snapshot lifecycle** | Document partial capture, failure ordering, reset behavior, and emergency recovery. |
-| **Title-bar ownership** | Restore only the style bits owned; capture `Err.LastDllError` immediately after each WinAPI call; handle valid zero returns, handle changes, and frame refresh. |
-| **Failure behavior** | Production entry points are fail-soft unless documented otherwise; never silently discard failures or leave screen updating suppressed. |
-| **Platform support** | Validate affected 32-bit and 64-bit declarations on a real Windows Excel host. |
+`tools/make_titlebar_mutant.py` prints the SHA-256 of the source and of the
+control; record it with the output of the pack. The assertion names above come
+from `TST_RunCompleteCaptionShow`, which restores the entry style through the
+harness on every exit, so each control that fails must fail with the title bar
+visible and Excel usable. A first failure at `.Precondition` means Windows did
+not keep the fixture on that host, so the case cannot detect the defect there;
+at `.EntryPrecondition`, that the entry frame did not show a title bar.
 
 ---
 
@@ -488,19 +341,115 @@ capture / hide / reset
 Certification is the gate. Quote its verdict line in the pull request:
 
 ```text
-RESULT: PASS | COMPLETE | units=3 failed=0 skipped=0 cleanup=OK
+RESULT: PASS | COMPLETE | units=6 failed=0 skipped=0 cleanup=OK
 ```
 
 A run reporting `INCOMPLETE`, any `skipped` count above zero, or
 `cleanup=FAILED` is not a pass, whatever the assertions that did execute
-reported. The narrower runners remain useful while iterating, but do not
-substitute for certification: `Test_EXCEL_UI_RunAll` does not run the
-snapshot-identity and SDI identity units, and produces no machine-readable
-evidence. It still opens and closes temporary windows and workbooks.
+reported. The unit counters and the case inventory are separate parts of the
+verdict: the counters say how the dispatched units ended, and the inventory says
+that every case in `tools/certification-manifest.json` started and recorded one
+status. A `missing`, `duplicate`, `unexpected`, `noStart` or `noResult` line in
+the report is `FAIL | INCOMPLETE` even when `failed=0`. The narrower runners
+remain useful while iterating, but do not substitute for certification:
+`Test_EXCEL_UI_RunAll`, `Test_EXCEL_UI_RunCore` and `Test_EXCEL_UI_RunTitleBarOnly`
+record no case inventory, run neither the isolated nor the identity units, and
+produce no machine-readable evidence. They still open and close temporary windows
+and workbooks.
 
-CI runs the static gate on every pull request. It cannot execute VBA — a hosted
-runner has no Excel — so certification remains a manual step on a real host, and
-the two are complementary rather than alternatives.
+### Adding a regression case
+
+A case that a release needs is a mandatory case, and it must reach the verdict:
+
+1. Write the case as a `Public` or `Private` `Sub` named `TST_Case_<Name>` in the
+   suite module that owns it. A case raises on its first failed assertion.
+2. List it under its unit in `tools/certification-manifest.json`, in the order the
+   run executes it. A case the release must never lose also goes in
+   `required_cases`, with a note saying why.
+3. Run it through the wrapper from the pack or runner that executes its unit:
+   `TST_CertRunCase "TST_Case_<Name>", IncludeTitleBarTests`.
+4. Add one `Case` to `TST_CertManifestCase` and one `Case` to
+   `TST_CertDispatchCase` in `test/M_EXCEL_UI_TEST_CERTIFICATION.bas`, and raise
+   `TEST_CERT_MANIFEST_VERSION` in the harness together with `manifest_version` in
+   the manifest when the list of cases changes.
+
+A write that a case makes through the public API and that a release depends on
+belongs to the achieved-state unit instead: observe it with `TST_AchRunScenario`
+in `test/M_EXCEL_UI_TEST_ACHIEVED.bas`, so that it is read back and recorded,
+and list its element and scope under `achieved_state` in the manifest. The gate
+fails when the VBA no longer names a listed element or scope, and the evidence
+validator fails a document that lacks one.
+
+A case that is deliberately not mandatory goes under `focused_cases` with its
+reason, and a new public `Test_EXCEL_UI_Run*` runner under `interactive_runners`.
+The gate (`certification manifest`) fails on a case that is listed in one place
+and missing from another, dispatched twice, run outside the wrapper, or not
+classified at all.
+
+For every change, run the static checks before you push:
+
+```text
+python3 tools/verify.py --ci
+```
+
+It runs every static check in one declared order, including the gate
+(`tools/check_repo.py`), the house-style check of the VBA modules, the
+generated documentation tables, the unit tests, Ruff and `mypy --strict`. Every check runs even after one fails. The
+command prints one result line per check and a final `RESULT` line: `PASS`,
+`FAIL`, or `INCOMPLETE` when a check was skipped. `--list` prints the checks and
+their commands, and `--only` and `--skip` take check names. Without `--ci`, a
+check whose tool is missing (Node.js, Ruff or mypy) is reported as `SKIPPED`,
+which is not a pass; with `--ci` it fails. Fix formatting drift with
+`python3 tools/reformat.py --write src/*.bas test/*.bas demo/*.bas`, then
+re-import the affected modules into the VBE. The layout it writes is the house
+style, defined in
+[docs/VBA_HOUSE_STYLE.md](docs/VBA_HOUSE_STYLE.md#house-style-210). What no
+rewrite can settle, such as a header field or a `Case Else`, fails the
+*house-style rules* check until you write it.
+
+The gate's *VBA syntax* check catches mistakes that Excel would otherwise
+report only when it compiles the project on a Windows host: an unbalanced
+parenthesis, an `If`, `Select Case`, `With`, `For`, `Do` or `While` block that
+does not close, a statement of more than 24 line continuations, a procedure
+whose active code reaches 64 KB (comments and inactive branches do not count, so
+this is a conservative proxy of the compiled size, not the compiled size), a
+`LongPtr` expression assigned to a `Long` variable, and a bare variable passed
+`ByRef` to a parameter of another type. It reads every module of
+every configuration of `tools/vba-projects.json`, in each compilation. Run
+`python3 tools/vba_syntax.py` to see its findings and what it read, and
+[docs/VBA_HOUSE_STYLE.md](docs/VBA_HOUSE_STYLE.md#vba-syntax-rules-203) for each
+rule. It does not replace `Debug → Compile VBAProject`.
+
+Two checks hold the documentation to the repository:
+
+- **Generated tables.** The module tables of `INSTALLATION.md` sit between
+  `<!-- generated:modules:<configuration> -->` and
+  `<!-- /generated:modules:<configuration> -->` marker lines and are written
+  from `tools/vba-projects.json`: the configuration's modules in import order,
+  with the descriptions in its `module_descriptions`. Edit the manifest, not
+  the table, then run `python3 tools/render_docs.py --write`.
+  `python3 tools/render_docs.py --check` prints a diff and fails when a table
+  differs from the manifest; `tools/verify.py` runs it as `render-docs`.
+- **Documented commands.** The gate's *documented commands* check reads every
+  tracked Markdown file except `CHANGELOG.md` for invocations of
+  `tools/*.py`, `tools/*.ps1` and `tools/*.cmd` in fenced and inline code.
+  The tool must be tracked; each `--option` given to a Python tool must be one
+  its parser accepts; and each `-Parameter` given to a PowerShell script,
+  directly or through a `.cmd` launcher that passes its arguments on, must be
+  declared in the script's `param()` block, in any letter case. Python options
+  are read from the tool's source, never by running it: the option strings of
+  its `add_argument` calls, or, for a tool that reads `sys.argv` itself, the
+  option strings it compares the arguments with. Values and placeholders such
+  as `<sha>` are not checked. When you rename a tool, an option or a
+  parameter, update the documentation in the same change.
+
+CI runs the same command on every pull request, whatever its base, and writes
+its table of results to the job summary. A pull request stacked on another
+task branch is therefore checked before it is retargeted. Pushes run it only on
+`main`, `release/**` and `v*` tags: a push to a task branch starts no run,
+because its pull request already runs the check. It cannot execute VBA — a hosted runner has no Excel — so
+certification remains a manual step on a real host, and the two are
+complementary rather than alternatives.
 
 On Windows, the workbook tools shorten that step:
 
@@ -511,7 +460,19 @@ On Windows, the workbook tools shorten that step:
 - `tools\Certify-EXCEL_UI.cmd` builds, compiles and certifies a development
   workbook from the checked-out commit and writes an evidence folder that
   `tools/check_excel_evidence.py` validates
-  ([docs/EXCEL_CERTIFICATION.md](docs/EXCEL_CERTIFICATION.md)).
+  ([docs/EXCEL_CERTIFICATION.md](docs/EXCEL_CERTIFICATION.md));
+- `tools\Check-EXCEL_UI.cmd` runs that certification, then the
+  `Test_EXCEL_UI_Run*` runners, the demo cleanup harness and the demo build
+  and title-bar checks, and writes one bundle with a log per runner and check
+  and a `summary.txt` to quote in the pull request
+  ([docs/EXCEL_CHECKS.md](docs/EXCEL_CHECKS.md)). It runs with `-Unattended`,
+  so it needs no key press and no click: that switch sets
+  `msoAutomationSecurityLow` on the Excel instances the scripts start and on
+  no other, never writes the Trust Center, the registry or a Trusted Location,
+  and fails a step that waits too long instead of asking
+  ([Running unattended](docs/EXCEL_CHECKS.md#-running-unattended)). Add
+  `-Unattended` to `tools\Certify-EXCEL_UI.cmd` for the same on certification;
+  without it, certification asks you to click **Enable Content**.
 
 The required job also runs `tools/check_vba_calls.py`, which resolves calls
 across the modules of each configuration
@@ -523,10 +484,10 @@ The Python tools under `tools/` need **Python 3.11 or later**, and the static
 gate needs only the standard library. The issue-form check
 (`python3 tools/check_issues.py --check-config`) and its tests in
 `tests/test_check_issues.py` also need Node.js, because they run
-`.github/scripts/labels-sync.mjs`; CI provides it. The required check runs the
-gate on an exact Python 3.12 release; a second, non-required job runs the same
-gate on Python 3.11 so that a change needing a newer interpreter is reported
-before it reaches your machine.
+`.github/scripts/labels-sync.mjs`; CI provides it. The required check runs
+`tools/verify.py` on an exact Python 3.12 release; a second, non-required job
+runs it on Python 3.11, without Ruff and mypy, so that a change needing a newer
+interpreter is reported before it reaches your machine.
 
 Other workflows run alongside the gate and are not required checks:
 
@@ -535,7 +496,17 @@ Other workflows run alongside the gate and are not required checks:
   nothing.
 - **Workflow lint** runs a checksum-verified actionlint release on every
   workflow, after proving that it rejects `.github/actionlint/invalid-workflow.yml`.
-- **Ruleset drift** compares the live rulesets with `.github/rulesets/`.
+- **Ruleset drift** compares the live rulesets with `.github/rulesets/`, and
+  the repository settings it can read with `.github/repository-settings.json`.
+- **OpenSSF Scorecard** scores the supply-chain posture of `main` and
+  publishes the findings to code scanning. It runs from `main` only: weekly, on
+  every push to `main`, when branch protection changes and on demand, and only
+  while the repository is public. It does not run until the v1.1.3 release
+  merge brings it to `main`.
+- **Release** runs when a `v*` tag is pushed: it verifies the tag with
+  `tools/release.py`, builds the source archives and `SHA256SUMS`, and
+  publishes the GitHub Release, as [RELEASING.md](RELEASING.md#automation)
+  describes. Run by hand, it verifies an existing tag and publishes nothing.
 - **External links** checks the public URLs in the tracked Markdown weekly and
   on demand.
 - **Wiki badges** checks the Wiki against `VERSION`.
@@ -560,28 +531,95 @@ current tree) and at least one failing fixture (a named defect).
 `tests/test_coverage.py` fails when a check has no test in either direction, so
 a new check needs a `GateTestCase` subclass in `tests/test_gate_checks.py`
 before it can merge. Like the gate, the tests use only the standard library,
-except that `tests/test_check_issues.py` also needs Node.js. The Python tools
-run their self-tests with `--selftest`; the Node.js label scripts under
-`.github/scripts/` use `--self-test`. `test/` is a different directory: it
-holds the VBA regression suite.
+except that `tests/test_check_issues.py` also needs Node.js, and
+`tests/test_certify_script.py`, most of `tests/test_check_script.py` and most
+of `tests/test_sync_script.py` need PowerShell 7 (`pwsh`); those tests are skipped where `pwsh` is not installed.
+`tools/check_repo.py`, `tools/reformat.py`, `tools/vba_api.py` and
+`tools/wiki_badges.py` run their self-tests with `--selftest`; the Node.js
+label scripts under `.github/scripts/` use `--self-test`. `test/` is a
+different directory: it holds the VBA regression suite.
 
 The Python code under `tools/` and `tests/` must also be clean under Ruff and
 `mypy --strict`, both configured in `pyproject.toml` against Python 3.11, the
-oldest interpreter I support for the gate. CI runs both on `tools/` and
-`tests/` and installs them from `tools/requirements-quality-ci.txt`, where
-every wheel is hash-locked. To run
-them locally, install them into a virtual environment the same way:
+oldest interpreter I support for the gate. CI installs both from
+`tools/requirements-quality-ci.txt`, where every wheel is hash-locked, and
+`tools/verify.py` runs them on `tools/` and `tests/`. To run them locally,
+install them into a virtual environment the same way:
 
 ```text
 python3 -m pip install --require-hashes --only-binary=:all: -r tools/requirements-quality-ci.txt
-ruff check tools tests
-mypy --strict tools
-mypy --strict tests
+python3 tools/verify.py --only ruff,mypy
 ```
 
 A finding is fixed in the code, not silenced, unless the fix would change what
 a check accepts or rejects. The few complexity exemptions carry their reason
 beside them.
+
+### Demo cleanup checks (#71)
+
+The demo cleanup and fast-mode contracts are stated in
+[docs/VBA_HOUSE_STYLE.md](docs/VBA_HOUSE_STYLE.md#demo-cleanup-contract-71).
+When you change the demo cleanup paths, use disposable worksheets and a
+bounded host harness to test ordinary failure, missing/wrong password,
+reprotection and selection failure, and read back every captured option at the
+exact tested commit. When you change fast mode, fail each entry and
+restoration write in turn and read back the Application settings. When you
+change the check-box helpers, read and write real Forms and ActiveX controls.
+When you change the template's validation, check that an invalid request
+leaves an existing sheet and the sheet count unchanged. When you change how
+the reset or the template handles page breaks, check that a reset removes
+manual breaks and that the template neither removes them nor writes
+`DisplayPageBreaks` when the indicators are hidden.
+
+`demo/M_DEMO_CLEANUP_TESTS.bas` is that harness. Build a new demo workbook
+from the commit under test:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Sync-EXCEL_UI-VBA.ps1 -WorkbookPath "C:\work\EXCEL_UI_Demo.xlsm" -Mode Demo -NewWorkbook
+```
+
+Open it, run **Debug → Compile VBAProject**, and run
+`Demo_Test_RunCleanupChecks` from the Immediate window or the Macros dialog, or
+let `tools\Check-EXCEL_UI.cmd` build the workbook and run it for you
+([docs/EXCEL_CHECKS.md](docs/EXCEL_CHECKS.md)). It
+creates a temporary workbook, runs forty-nine scenarios on sheets of its own,
+closes the workbook without saving and prints one `PASS`, `FAIL` or `SKIP` line
+per scenario, then a summary line that starts with `DEMO CLEANUP CHECKS: PASS`,
+`DEMO CLEANUP CHECKS: INCOMPLETE` or `DEMO CLEANUP CHECKS: FAIL`. The line
+counts the scenarios run, failed and skipped, and names every skipped one. A
+failed run, and a run that skipped a scenario without failing any, also raise an
+error after cleanup: a skip is not a pass. An
+operation error after a successful unprotect, a failed Protect and a failed
+`EnableSelection` restoration have no worksheet cause that can be produced on
+demand, and neither has a failed fast-mode or `DisplayFormulaBar` write or a
+failed rename of a new sheet, so the harness injects them through the one-shot `DEMO_InternalCleanupProbe*` seams
+of `M_DEMO_BUILDER`. Those seams stay inert unless the harness arms them.
+
+The fast-mode scenarios change Application settings. The harness records
+`ScreenUpdating`, `EnableEvents`, `DisplayAlerts`, `Calculation`, `Cursor` and
+`DisplayFormulaBar` before the first scenario and writes them back on every
+exit; a failed write-back fails the run. Each fast-mode scenario starts from
+screen updating, events and alerts on, the north-west arrow cursor and the
+session's calculation mode, or automatic calculation when the session is
+manual, which recalculates the open workbooks. Scenario S15 prints an `INFO`
+line with the entry, fast-mode and exit values. Scenarios S32-S34 add ActiveX
+controls to the temporary workbook, so they fail when ActiveX controls are
+disabled in the Trust Center. Scenarios S45-S48 set manual page breaks or show
+the page-break indicators on their own sheets, so Excel consults the default
+printer driver for those sheets. When the driver cannot lay a sheet out, Excel
+raises error 1004 while the scenario arranges it. The scenario then prints
+`SKIP <name>: the default printer driver could not lay out the sheet (<error>)`
+and stops, the summary line is `INCOMPLETE` and `Demo_Test_RunLogged` returns
+`RESULT: INCOMPLETE`. Only that error, raised by the statements that arrange the
+sheet, is a skip
+([#199](https://github.com/danielep71/VBA-EXCEL_UI/issues/199)): an error from
+`DEMO_Sheet_Reset`, `DEMO_Sheet_BuildTemplate` or any other statement is still a
+failure. To check the scenarios themselves, run with a default printer whose
+driver can lay out pages, such as Microsoft Print to PDF. Scenario S49 injects
+a 1004 error where S45 arranges, and an error of another number, and checks the
+first is one skip and the second one failure, so the skip path runs on any
+host; it leaves the totals of the run as they were. Record the commit, Excel
+build and bitness with the Immediate window output.
 
 ### Evidence principles
 
@@ -718,9 +756,8 @@ Two things about that arrangement are deliberate. The expected version comes
 from this repository and not from the wiki, because deriving it from the first
 page read would make the check circular: fourteen pages agreeing on a stale
 release would pass. The workflow declares scheduled and push triggers because a Wiki edit does
-not touch this repository. The workflow is on both `main` and
-`release/v1.1.3`, so its scheduled and manual runs operate from the default
-branch. Do not treat a declared trigger
+not touch this repository. Scheduled runs use the workflow as it is on the
+default branch, `main`. Do not treat a declared trigger
 or the historical badge run as a fresh Wiki check. #53 and #49 require a runnable
 check bound to the final repository and Wiki SHAs before release readiness.
 
@@ -741,7 +778,7 @@ has to be, because the wiki is reviewed before the tag is cut rather than after
 — a badge that could only be written post-tag would make the gate impossible to
 satisfy at the moment it matters.
 
-That produces one deliberate window per release, in wave 7:
+That produces one deliberate window per release, before the release freeze:
 
 1. Review the governed Wiki pages against the candidate contract, update every
    badge to `wiki_tracks-v1.1.3`, and record the Wiki SHA first, as required by
@@ -794,8 +831,6 @@ detects the editor rather than every symptom.
 
 ---
 
-<a id="pull-requests"></a>
-
 ### Independent reviews are internal
 
 From v1.1.3 onward this repository does not carry independent review documents.
@@ -823,55 +858,14 @@ against the review finding crosswalk in `CHANGELOG.md` (under
 `[Unreleased]`, tracked in
 [#48](https://github.com/danielep71/VBA-EXCEL_UI/issues/48)). When you cite an
 identifier that is not in the table yet, add its row in the same pull request:
-`check_repo.py` fails on a cited identifier without exactly one row.
+`check_repo.py` fails on a cited identifier without exactly one row. When an
+issue in the table changes state, update its rows in the same pull request.
+Start each disposition with the issue's state (*Open*, *Reopened*, *Closed* or
+*Not planned*), and give a renumbered v1.1.1 row the same issue and state as
+the v1.1.2 row it points at; the gate checks both. It cannot read the live
+issue, so keeping the state word true is up to you.
 
-### Updating a pinned Action
-
-Every `uses:` reference in `.github/workflows/` is pinned to a full 40-character
-commit SHA with a trailing comment naming the release it is, and
-`tools/check_repo.py` fails on anything else. A version tag is a mutable
-pointer: `actions/checkout@v4` moved to a different commit as recently as the
-pin currently in the tree, so a workflow referencing it runs whatever the
-upstream account publishes next, including whatever an attacker publishes after
-compromising it.
-
-The comment is not decoration. A bare 40-hex string cannot be reviewed — nobody
-can tell a real release from an arbitrary commit by reading it. The comment
-states the claim, and resolving the tag is what checks it.
-
-To move a pin:
-
-1. Find the intended release in the official Action repository and note its tag,
-   for example `v4.4.0`. Read its release notes; a pin bump is a dependency
-   change, not housekeeping.
-2. Resolve that tag to a commit without trusting a web page:
-
-   ```text
-   git ls-remote https://github.com/actions/checkout.git refs/tags/v4.4.0
-   ```
-
-   If the tag is annotated, resolve `refs/tags/v4.4.0^{}` as well and pin the
-   commit it dereferences to, not the tag object.
-3. Replace the SHA and the version comment **together**, in one edit. A SHA
-   updated without its comment, or a comment updated without its SHA, is worse
-   than no pin: it is a false statement a reviewer will believe.
-4. Run `python3 tools/check_repo.py`.
-
-Dependabot (`.github/dependabot.yml`) opens a weekly grouped pull request when a
-pinned Action has a newer release, and a monthly one for the hash-locked Python
-quality tools. It changes the SHA and the version comment together; review it
-with the steps above before merging. While a release branch is open, Dependabot
-opens the same updates against it too, so neither branch falls behind; remove
-those entries when the release branch is merged.
-
-The actionlint release that **Workflow lint** downloads is neither an Action nor
-a Python package, so Dependabot does not update it. Update
-`ACTIONLINT_VERSION` and `ACTIONLINT_SHA256` in
-`.github/workflows/actionlint.yml` by hand, together, in one edit.
-
-A repository-local action — `uses: ./…` — is versioned by this repository's own
-history and is exempt. Nothing else is.
-
+<a id="pull-requests"></a>
 
 ## 🚀 Pull requests
 
@@ -904,7 +898,9 @@ What remains unverified?
 
 Reviews may request changes to scope, tests, contracts, compatibility,
 documentation, or evidence. Discussion must remain technical and respectful
-under the [Code of Conduct](CODE_OF_CONDUCT.md).
+under the [Code of Conduct](CODE_OF_CONDUCT.md). The rulesets a pull request
+must satisfy before it merges, including resolved review threads, are in
+[docs/GOVERNANCE.md](docs/GOVERNANCE.md#rulesets).
 
 <a id="pull-request-reference"></a>
 
@@ -948,6 +944,9 @@ Before you request review, check each document your change can affect:
 - `README.md` reflects supported behavior and examples.
 - `INSTALLATION.md` reflects paths, dependencies, import order, validation, upgrades, and removal.
 - `CONTRIBUTING.md` reflects development and evidence requirements.
+- `docs/VBA_HOUSE_STYLE.md` reflects the rules for source.
+- `docs/GOVERNANCE.md` reflects branch, ruleset, settings and dependency-update rules.
+- `docs/REPOSITORY_STRUCTURE.md` reflects added, moved, or removed files and directories.
 - `CHANGELOG.md` records material change under `[Unreleased]`.
 - `SECURITY.md` reflects supported versions or trust boundaries.
 - `RELEASING.md` reflects certification, package, provenance, or recovery changes.
@@ -996,7 +995,8 @@ Every pull request must satisfy these, or state the exception:
 ### Project-specific review profiles
 
 Apply every profile your change touches, and list in the pull request any item
-it does not meet.
+it does not meet. The rules behind them are in
+[docs/VBA_HOUSE_STYLE.md](docs/VBA_HOUSE_STYLE.md).
 
 #### 🧱 Module ownership and API manifest
 
@@ -1015,6 +1015,8 @@ Apply when module boundaries or supported surface can change.
 > tools/public_api_manifest.txt, which records the full normalised signature:
 > parameter order and names, ByVal/ByRef, types, Optional status, defaults,
 > return types and enum values. Regenerate it with tools/vba_api.py --write.
+> White space is normalised only outside string literals: a default or constant
+> that differs by one space inside its quotes is a different contract.
 >
 > Passing the manifest gate proves the declared contract matches that file. It
 > does not prove behavior. A procedure whose signature is untouched can still

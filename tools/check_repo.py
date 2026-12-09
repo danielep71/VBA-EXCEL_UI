@@ -16,6 +16,7 @@ Exit status is 0 when every check passed, 1 otherwise. --help prints the usage
 and exits 0 without running a check.
 """
 
+import ast
 import fnmatch
 import hashlib
 import html
@@ -28,6 +29,7 @@ import unicodedata
 from collections.abc import Callable, Iterable, Iterator
 from datetime import date
 from types import ModuleType
+from typing import TypeAlias
 from urllib.parse import unquote
 
 from vba_lex import code_only
@@ -47,21 +49,20 @@ TEST_MODULES: list[str] = []
 DEMO_MODULES: list[str] = []
 ALL_MODULES: list[str] = []
 
-# The production set as I document it, in the INSTALLATION.md import order.
-# It is data, not the list the checks iterate: the module-inventory check fails
-# when the discovered src/ set disagrees with it, so adding or removing a
-# production module has to be a deliberate change here and in INSTALLATION.md.
-EXPECTED_PRODUCTION_MODULES = [
+# Modules that other checks read by name: the title-bar, WinAPI and
+# demo-cleanup regressions and the public API manifest inspect these files
+# directly, the title-bar control regression needs the case that the title-bar
+# suite holds, and .github/excel-evidence-policy.json names the certification
+# module, so they must exist. Which modules make up each configuration is not
+# written here: tools/vba-projects.json lists them, and the module-inventory
+# and VBA-project-manifest checks hold the tracked modules to it.
+REQUIRED_MODULES = [
     "src/M_EXCEL_UI_RUNTIME.bas",
     "src/M_EXCEL_UI_TITLEBAR.bas",
     "src/M_EXCEL_UI_SNAPSHOT.bas",
     "src/M_EXCEL_UI.bas",
-]
-
-# Modules that other checks read by name: the title-bar and demo-cleanup
-# regressions inspect these files directly, so they must exist.
-REQUIRED_MODULES = EXPECTED_PRODUCTION_MODULES + [
-    "test/M_EXCEL_UI_REGRESSION_TESTS.bas",
+    "test/M_EXCEL_UI_TEST_TITLEBAR.bas",
+    "test/M_EXCEL_UI_TEST_CERTIFICATION.bas",
     "demo/M_DEMO_BUILDER.bas",
     "demo/M_EXCEL_UI_DEMO.bas",
 ]
@@ -81,6 +82,8 @@ REQUIRED_FILES = REQUIRED_MODULES + [
     "tools/vba_lex.py",
     "tools/vba_analyze.py",
     "tools/vba_analyze_fixtures.py",
+    "tools/vba_syntax.py",
+    "tools/vba_syntax_fixtures.py",
     "tools/titlebar_control_fixtures.py",
     "tools/winapi_capture_fixtures.py",
     "tools/demo_cleanup_fixtures.py",
@@ -91,9 +94,17 @@ REQUIRED_FILES = REQUIRED_MODULES + [
     "tools/public_api_manifest.txt",
     "tools/binary_allowlist.txt",
     "tools/check_issues.py",
+    "tools/verify.py",
+    "tools/render_docs.py",
     "tools/vba-projects.json",
+    "tools/certification_manifest.py",
+    "tools/certification-manifest.json",
     ".github/labels.json",
+    ".github/excel-evidence-policy.json",
+    "docs/GOVERNANCE.md",
     "docs/ISSUE_LABELS.md",
+    "docs/REPOSITORY_STRUCTURE.md",
+    "docs/VBA_HOUSE_STYLE.md",
 ]
 
 VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.\-+]*)?$")
@@ -125,7 +136,6 @@ VERSION_SELFTEST_CASES = [
     ("prose is rejected", "the next release\n", 1),
 ]
 
-HOUSE_LABELS = {"Safe_Exit", "Fail_Num", "Err_Handler", "Clean_Exit", "Clean_Fail"}
 
 
 RULE_RE = re.compile(r"^'(=+|-+)$")
@@ -233,35 +243,72 @@ def load_modules() -> list[str]:
     return misplaced
 
 
+INSTALLATION_GUIDE = "INSTALLATION.md"
+PRODUCTION_BLOCK_RE = re.compile(
+    r"^<!-- generated:modules:production -->$(?P<body>.*?)^<!-- /generated:modules:production -->$",
+    re.M | re.S)
+TABLE_SOURCE_RE = re.compile(r"^\|[^|\n]*\|\s*`([^`]+)`", re.M)
+
+
+def documented_import_order() -> list[str] | None:
+    """The module paths of the production table of INSTALLATION.md, in order.
+
+    Returns None after recording why the table cannot be read.
+    """
+    if not os.path.isfile(os.path.join(REPO, INSTALLATION_GUIDE)):
+        fail("module-inventory", f"{INSTALLATION_GUIDE} is missing")
+        return None
+    m = PRODUCTION_BLOCK_RE.search(read(INSTALLATION_GUIDE).decode("utf-8"))
+    if m is None:
+        fail("module-inventory",
+             f"{INSTALLATION_GUIDE}: no generated:modules:production block; the import "
+             f"order must be generated from {VBA_PROJECT_MANIFEST} by tools/render_docs.py")
+        return None
+    return TABLE_SOURCE_RE.findall(m.group("body"))
+
+
 def check_module_inventory() -> None:
     """Discover the modules every other module check iterates, and audit them.
 
-    Three things fail here: a VBA module tracked outside src/, test/ or demo/;
-    a production set that disagrees with EXPECTED_PRODUCTION_MODULES; and a
-    production module that tools/vba_api.py assigns to no public API section,
-    whose public declarations would otherwise never reach the manifest.
+    Four things fail here: a VBA module tracked outside src/, test/ or demo/;
+    a src/ set that disagrees with the production configuration of
+    tools/vba-projects.json; an INSTALLATION.md import order that is not the
+    order of that configuration; and a production module that tools/vba_api.py
+    assigns to no public API section, whose public declarations would
+    otherwise never reach the manifest.
     """
+    check = "module-inventory"
     for rel in load_modules():
-        fail("module-inventory",
+        fail(check,
              f"{rel}: VBA module tracked outside src/, test/ or demo/; it "
              f"would escape every module check")
 
     discovered = set(PRODUCTION_MODULES)
-    expected = set(EXPECTED_PRODUCTION_MODULES)
-    for rel in sorted(discovered - expected):
-        fail("module-inventory",
-             f"{rel}: production module is not in EXPECTED_PRODUCTION_MODULES; "
-             f"add it there and to the INSTALLATION.md import order")
-    for rel in sorted(expected - discovered):
-        fail("module-inventory",
-             f"{rel}: listed in EXPECTED_PRODUCTION_MODULES but not tracked")
+    manifest = load_vba_project_manifest(check)
+    production = configuration_modules(manifest, "production", check) if manifest is not None else None
+    if production is not None:
+        for rel in sorted(discovered - set(production)):
+            fail(check,
+                 f"{rel}: production module is not in the production configuration of "
+                 f"{VBA_PROJECT_MANIFEST}; add it there in import order and run "
+                 f"python3 tools/render_docs.py --write")
+        for rel in sorted(set(production) - discovered):
+            fail(check,
+                 f"{rel}: listed in the production configuration of {VBA_PROJECT_MANIFEST} "
+                 f"but not tracked in src/")
+        documented = documented_import_order()
+        if documented is not None and documented != production:
+            fail(check,
+                 f"{INSTALLATION_GUIDE}: the production import order is "
+                 f"{', '.join(documented) or 'empty'}, but {VBA_PROJECT_MANIFEST} lists "
+                 f"{', '.join(production)}; run python3 tools/render_docs.py --write")
 
     vba_api = import_vba_api()
     if vba_api is None:
         return
     sectioned = {rel for _, modules in vba_api.SECTIONS for rel in modules}
     for rel in sorted(discovered - sectioned):
-        fail("module-inventory",
+        fail(check,
              f"{rel}: production module in no public API section of "
              f"tools/vba_api.py; its declarations would never be recorded")
 
@@ -285,9 +332,8 @@ def expected_configurations() -> dict[str, set[str]]:
     }
 
 
-def load_vba_project_manifest() -> dict[str, object] | None:
+def load_vba_project_manifest(check: str = "vba-project-manifest") -> dict[str, object] | None:
     """Parse the manifest, or record why it cannot be read and return None."""
-    check = "vba-project-manifest"
     path = os.path.join(REPO, VBA_PROJECT_MANIFEST)
     if not os.path.isfile(path):
         fail(check, f"{VBA_PROJECT_MANIFEST} is missing")
@@ -303,14 +349,14 @@ def load_vba_project_manifest() -> dict[str, object] | None:
     return manifest
 
 
-def configuration_modules(manifest: dict[str, object], name: str) -> list[str] | None:
+def configuration_modules(manifest: dict[str, object], name: str,
+                          check: str = "vba-project-manifest") -> list[str] | None:
     """The module list of one configuration, or None after recording why not."""
     configurations = manifest.get("configurations")
     entry = configurations.get(name) if isinstance(configurations, dict) else None
     modules = entry.get("modules") if isinstance(entry, dict) else None
     if not isinstance(modules, list) or not all(isinstance(rel, str) for rel in modules):
-        fail("vba-project-manifest",
-             f"{VBA_PROJECT_MANIFEST}: configuration {name!r} has no list of module paths")
+        fail(check, f"{VBA_PROJECT_MANIFEST}: configuration {name!r} has no list of module paths")
         return None
     return modules
 
@@ -322,8 +368,11 @@ def check_vba_project_manifest() -> None:
     read their module sets from this manifest. It must parse; each tracked
     standard module of src/, test/ and demo/ must be in a configuration; each
     listed path must be tracked; the three configurations must hold exactly
-    the sets of expected_configurations(), each path once; and it must list
-    no document modules, since this repository has none.
+    the sets of expected_configurations(), each path once; it must list no
+    document modules, since this repository has none; and module_descriptions
+    must give every listed module a one-line description, which
+    tools/render_docs.py writes into the module tables, and describe nothing
+    else.
     """
     check = "vba-project-manifest"
     manifest = load_vba_project_manifest()
@@ -362,6 +411,30 @@ def check_vba_project_manifest() -> None:
 
     for rel in sorted(set().union(*expected.values()) - listed):
         fail(check, f"{rel}: tracked module is in no configuration of {VBA_PROJECT_MANIFEST}")
+
+    for finding in module_description_findings(manifest.get("module_descriptions"), listed):
+        fail(check, f"{VBA_PROJECT_MANIFEST}: {finding}")
+
+
+def module_description_findings(descriptions: object, listed: set[str]) -> list[str]:
+    """Every listed module needs a one-line description, and nothing else has one.
+
+    tools/render_docs.py writes each description into a table cell, so a
+    description must hold neither a line break nor a '|'.
+    """
+    if not isinstance(descriptions, dict):
+        return ["module_descriptions must map each module path to its description"]
+    findings: list[str] = []
+    for rel in sorted(listed):
+        text = descriptions.get(rel)
+        if not isinstance(text, str) or not text.strip():
+            findings.append(f"module_descriptions has no description for {rel}")
+        elif "|" in text or "\n" in text:
+            findings.append(f"the description of {rel} must be one line without '|', "
+                            f"since it becomes a table cell")
+    findings.extend(f"module_descriptions describes {rel}, which no configuration lists"
+                    for rel in sorted(set(descriptions) - listed))
+    return findings
 
 
 # --------------------------------------------------------------------------
@@ -445,14 +518,40 @@ def check_banner_rules() -> None:
 
 # --------------------------------------------------------------------------
 def check_house_labels() -> None:
-    """Retain the existing style policy separately from procedure resolution."""
+    """Hold every label to the vocabulary of the state of the house style."""
+    import house_style
     from vba_analyze import logical_lines, statements
+    allowed = house_style.labels().names()
     for rel in ALL_MODULES:
         for n, raw in logical_lines(read(rel).decode('ascii')):
             for statement in statements(raw):
                 code = code_only(statement).strip()
-                if re.fullmatch(r'\w+:', code) and code[:-1] not in HOUSE_LABELS:
+                if re.fullmatch(r'\w+:', code) and code[:-1] not in allowed:
                     fail('house-labels', f'{rel}:{n}: non-house label {code[:-1]!r}')
+
+
+def check_house_style_rules() -> None:
+    """Prove the rules that rewriting cannot settle, and apply them to the modules.
+
+    The fixtures run on every push. The modules are read while
+    house_style.HOUSE_STYLE_ACTIVE is True, and every finding fails the check.
+    """
+    import house_style
+    from house_rules_fixtures import rules_selftest
+    from vba_house_rules import findings
+    errors, count = rules_selftest()
+    for finding in errors:
+        fail('house-style-rules', finding)
+    print(f'  {count} house-style rule fixtures')
+    if not house_style.HOUSE_STYLE_ACTIVE:
+        print('  rules not applied to the modules: HOUSE_STYLE_ACTIVE is False')
+        return
+    for rel in ALL_MODULES:
+        if not is_standard_module(rel):
+            continue
+        name = os.path.splitext(os.path.basename(rel))[0]
+        for item in findings(read(rel).decode('ascii'), name):
+            fail('house-style-rules', f'{rel}:{item}')
 
 
 def check_vba_analyzer() -> None:
@@ -474,9 +573,30 @@ def check_vba_analyzer_selftest() -> None:
     print(f'  {count} VBA analyzer fixtures')
 
 
+def check_vba_syntax() -> None:
+    """Hold every module of every configuration to the #203 compile-error rules."""
+    from vba_syntax import load_projects, run, summary
+    from vba_syntax_fixtures import selftest
+    errors, count = selftest()
+    for finding in errors:
+        fail('VBA syntax', finding)
+    manifest = load_vba_project_manifest('VBA syntax')
+    if manifest is None:
+        return
+    found, coverage = run(REPO, ALL_MODULES, load_projects(manifest))
+    for item in found:
+        fail('VBA syntax', str(item))
+    for name, cov in coverage.items():
+        if not cov.procedures:
+            fail('VBA syntax', f'{name}: no procedure was read; the rules would pass without checking anything')
+    print(f'  {count} VBA syntax fixtures')
+    for line in summary(coverage):
+        print(f'  {line}')
+
+
 def check_titlebar_control() -> None:
     from titlebar_control_fixtures import selftest
-    for finding in selftest(REPO):
+    for finding in selftest(REPO, [rel for rel in TEST_MODULES if is_standard_module(rel)]):
         fail('title-bar control regression', finding)
 
 
@@ -489,6 +609,21 @@ def check_winapi_error_capture() -> None:
     for finding in run(REPO, ALL_MODULES):
         fail('WinAPI error capture', finding)
     print(f'  {count} WinAPI error-capture fixtures')
+
+
+def check_certification_manifest() -> None:
+    """Hold the VBA registry, dispatch and call sites of the mandatory cases to the manifest (#42)."""
+    from certification_manifest import run
+    for finding in run(REPO):
+        fail("certification manifest", finding)
+
+
+def check_certification_manifest_selftest() -> None:
+    from certification_manifest import selftest
+    errors, count = selftest()
+    for finding in errors:
+        fail("certification manifest self-test", finding)
+    print(f"  {count} certification manifest fixtures")
 
 
 def check_demo_cleanup() -> None:
@@ -948,6 +1083,874 @@ def check_workflow_policy_selftest() -> None:
 
 
 # --------------------------------------------------------------------------
+# Branch coverage. Which branches Dependabot updates, CodeQL analyses and the
+# required check runs on is configured by hand, and a branch that is renamed,
+# added or forgotten loses its updates, its analysis or its evidence without
+# anything turning red.
+
+DEPENDABOT_CONFIG = ".github/dependabot.yml"
+CODEQL_WORKFLOW = ".github/workflows/codeql.yml"
+
+# The settings a release-branch entry must share with its ecosystem's
+# default-branch entry, so both branches receive the same updates.
+MIRRORED_KEYS = ("directory", "schedule", "groups", "labels")
+
+# The branch filters CodeQL must include, per event.
+CODEQL_BRANCHES = {
+    "push": ("main",),
+    "pull_request": ("main", "release/**"),
+}
+
+# The push filters the required check must include. Release verification
+# (tools/release.py verify) reads the run on a tag's commit, which the push to
+# main and the tag push both start.
+STATIC_CHECKS_PUSH = {
+    "branches": ("main", "release/**"),
+    "tags": ("v*",),
+}
+
+# GitHub reads a branch pattern starting with this as an exclusion.
+NEGATIVE_PATTERN_PREFIX = "!"
+
+VERSION_CORE_RE = re.compile(
+    r"^(?P<major>[0-9]+)\.(?P<minor>[0-9]+)\.(?P<patch>[0-9]+)(?P<suffix>[-+].*)?$")
+
+RELEASE_BRANCH_RE = re.compile(r"^release/v(?P<core>[0-9]+\.[0-9]+\.[0-9]+)$")
+
+YamlValue: TypeAlias = "str | list[YamlValue] | dict[str, YamlValue] | None"
+
+# One structural line: (line number, indentation, content without comment).
+YamlLine = tuple[int, int, str]
+
+YAML_KEY_RE = re.compile(
+    r"""^(?P<key>"[^"\\]*"|'[^']*'|[^\s"'#\-?:,\[\]{}&*!|>%@`][^:]*?)\s*:"""
+    r"""(?:\s+(?P<value>.*))?$""")
+
+# A plain scalar starting with one of these is a flow collection, an anchor,
+# an alias, a tag, a block scalar or a reserved indicator.
+YAML_UNSUPPORTED_START = "[]{}&*!|>%@`"
+
+
+class YamlShapeError(ValueError):
+    """The text uses YAML that the narrow reader below does not understand."""
+
+
+def strip_yaml_comment(line: str) -> str:
+    """Remove a trailing comment, leaving a # inside a quoted scalar alone."""
+    quote = ""
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if quote:
+            if ch == quote:
+                if quote == "'" and line[i + 1:i + 2] == "'":
+                    i += 2
+                    continue
+                quote = ""
+        elif ch in "'\"" and (i == 0 or line[i - 1] == " "):
+            quote = ch
+        elif ch == "#" and (i == 0 or line[i - 1] in " \t"):
+            return line[:i].rstrip()
+        i += 1
+    return line
+
+
+def yaml_lines(text: str) -> list[YamlLine]:
+    """Return the lines that carry structure, with comments removed."""
+    out: list[YamlLine] = []
+    for n, raw in enumerate(text.split("\n"), 1):
+        body = strip_yaml_comment(raw.rstrip())
+        if not body.strip():
+            continue
+        indent = len(body) - len(body.lstrip(" "))
+        out.append((n, indent, body[indent:]))
+    return out
+
+
+class YamlReader:
+    """A deliberately narrow reader for block-style YAML.
+
+    It reads block mappings, block sequences and single-line plain or quoted
+    scalars, and keeps every scalar as a string. Anything else — flow
+    collections, anchors, aliases, tags, block scalars, multi-document
+    streams, tab indentation — raises YamlShapeError rather than being guessed
+    at: a reader that silently misread a shape would let the check pass a
+    configuration it never really read. The gate uses only the standard
+    library, so there is no full YAML parser to fall back on.
+    """
+
+    def __init__(self, rel: str, lines: list[YamlLine]) -> None:
+        self.rel = rel
+        self.lines = list(lines)
+
+    def error(self, i: int, message: str) -> YamlShapeError:
+        n = self.lines[min(i, len(self.lines) - 1)][0] if self.lines else 0
+        return YamlShapeError(
+            f"{self.rel}:{n}: {message}; the check reads block mappings, block "
+            f"sequences and single-line scalars only")
+
+    def parse(self) -> YamlValue:
+        if not self.lines:
+            return None
+        value, end = self.block(0, self.lines[0][1])
+        if end != len(self.lines):
+            raise self.error(end, "inconsistent indentation")
+        return value
+
+    @staticmethod
+    def is_item(content: str) -> bool:
+        return content == "-" or content.startswith("- ")
+
+    def nested(self, i: int, indent: int) -> tuple[YamlValue, int]:
+        """Return the block nested under line i, or None when there is none."""
+        if i + 1 < len(self.lines) and self.lines[i + 1][1] > indent:
+            return self.block(i + 1, self.lines[i + 1][1])
+        return None, i + 1
+
+    def block(self, i: int, indent: int) -> tuple[YamlValue, int]:
+        if self.is_item(self.lines[i][2]):
+            return self.sequence(i, indent)
+        return self.mapping(i, indent)
+
+    def mapping(self, i: int, indent: int) -> tuple[YamlValue, int]:
+        out: dict[str, YamlValue] = {}
+        while i < len(self.lines):
+            _, ind, content = self.lines[i]
+            if ind < indent:
+                break
+            if ind > indent:
+                raise self.error(i, "unexpected indentation")
+            if self.is_item(content):
+                raise self.error(i, "a sequence item where a mapping key was expected")
+            m = YAML_KEY_RE.match(content)
+            if not m:
+                raise self.error(i, f"cannot read {content!r} as a mapping key")
+            key = self.scalar(i, m.group("key"))
+            if key in out:
+                raise self.error(i, f"duplicate key {key!r}")
+            if m.group("value"):
+                out[key] = self.scalar(i, m.group("value"))
+                i += 1
+            else:
+                out[key], i = self.nested(i, ind)
+        return out, i
+
+    def sequence(self, i: int, indent: int) -> tuple[YamlValue, int]:
+        out: list[YamlValue] = []
+        while i < len(self.lines):
+            n, ind, content = self.lines[i]
+            if ind < indent:
+                break
+            if ind > indent:
+                raise self.error(i, "unexpected indentation")
+            if not self.is_item(content):
+                raise self.error(i, "a mapping key where a sequence item was expected")
+            rest = content[1:].lstrip(" ")
+            if not rest:
+                item, i = self.nested(i, ind)
+            elif YAML_KEY_RE.match(rest):
+                # "- key: value" opens a mapping whose keys align with "key".
+                column = ind + len(content) - len(rest)
+                self.lines[i] = (n, column, rest)
+                item, i = self.mapping(i, column)
+            else:
+                item = self.scalar(i, rest)
+                i += 1
+            out.append(item)
+        return out, i
+
+    def scalar(self, i: int, text: str) -> str:
+        if text.startswith('"'):
+            inner = text[1:-1]
+            if len(text) < 2 or not text.endswith('"') or '"' in inner or "\\" in inner:
+                raise self.error(i, f"cannot read the double-quoted scalar {text}")
+            return inner
+        if text.startswith("'"):
+            inner = text[1:-1]
+            if len(text) < 2 or not text.endswith("'") or "'" in inner.replace("''", ""):
+                raise self.error(i, f"cannot read the single-quoted scalar {text}")
+            return inner.replace("''", "'")
+        if text[0] in YAML_UNSUPPORTED_START or text[0] == "\t":
+            raise self.error(i, f"{text!r} is a flow collection, anchor, alias, tag "
+                                f"or block scalar")
+        if ": " in text or text in ("---", "..."):
+            raise self.error(i, f"cannot read {text!r} as a plain scalar")
+        return text
+
+
+def parse_yaml(rel: str, text: str) -> YamlValue:
+    """Parse a whole block-style YAML document, or raise YamlShapeError."""
+    lines = yaml_lines(text)
+    if lines and lines[0][1] != 0:
+        raise YamlReader(rel, lines).error(0, "the document must start at column 0")
+    return YamlReader(rel, lines).parse()
+
+
+def open_release_branches(version: str) -> list[str] | None:
+    """Return the release branches that may be open while VERSION is current.
+
+    VERSION names the newest shipped release: the release-state check holds it
+    to the newest dated CHANGELOG.md section, and it moves only in the change
+    that dates the next one. While a release is being prepared, VERSION still
+    names the previous release, so the open branch is the next patch, minor or
+    major release after it. A pre-release VERSION may also be followed by its
+    own final release.
+    """
+    m = VERSION_CORE_RE.match(version)
+    if not m:
+        return None
+    major, minor, patch = (int(m.group(k)) for k in ("major", "minor", "patch"))
+    branches: list[str] = []
+    if (m.group("suffix") or "").startswith("-"):
+        branches.append(f"release/v{major}.{minor}.{patch}")
+    branches += [
+        f"release/v{major}.{minor}.{patch + 1}",
+        f"release/v{major}.{minor + 1}.0",
+        f"release/v{major + 1}.0.0",
+    ]
+    return branches
+
+
+def is_shipped_release(branch: str, version: str) -> bool:
+    """Return True when the branch names VERSION or an earlier release."""
+    branch_m = RELEASE_BRANCH_RE.match(branch)
+    version_m = VERSION_CORE_RE.match(version)
+    if not branch_m or not version_m:
+        return False
+    core = tuple(int(part) for part in branch_m.group("core").split("."))
+    current = tuple(int(version_m.group(k)) for k in ("major", "minor", "patch"))
+    return core <= current
+
+
+DependabotEntry = dict[str, YamlValue]
+
+
+def classify_dependabot_entries(
+        rel: str, updates: list[YamlValue], version: str, candidates: list[str],
+) -> tuple[dict[str, list[DependabotEntry]],
+           dict[str, dict[str, list[DependabotEntry]]], list[str]]:
+    """Sort entries into default-branch and release-branch entries per ecosystem.
+
+    Returns the default entries, the release entries keyed by target branch,
+    and a finding for every entry that names no branch the check accepts.
+    """
+    findings: list[str] = []
+    defaults: dict[str, list[DependabotEntry]] = {}
+    releases: dict[str, dict[str, list[DependabotEntry]]] = {}
+
+    for k, entry in enumerate(updates):
+        assert isinstance(entry, dict)
+        ecosystem = entry.get("package-ecosystem")
+        target = entry.get("target-branch")
+        if not isinstance(ecosystem, str):
+            findings.append(f"{rel}: updates[{k}] has no package-ecosystem")
+            continue
+        where = f"{rel}: updates[{k}] ({ecosystem})"
+        if "directories" in entry:
+            findings.append(f"{where} uses 'directories'; the check compares a "
+                            f"single 'directory'")
+        elif target is None:
+            defaults.setdefault(ecosystem, []).append(entry)
+        elif not isinstance(target, str):
+            findings.append(f"{where} has a target-branch that is not a branch name")
+        elif target in candidates:
+            releases.setdefault(ecosystem, {}).setdefault(target, []).append(entry)
+        elif is_shipped_release(target, version):
+            findings.append(
+                f"{where} targets {target}, but VERSION is {version}: that release "
+                f"has shipped, so the entry is stale. Point it at the release "
+                f"branch that is open now, or remove it when none is")
+        else:
+            findings.append(
+                f"{where} targets {target}, which is not a release that can "
+                f"follow VERSION {version} ({', '.join(candidates)}); the "
+                f"default-branch entry names no target-branch")
+    return defaults, releases, findings
+
+
+def release_entry_findings(rel: str, ecosystem: str, target: str,
+                           entries: list[DependabotEntry],
+                           defaults: list[DependabotEntry]) -> list[str]:
+    """Return the problems with one ecosystem's entries for the open release."""
+    if not entries:
+        return [f"{rel}: {ecosystem} has no entry for {target}, which other "
+                f"ecosystems target; every ecosystem must cover the open "
+                f"release branch"]
+    findings: list[str] = []
+    if len(entries) > 1:
+        findings.append(f"{rel}: {ecosystem} has {len(entries)} entries for "
+                        f"{target}; it needs exactly one")
+    if len(defaults) != 1:
+        return findings              # reported as a default-entry count
+    for key in MIRRORED_KEYS:
+        if any(entry.get(key) != defaults[0].get(key) for entry in entries):
+            findings.append(
+                f"{rel}: {ecosystem} entry for {target}: {key} differs from the "
+                f"default-branch entry; both branches must receive the same "
+                f"updates")
+    return findings
+
+
+def dependabot_findings(rel: str, text: str, version: str) -> list[str]:
+    """Return every branch-coverage problem in a Dependabot configuration.
+
+    Each ecosystem needs exactly one entry without target-branch, which
+    Dependabot applies to the default branch. While a release is open, each
+    ecosystem also needs one entry for that release branch, mirroring the
+    default entry's settings, and no entry may name any other branch. After a
+    release ships, the default entries alone are the correct configuration.
+    """
+    candidates = open_release_branches(version)
+    if candidates is None:
+        return [f"VERSION does not hold a release number ({version!r}), so the "
+                f"open release branch cannot be derived"]
+
+    try:
+        config = parse_yaml(rel, text)
+    except YamlShapeError as exc:
+        return [str(exc)]
+
+    updates = config.get("updates") if isinstance(config, dict) else None
+    if not isinstance(updates, list) or not all(isinstance(e, dict) for e in updates):
+        return [f"{rel}: 'updates' must be a block sequence of mappings"]
+
+    defaults, releases, findings = classify_dependabot_entries(
+        rel, updates, version, candidates)
+
+    ecosystems = sorted(set(defaults) | set(releases))
+    for ecosystem in ecosystems:
+        count = len(defaults.get(ecosystem, []))
+        if count != 1:
+            findings.append(
+                f"{rel}: {ecosystem} has {count} entries without target-branch; it "
+                f"needs exactly one, for the default branch")
+
+    targets = sorted({t for by_target in releases.values() for t in by_target})
+    if len(targets) > 1:
+        findings.append(
+            f"{rel}: entries target {', '.join(targets)}; only one release "
+            f"branch is open at a time")
+        return findings
+
+    for ecosystem in ecosystems:
+        for target in targets:
+            findings += release_entry_findings(
+                rel, ecosystem, target, releases.get(ecosystem, {}).get(target, []),
+                defaults.get(ecosystem, []))
+    return findings
+
+
+def workflow_triggers(rel: str, text: str) -> tuple[dict[str, YamlValue] | None, list[str]]:
+    """Return a workflow's top-level 'on' mapping, or the findings that stop it."""
+    lines = yaml_lines(text)
+    on_at = next((i for i, (_, ind, content) in enumerate(lines)
+                  if ind == 0 and ON_KEY_RE.match(content)), None)
+    if on_at is None:
+        return None, [f"{rel}: no 'on:' block mapping; the triggers cannot be read"]
+
+    block: list[YamlLine] = []
+    for line in lines[on_at + 1:]:
+        if line[1] == 0:
+            break
+        block.append(line)
+
+    try:
+        triggers = YamlReader(rel, block).parse()
+    except YamlShapeError as exc:
+        return None, [str(exc)]
+
+    if not isinstance(triggers, dict):
+        return None, [f"{rel}: 'on' must be a block mapping of events"]
+    return triggers, []
+
+
+def pattern_findings(rel: str, event: str, key: str, patterns: YamlValue,
+                     required: tuple[str, ...]) -> list[str]:
+    """Return the problems with one list of branch or tag patterns.
+
+    GitHub evaluates patterns in order, and a later negative pattern ('!main')
+    excludes a ref an earlier one included. Membership alone would then report
+    coverage that does not exist, so a negative pattern is rejected rather than
+    evaluated.
+    """
+    if patterns is None:
+        patterns = []
+    if not isinstance(patterns, list) or not all(isinstance(p, str) for p in patterns):
+        return [f"{rel}: on.{event}.{key} must be a list of patterns"]
+    findings: list[str] = []
+    for pattern in patterns:
+        assert isinstance(pattern, str)
+        if pattern.startswith(NEGATIVE_PATTERN_PREFIX):
+            findings.append(
+                f"{rel}: on.{event}.{key} has the negative pattern {pattern!r}; "
+                f"it can exclude a ref listed before it, and the check does "
+                f"not evaluate pattern order")
+    for pattern in required:
+        if pattern not in patterns:
+            findings.append(f"{rel}: on.{event}.{key} does not include {pattern!r}")
+    return findings
+
+
+def filter_findings(rel: str, event: str, trigger: YamlValue,
+                    required: dict[str, tuple[str, ...]],
+                    unfiltered: str | None = None) -> list[str]:
+    """Return the problems with one event's filters.
+
+    Only the filters named in required are read. Another one (paths,
+    branches-ignore, types) can narrow what runs in ways the check cannot
+    judge, so it is reported. An event without filters runs on every ref:
+    that passes unless unfiltered says why it must not.
+    """
+    if trigger is None:
+        return [] if unfiltered is None else [f"{rel}: on.{event} has no filter; {unfiltered}"]
+    if not isinstance(trigger, dict):
+        return [f"{rel}: on.{event} must be a mapping of filters"]
+
+    findings = [
+        f"{rel}: on.{event}.{key} is a filter this check does not read; teach "
+        f"tools/check_repo.py about it before relying on it"
+        for key in trigger if key not in required
+    ]
+    for key, patterns in required.items():
+        findings += pattern_findings(rel, event, key, trigger.get(key), patterns)
+    return findings
+
+
+def codeql_findings(rel: str, text: str) -> list[str]:
+    """Return every branch-coverage problem in the CodeQL workflow triggers."""
+    triggers, findings = workflow_triggers(rel, text)
+    if triggers is None:
+        return findings
+
+    for event, required in CODEQL_BRANCHES.items():
+        if event not in triggers:
+            findings.append(f"{rel}: on.{event} is missing; CodeQL must analyse "
+                            f"{event} events for {', '.join(required)}")
+        else:
+            findings += filter_findings(rel, event, triggers[event], {"branches": required})
+    return findings
+
+
+def static_checks_findings(rel: str, text: str) -> list[str]:
+    """Return every trigger problem in the workflow of the required check.
+
+    A pull request must get the required check whatever its base, so that a
+    pull request stacked on a task branch is checked before it is retargeted:
+    on.pull_request takes no filter. Pushes run only on main, release/** and
+    v* tags, so a push to a task branch does not repeat its pull-request run,
+    and the push run on main is the one release verification reads.
+    """
+    triggers, findings = workflow_triggers(rel, text)
+    if triggers is None:
+        return findings
+
+    if "pull_request" not in triggers:
+        findings.append(f"{rel}: on.pull_request is missing; every pull request "
+                        f"needs the required check")
+    elif isinstance(triggers["pull_request"], dict):
+        keys = ", ".join(triggers["pull_request"])
+        findings.append(
+            f"{rel}: on.pull_request filters {keys}; the required check must run "
+            f"on a pull request to any base, so the trigger takes no filter")
+    elif triggers["pull_request"] is not None:
+        findings.append(f"{rel}: on.pull_request must be an empty mapping")
+
+    if "push" not in triggers:
+        findings.append(f"{rel}: on.push is missing; release verification reads "
+                        f"the required check from the push run on main")
+    else:
+        findings += filter_findings(
+            rel, "push", triggers["push"], STATIC_CHECKS_PUSH,
+            unfiltered="a push to a task branch would repeat its pull-request run")
+    return findings
+
+
+def push_branch_findings(rel: str, text: str) -> list[str]:
+    """Return the problems with a workflow's push branch filter.
+
+    A workflow that limits its push trigger to some branches must keep main
+    among them, or its runs on the default branch silently stop. A workflow
+    without a push trigger, or whose push trigger has no branch filter, is
+    not affected.
+    """
+    triggers, findings = workflow_triggers(rel, text)
+    if triggers is None:
+        return findings
+    push = triggers.get("push")
+    if not isinstance(push, dict):
+        return []
+    if "branches-ignore" in push:
+        findings.append(f"{rel}: on.push.branches-ignore is a filter this check "
+                        f"does not read; list the branches with on.push.branches")
+    if "branches" in push:
+        findings += pattern_findings(rel, "push", "branches", push["branches"], ("main",))
+    return findings
+
+
+def check_branch_coverage() -> None:
+    """Hold Dependabot and the workflows to the default and the release branches."""
+    if not os.path.isfile(os.path.join(REPO, "VERSION")):
+        return                       # already reported by required files
+
+    version = read("VERSION").decode("utf-8").strip()
+
+    # Each of these has rules of its own, which include main where it matters.
+    dedicated: dict[str, Callable[[str, str], list[str]]] = {
+        DEPENDABOT_CONFIG: lambda rel, text: dependabot_findings(rel, text, version),
+        CODEQL_WORKFLOW: codeql_findings,
+        GATE_WORKFLOW: static_checks_findings,
+    }
+    for rel, rule in dedicated.items():
+        if not os.path.isfile(os.path.join(REPO, rel)):
+            fail("branch-coverage", f"{rel} is missing")
+            continue
+        for finding in rule(rel, read(rel).decode("utf-8")):
+            fail("branch-coverage", finding)
+
+    tracked = git_tracked_files()
+    if tracked is None:
+        return
+    for rel in tracked:
+        if (rel.startswith(".github/workflows/") and rel.endswith((".yml", ".yaml"))
+                and rel not in dedicated):
+            for finding in push_branch_findings(rel, read(rel).decode("utf-8")):
+                fail("branch-coverage", finding)
+
+
+def dependabot_entry(template: str, target: str | None = None) -> str:
+    """Return one fixture entry, for the default branch or for a target."""
+    line = f"    target-branch: {target}\n" if target else ""
+    return template.replace("    schedule:\n", line + "    schedule:\n", 1)
+
+
+DEPENDABOT_ACTIONS = """\
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "05:23"
+      timezone: Europe/Rome
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    labels:
+      - ci
+      - P3
+    commit-message:
+      prefix: ci
+"""
+
+DEPENDABOT_PIP = """\
+  - package-ecosystem: pip
+    directory: /tools
+    schedule:
+      interval: monthly
+    groups:
+      python-quality-tools:
+        patterns:
+          - "*"
+    open-pull-requests-limit: 5
+    labels:
+      - ci
+      - P3
+"""
+
+
+def dependabot_doc(*entries: str) -> str:
+    return "# Fixture.\nversion: 2\nupdates:\n" + "\n".join(entries)
+
+
+def dependabot_pair(release: str | None, actions: str = DEPENDABOT_ACTIONS,
+                    pip: str = DEPENDABOT_PIP) -> str:
+    """Return the shape of the tracked configuration with one release open."""
+    entries = [dependabot_entry(DEPENDABOT_ACTIONS)]
+    if release:
+        entries.append(dependabot_entry(actions, release))
+    entries.append(dependabot_entry(DEPENDABOT_PIP))
+    if release:
+        entries.append(dependabot_entry(pip, release))
+    return dependabot_doc(*entries)
+
+
+DEPENDABOT_SELFTEST_CASES = [
+    ("the tracked shape passes", "1.1.2", dependabot_pair("release/v1.1.3"), 0),
+    ("no release entry passes while no release is open", "1.1.2",
+     dependabot_pair(None), 0),
+    ("a minor release branch passes", "1.1.2", dependabot_pair("release/v1.2.0"), 0),
+    ("a major release branch passes", "1.1.2", dependabot_pair("release/v2.0.0"), 0),
+    ("a pre-release VERSION may be followed by its final release", "1.2.0-rc.1",
+     dependabot_pair("release/v1.2.0"), 0),
+    ("a missing release entry is rejected", "1.1.2",
+     dependabot_doc(dependabot_entry(DEPENDABOT_ACTIONS),
+                    dependabot_entry(DEPENDABOT_ACTIONS, "release/v1.1.3"),
+                    dependabot_entry(DEPENDABOT_PIP)),
+     1),
+    ("a stale release branch is rejected", "1.1.3",
+     dependabot_pair("release/v1.1.3"), 2),
+    ("an older release branch is rejected", "1.1.3",
+     dependabot_pair("release/v1.1.2"), 2),
+    ("a release two patches ahead is rejected", "1.1.2",
+     dependabot_pair("release/v1.1.4"), 2),
+    ("an extra branch is rejected", "1.1.2",
+     dependabot_pair("release/v1.1.3")
+     + "\n" + dependabot_entry(DEPENDABOT_ACTIONS, "develop"),
+     1),
+    ("two open release branches are rejected", "1.1.2",
+     dependabot_doc(dependabot_entry(DEPENDABOT_ACTIONS),
+                    dependabot_entry(DEPENDABOT_ACTIONS, "release/v1.1.3"),
+                    dependabot_entry(DEPENDABOT_PIP),
+                    dependabot_entry(DEPENDABOT_PIP, "release/v1.2.0")),
+     1),
+    ("a second default entry is rejected", "1.1.2",
+     dependabot_pair("release/v1.1.3") + "\n" + dependabot_entry(DEPENDABOT_PIP),
+     1),
+    ("a second release entry is rejected", "1.1.2",
+     dependabot_pair("release/v1.1.3")
+     + "\n" + dependabot_entry(DEPENDABOT_PIP, "release/v1.1.3"),
+     1),
+    ("a mismatched directory is rejected", "1.1.2",
+     dependabot_pair("release/v1.1.3",
+                     pip=DEPENDABOT_PIP.replace("directory: /tools", "directory: /")),
+     1),
+    ("a mismatched schedule is rejected", "1.1.2",
+     dependabot_pair("release/v1.1.3",
+                     actions=DEPENDABOT_ACTIONS.replace("day: monday", "day: friday")),
+     1),
+    ("mismatched groups are rejected", "1.1.2",
+     dependabot_pair("release/v1.1.3",
+                     pip=DEPENDABOT_PIP.replace("python-quality-tools:", "tools:")),
+     1),
+    ("mismatched labels are rejected", "1.1.2",
+     dependabot_pair("release/v1.1.3",
+                     actions=DEPENDABOT_ACTIONS.replace("      - P3\n", "      - P2\n")),
+     1),
+    ("a malformed VERSION is reported", "next", dependabot_pair("release/v1.1.3"), 1),
+    ("a flow sequence is reported, not guessed at", "1.1.2",
+     dependabot_pair("release/v1.1.3").replace("    labels:\n      - ci\n      - P3\n",
+                                               "    labels: [ci, P3]\n", 1),
+     1),
+    ("an alias is reported, not guessed at", "1.1.2",
+     dependabot_pair("release/v1.1.3").replace('time: "05:23"', "time: *at", 1),
+     1),
+    ("tab indentation is reported, not guessed at", "1.1.2",
+     dependabot_pair("release/v1.1.3").replace("      day: monday", "\tday: monday", 1),
+     1),
+    ("a directories list is reported", "1.1.2",
+     dependabot_pair(None).replace("    directory: /tools\n",
+                                   "    directories:\n      - /tools\n"),
+     1),
+]
+
+CODEQL_TRIGGERS = """\
+name: CodeQL
+
+on:
+  pull_request:
+    branches:
+      - main
+      - 'release/**'
+  push:
+    branches:
+      - main
+      - 'release/**'
+  schedule:
+    - cron: '41 4 * * 2'
+  workflow_dispatch:
+
+jobs:
+  analyse:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "a block scalar outside 'on' is not read"
+"""
+
+CODEQL_SELFTEST_CASES = [
+    ("the tracked triggers pass", CODEQL_TRIGGERS, 0),
+    ("an unfiltered push trigger passes",
+     CODEQL_TRIGGERS.replace("  push:\n    branches:\n      - main\n      - 'release/**'\n",
+                             "  push:\n"),
+     0),
+    ("a pull-request trigger without release/** is rejected",
+     CODEQL_TRIGGERS.replace("      - main\n      - 'release/**'\n  push:",
+                             "      - main\n  push:"),
+     1),
+    ("a push trigger without main is rejected",
+     CODEQL_TRIGGERS.replace("  push:\n    branches:\n      - main\n",
+                             "  push:\n    branches:\n"),
+     1),
+    ("a missing pull-request trigger is rejected",
+     CODEQL_TRIGGERS.replace("  pull_request:\n    branches:\n      - main\n"
+                             "      - 'release/**'\n", ""),
+     1),
+    ("an unread filter is reported",
+     CODEQL_TRIGGERS.replace("  push:\n", "  push:\n    paths:\n      - tools/**\n"),
+     1),
+    ("a flow sequence of branches is reported, not guessed at",
+     CODEQL_TRIGGERS.replace("    branches:\n      - main\n      - 'release/**'\n  push:",
+                             "    branches: [main, 'release/**']\n  push:"),
+     1),
+    ("a negative pattern after main is rejected",
+     CODEQL_TRIGGERS.replace("      - 'release/**'\n  push:",
+                             "      - 'release/**'\n      - '!main'\n  push:"),
+     1),
+    ("a negative pattern after release/** is rejected",
+     CODEQL_TRIGGERS.replace("      - 'release/**'\n  schedule:",
+                             "      - 'release/**'\n      - '!release/**'\n  schedule:"),
+     1),
+    ("a missing on block is reported",
+     CODEQL_TRIGGERS.replace("on:\n", "triggers:\n"),
+     1),
+]
+
+
+STATIC_CHECKS_TRIGGERS = """\
+name: Static checks
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - 'release/**'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  static:
+    name: Repository and module checks
+    runs-on: ubuntu-24.04
+"""
+
+STATIC_CHECKS_PUSH_BLOCK = """\
+  push:
+    branches:
+      - main
+      - 'release/**'
+    tags:
+      - 'v*'
+"""
+
+STATIC_CHECKS_SELFTEST_CASES = [
+    ("the tracked triggers pass", STATIC_CHECKS_TRIGGERS, 0),
+    ("a pull-request branch filter is rejected",
+     STATIC_CHECKS_TRIGGERS.replace("  pull_request:\n",
+                                    "  pull_request:\n    branches:\n      - main\n"),
+     1),
+    ("a pull-request path filter is rejected",
+     STATIC_CHECKS_TRIGGERS.replace("  pull_request:\n",
+                                    "  pull_request:\n    paths:\n      - src/**\n"),
+     1),
+    ("a missing pull-request trigger is rejected",
+     STATIC_CHECKS_TRIGGERS.replace("  pull_request:\n", ""),
+     1),
+    ("a push filter without main is rejected",
+     STATIC_CHECKS_TRIGGERS.replace("      - main\n      - 'release/**'\n",
+                                    "      - 'release/**'\n"),
+     1),
+    ("a push filter without release/** is rejected",
+     STATIC_CHECKS_TRIGGERS.replace("      - main\n      - 'release/**'\n",
+                                    "      - main\n"),
+     1),
+    ("a push filter without v* tags is rejected",
+     STATIC_CHECKS_TRIGGERS.replace("    tags:\n      - 'v*'\n", ""),
+     1),
+    ("a push filter that excludes main again is rejected",
+     STATIC_CHECKS_TRIGGERS.replace("      - 'release/**'\n",
+                                    "      - 'release/**'\n      - '!main'\n"),
+     1),
+    ("an unfiltered push trigger is rejected",
+     STATIC_CHECKS_TRIGGERS.replace(STATIC_CHECKS_PUSH_BLOCK, "  push:\n"),
+     1),
+    ("a missing push trigger is rejected",
+     STATIC_CHECKS_TRIGGERS.replace(STATIC_CHECKS_PUSH_BLOCK, ""),
+     1),
+    ("a push path filter is reported",
+     STATIC_CHECKS_TRIGGERS.replace("  push:\n", "  push:\n    paths:\n      - src/**\n"),
+     1),
+]
+
+PUSH_WORKFLOW = """\
+name: Example
+
+on:
+  pull_request:
+    paths:
+      - .github/labels.json
+  push:
+    branches:
+      - main
+      - 'release/**'
+    paths:
+      - .github/labels.json
+  workflow_dispatch:
+"""
+
+PUSH_BRANCH_SELFTEST_CASES = [
+    ("a push filter with main passes", PUSH_WORKFLOW, 0),
+    ("a push trigger without a branch filter passes",
+     PUSH_WORKFLOW.replace("    branches:\n      - main\n      - 'release/**'\n", ""),
+     0),
+    ("a tag-only push trigger passes",
+     PUSH_WORKFLOW.replace("    branches:\n      - main\n      - 'release/**'\n",
+                           "    tags:\n      - 'v*'\n"),
+     0),
+    ("a workflow without a push trigger passes",
+     PUSH_WORKFLOW.replace("  push:\n    branches:\n      - main\n      - 'release/**'\n"
+                           "    paths:\n      - .github/labels.json\n", ""),
+     0),
+    ("a push filter without main is rejected",
+     PUSH_WORKFLOW.replace("      - main\n      - 'release/**'\n", "      - 'release/**'\n"),
+     1),
+    ("a push filter that excludes main again is rejected",
+     PUSH_WORKFLOW.replace("      - 'release/**'\n", "      - 'release/**'\n      - '!main'\n"),
+     1),
+    ("a push branches-ignore filter is reported",
+     PUSH_WORKFLOW.replace("    branches:\n      - main\n      - 'release/**'\n",
+                           "    branches-ignore:\n      - 'feature/**'\n"),
+     1),
+    ("a flow sequence is reported, not guessed at",
+     PUSH_WORKFLOW.replace("    branches:\n      - main\n      - 'release/**'\n",
+                           "    branches: [main]\n"),
+     1),
+    ("a missing on block is reported",
+     PUSH_WORKFLOW.replace("on:\n", "triggers:\n"),
+     1),
+]
+
+
+def check_branch_coverage_selftest() -> None:
+    """Run the branch-coverage rules against their own fixtures.
+
+    A rule that read nothing would report nothing, and a green gate would then
+    say every branch is covered when none is checked.
+    """
+    for label, version, text, expected in DEPENDABOT_SELFTEST_CASES:
+        found = dependabot_findings("fixture.yml", text, version)
+        if len(found) != expected:
+            fail("branch-coverage-selftest",
+                 f"{label}: expected {expected} finding(s), got {len(found)}"
+                 + (f" | {found}" if found else ""))
+
+    workflow_cases: list[tuple[Callable[[str, str], list[str]],
+                               list[tuple[str, str, int]]]] = [
+        (codeql_findings, CODEQL_SELFTEST_CASES),
+        (static_checks_findings, STATIC_CHECKS_SELFTEST_CASES),
+        (push_branch_findings, PUSH_BRANCH_SELFTEST_CASES),
+    ]
+    for rule, cases in workflow_cases:
+        for label, text, expected in cases:
+            found = rule("fixture.yml", text)
+            if len(found) != expected:
+                fail("branch-coverage-selftest",
+                     f"{rule.__name__}: {label}: expected {expected} finding(s), "
+                     f"got {len(found)}" + (f" | {found}" if found else ""))
+
+
+# --------------------------------------------------------------------------
 # Characters a Markdown renderer treats as escapable. A backslash before any of
 # them is markup, not text.
 ESCAPABLE = r"[\\`*_{}\[\]()#+\-.!|<>&\"'~=:;,/$%^?@]"
@@ -1056,6 +2059,25 @@ ESCAPE_SELFTEST_CASES = [
     ("a longer closing fence still closes the block",
      "```text\nA\\_B\n`````\nM\\_EXCEL\\_UI in prose\n", 1),
 
+    # Fences inside list items are read at the item's content column.
+    ("a fence indented to a bullet item's content is code",
+     "- Example:\n  ```text\n  A\\_B\n  ```\n\nM\\_EXCEL\\_UI in prose\n", 1),
+    ("a fence after a list marker is code, and its closing fence opens nothing",
+     "- ```text\n  A\\_B\n  ```\n\nM\\_EXCEL\\_UI in prose\n", 1),
+    ("a nested item's fence is code",
+     "- Outer\n  - Inner\n    ```text\n    A\\_B\n    ```\n  - Next\n\nM\\_EXCEL\\_UI in prose\n", 1),
+    ("an empty item ends at the blank line after it, so its fence is top level",
+     "-\n\n  ```text\nA\\_B\n  ```\n", 0),
+    ("a setext underline ends an item's paragraph, so the next line ends the item",
+     "- Item\n  ===\nOutside\n\n  ```text\nA\\_B\n  ```\n", 0),
+    ("a marker of another list type ends the item before it, whatever its number",
+     "- Item\n2. Two\n\n  ```text\nA\\_B\n  ```\n", 0),
+    ("a fence indented four spaces in an ordered item is code",
+     "1. Step\n\n    ```text\n    C:\\_scratch\\file\n    ```\n", 0),
+    ("a top-level fence is code", "```text\nC:\\_scratch\\file\n```\n", 0),
+    ("indented code is not a fence and hides nothing after it",
+     "Text\n\n    ```\n\nM\\_EXCEL\\_UI in prose\n", 1),
+
     # Content that legitimately contains backslashes or looks like it does.
     ("a URL is not an escape", "See https://example.com/a_b/c-d.html for more.\n", 0),
     ("a bare Windows path in a fence is data",
@@ -1100,6 +2122,366 @@ def check_markdown_escape_selftest() -> None:
         found = escape_findings("fixture.md", text)
         if len(found) != expected:
             fail("markdown-escape-selftest",
+                 f"{label}: expected {expected} finding(s), got {len(found)}"
+                 + (f" | {found}" if found else ""))
+
+
+# --------------------------------------------------------------------------
+# Documented commands. A renamed tool or option leaves instructions that fail
+# on the reader's machine, often a Windows host where finding out costs an
+# Excel session. Every invocation of a repository tool that the documentation
+# quotes as code is held to the tool itself. The changelog is history: it may
+# name a tool or an option as it was when the entry was written.
+DOCUMENTED_COMMANDS_EXCLUDED = ("CHANGELOG.md",)
+
+TOOL_PATH_RE = re.compile(
+    r"(?<![\w./\\-])(?:\.[\\/])?tools[\\/][\w.-]+\.(?:py|ps1|cmd)(?![\w.\\/-])")
+COMMAND_TOKEN_RE = re.compile(r"\"[^\"]*\"|'[^']*'|\S+")
+COMMAND_STOP_TOKENS = frozenset({"|", "||", "&", "&&", ";", ">", ">>", "2>", "2>&1", "<"})
+PYTHON_OPTION_RE = re.compile(r"--[A-Za-z][\w-]*")
+POWERSHELL_PARAMETER_RE = re.compile(r"-[A-Za-z]\w*")
+POWERSHELL_SCRIPT_PARAM_RE = re.compile(
+    r"^\s*(?:\[CmdletBinding\((?P<binding>[^)]*)\)\]\s*)?param\s*\(", re.I | re.M)
+POWERSHELL_VARIABLE_RE = re.compile(r"\$\{?([A-Za-z_]\w*)")
+# The parameters PowerShell adds to every advanced script.
+POWERSHELL_COMMON_PARAMETERS = frozenset(name.casefold() for name in (
+    "Verbose", "Debug", "ErrorAction", "WarningAction", "InformationAction",
+    "ProgressAction", "ErrorVariable", "WarningVariable", "InformationVariable",
+    "OutVariable", "OutBuffer", "PipelineVariable"))
+CMD_SCRIPT_RE = re.compile(r"%~dp0(?P<script>[\w.-]+\.ps1)", re.I)
+
+# Repository path -> source text, or None when no such tool is tracked.
+SourceReader = Callable[[str], "str | None"]
+
+
+def code_segments(text: str) -> Iterator[tuple[int, str]]:
+    """Yield (line number, code) for each fenced code line and inline code span.
+
+    A fenced line that ends in a continuation (a space and then a backslash or
+    PowerShell's backtick) is joined with the next one and yielded at the line
+    where it starts. HTML comment blocks are skipped, like everything GitHub
+    does not render; prose is not read at all.
+    """
+    pending: tuple[int, str] | None = None
+    for n, line, kind in markdown_line_kinds(text):
+        if kind == "code":
+            start, joined = pending if pending is not None else (n, "")
+            joined += line.rstrip("\r")
+            if re.search(r"\s[\\`]$", joined):
+                pending = (start, joined[:-1])
+                continue
+            pending = None
+            yield start, joined
+            continue
+        if pending is not None:
+            yield pending
+            pending = None
+        if kind == "text":
+            for m in INLINE_CODE_RE.finditer(line):
+                yield n, m.group(0).strip("`")
+    if pending is not None:
+        yield pending
+
+
+def command_arguments(tail: str) -> list[str]:
+    """The arguments after a tool path, up to the end of its command."""
+    arguments: list[str] = []
+    for token in COMMAND_TOKEN_RE.findall(tail):
+        if token in COMMAND_STOP_TOKENS or token.startswith("#"):
+            break
+        arguments.append(token)
+    return arguments
+
+
+def python_tool_options(source: str) -> set[str]:
+    """The options a Python tool accepts, read from its source without running it.
+
+    Importing a tool to build its parser would run its module code inside the
+    gate, so the source is parsed instead. A tool that uses argparse accepts the
+    option strings of its add_argument calls, plus -h and --help unless its
+    ArgumentParser sets add_help=False. A tool that reads sys.argv by hand
+    accepts the option-shaped string literals of its comparisons (== and in),
+    which is how such a parser recognises an argument.
+    An option assembled at run time is not seen, and is reported as unknown
+    rather than passed unchecked. Raises SyntaxError for unparsable source.
+    """
+    tree = ast.parse(source)
+    declared: set[str] = set()
+    uses_argparse = False
+    adds_help = True
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+        if name == "add_argument":
+            uses_argparse = True
+            declared.update(arg.value for arg in node.args
+                            if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+                            and arg.value.startswith("-"))
+        elif name == "ArgumentParser":
+            adds_help = adds_help and not any(
+                keyword.arg == "add_help" and isinstance(keyword.value, ast.Constant)
+                and keyword.value.value is False for keyword in node.keywords)
+    if uses_argparse:
+        return declared | ({"-h", "--help"} if adds_help else set())
+    return {constant.value for node in ast.walk(tree) if isinstance(node, ast.Compare)
+            for operand in (node.left, *node.comparators) for constant in ast.walk(operand)
+            if isinstance(constant, ast.Constant) and isinstance(constant.value, str)
+            and PYTHON_OPTION_RE.fullmatch(constant.value)}
+
+
+def powershell_code(source: str) -> str:
+    """Return PowerShell source without comments and with every string emptied.
+
+    What is left is code only, so a comma, a bracket or a $name inside a
+    comment or a string cannot be taken for part of a parameter list.
+    """
+    out: list[str] = []
+    i, n = 0, len(source)
+    while i < n:
+        c = source[i]
+        if source.startswith("<#", i):
+            end = source.find("#>", i + 2)
+            i = n if end < 0 else end + 2
+            out.append(" ")
+        elif c == "#":
+            end = source.find("\n", i)
+            i = n if end < 0 else end
+        elif c in "\"'":
+            j = i + 1
+            while j < n and source[j] != c:
+                j += 2 if source[j] == "`" and c == '"' else 1
+            out.append(c + c)
+            i = j + 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def split_top_level(text: str) -> list[str]:
+    """Split text at the commas outside every (), [] and {}."""
+    pieces: list[str] = []
+    depth = 0
+    current: list[str] = []
+    for c in text:
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        if c == "," and depth == 0:
+            pieces.append("".join(current))
+            current = []
+        else:
+            current.append(c)
+    pieces.append("".join(current))
+    return pieces
+
+
+def powershell_parameters(source: str) -> set[str]:
+    """The parameters a PowerShell script declares, lower-cased.
+
+    Read from the script's own param() block, the first one in the code once
+    comments are removed: a function's param() block comes later and declares
+    the function's parameters, not the script's. An advanced script (one with
+    [CmdletBinding()] or a [Parameter()] attribute) also accepts the common
+    parameters, and -WhatIf and -Confirm when it supports ShouldProcess. A
+    script without a param() block takes no parameters.
+    """
+    code = powershell_code(source)
+    m = POWERSHELL_SCRIPT_PARAM_RE.search(code)
+    if m is None:
+        return set()
+    depth, end = 1, m.end()
+    while end < len(code) and depth:
+        depth += {"(": 1, ")": -1}.get(code[end], 0)
+        end += 1
+    block = code[m.end():end - 1]
+    names: set[str] = set()
+    for piece in split_top_level(block):
+        while True:
+            stripped = re.sub(r"\[[^\[\]]*\]", " ", piece)
+            if stripped == piece:
+                break
+            piece = stripped
+        variable = POWERSHELL_VARIABLE_RE.search(piece)
+        if variable:
+            names.add(variable.group(1).casefold())
+    binding = m.group("binding")
+    if binding is not None or re.search(r"\[Parameter\b", block, re.I):
+        names |= POWERSHELL_COMMON_PARAMETERS
+    if binding is not None and re.search(r"SupportsShouldProcess", binding, re.I):
+        names |= {"whatif", "confirm"}
+    return names
+
+
+def cmd_forward_target(rel: str, source: str) -> str | None:
+    """The PowerShell script a .cmd launcher passes its own arguments (%*) to."""
+    targets = set(CMD_SCRIPT_RE.findall(source))
+    if "%*" not in source or len(targets) != 1:
+        return None
+    directory = os.path.dirname(rel)
+    return f"{directory}/{targets.pop()}" if directory else targets.pop()
+
+
+def powershell_findings(script: str, rel: str, source: str, arguments: list[str],
+                        read_source: SourceReader) -> list[str]:
+    """Report each -Parameter that the script, or the script a .cmd runs, does not declare."""
+    used = [token.split(":")[0] for token in arguments
+            if POWERSHELL_PARAMETER_RE.fullmatch(token.split(":")[0])]
+    if not used:
+        return []
+    if rel.endswith(".cmd"):
+        target = cmd_forward_target(rel, source)
+        if target is None:
+            return [f"{script} passes no arguments on, so {name} does nothing" for name in used]
+        forwarded = read_source(target)
+        if forwarded is None:
+            return [f"{script} runs {target}, which is not tracked"]
+        script, source = target, forwarded
+    declared = powershell_parameters(source)
+    return [f"{script} declares no parameter {name}" for name in used
+            if name[1:].casefold() not in declared]
+
+
+def invocation_findings(script: str, tail: str, read_source: SourceReader) -> list[str]:
+    """Check one documented invocation of a tool: the tool, then its options."""
+    rel = script.replace("\\", "/").removeprefix("./")
+    source = read_source(rel)
+    if source is None:
+        return [f"{script}: no such tool is tracked"]
+    arguments = command_arguments(tail)
+    if not rel.endswith(".py"):
+        return powershell_findings(script, rel, source, arguments, read_source)
+    try:
+        accepted = python_tool_options(source)
+    except SyntaxError as exc:
+        return [f"{script} cannot be parsed to read its options: {exc.msg}"]
+    return [f"{script} accepts no option {option}" for option in
+            (token.split("=")[0] for token in arguments) if PYTHON_OPTION_RE.fullmatch(option)
+            and option not in accepted]
+
+
+def documented_command_findings(rel: str, text: str, read_source: SourceReader) -> list[str]:
+    """Report every quoted tool invocation of a document that would not run as written."""
+    findings: list[str] = []
+    for n, segment in code_segments(text):
+        matches = list(TOOL_PATH_RE.finditer(segment))
+        for index, m in enumerate(matches):
+            end = matches[index + 1].start() if index + 1 < len(matches) else len(segment)
+            findings.extend(f"{rel}:{n}: {finding}"
+                            for finding in invocation_findings(m.group(0), segment[m.end():end], read_source))
+    return findings
+
+
+def check_documented_commands() -> None:
+    """Hold every tool invocation the documentation quotes as code to the tool.
+
+    Each tracked Markdown file except the changelog is read for tools/*.py,
+    tools/*.ps1 and tools/*.cmd paths in fenced code and inline code. The tool
+    must be tracked; each --option given to a Python tool must be one it
+    accepts (python_tool_options); each -Parameter given to a PowerShell
+    script, directly or through a .cmd launcher that passes its arguments on,
+    must be declared in the script's param() block, in any letter case.
+    Values, placeholders such as <sha> and the options of the program that
+    runs the tool (powershell.exe -File, python3) are not checked.
+    """
+    tracked = git_tracked_files()
+    if tracked is None:
+        return
+    known = set(tracked)
+
+    def read_source(rel: str) -> str | None:
+        if rel not in known or not os.path.isfile(os.path.join(REPO, rel)):
+            return None
+        return read(rel).decode("utf-8-sig", errors="replace")
+
+    for rel in sorted(r for r in tracked if r.endswith(".md") and r not in DOCUMENTED_COMMANDS_EXCLUDED):
+        for finding in documented_command_findings(rel, read(rel).decode("utf-8"), read_source):
+            fail("documented-commands", finding)
+
+
+DOCUMENTED_COMMANDS_SELFTEST_TOOLS = {
+    "tools/run_check.py": (
+        "import argparse\n"
+        "parser = argparse.ArgumentParser()\n"
+        "parser.add_argument('--check', action='store_true')\n"
+        "parser.add_argument('-r', '--root')\n"),
+    "tools/by_hand.py": (
+        "import subprocess, sys\n"
+        "if sys.argv[1:] == ['--selftest']:\n"
+        "    subprocess.run(['git', 'ls-files', '--stage'])\n"),
+    "tools/Run-Thing.ps1": (
+        "<#\n.SYNOPSIS\nparam($NotAParameter)\n#>\n"
+        "[CmdletBinding()]\n"
+        "param(\n"
+        "    [Parameter(Mandatory = $true)]\n"
+        "    [ValidateSet(\"A, $B\", \"C)\")]\n"
+        "    [string]$WorkbookPath,  # $Commented, too\n"
+        "    [switch]$NewWorkbook = $false\n"
+        ")\n"
+        "function Inner { param($Inner) }\n"),
+    "tools/Run-Thing.cmd": "@echo off\npowershell.exe -File \"%~dp0Run-Thing.ps1\" %*\n",
+    "tools/Fixed.cmd": "@echo off\npowershell.exe -File \"%~dp0Run-Thing.ps1\" -NewWorkbook\n",
+}
+
+DOCUMENTED_COMMANDS_SELFTEST_CASES = [
+    ("a valid invocation passes",
+     "```text\npython3 tools/run_check.py --check --root <dir>\n```\n", 0),
+    ("an inline-code invocation is read",
+     "Run `python3 tools/run_check.py --chek` first.\n", 1),
+    ("a valid inline-code invocation passes",
+     "Run `py -3 tools\\run_check.py --check` first.\n", 0),
+    ("a missing script is reported",
+     "```text\npython3 tools/gone.py --check\n```\n", 1),
+    ("an unknown option is reported",
+     "```text\npython tools/run_check.py --check --chek\n```\n", 1),
+    ("an option given with = is checked by its name",
+     "`python3 tools/run_check.py --root=C:\\x --rot=y`\n", 1),
+    ("argparse adds --help", "`python3 tools/run_check.py --help`\n", 0),
+    ("an option a hand-written parser compares with passes",
+     "`python3 tools/by_hand.py --selftest`\n", 0),
+    ("an option a hand-written parser never compares with is reported",
+     "`python3 tools/by_hand.py --write --stage`\n", 2),
+    ("values, placeholders and short options are not options",
+     "```text\npython3 tools/run_check.py <bundle> -r \"--quoted\" --check ...\n```\n", 0),
+    ("a valid PowerShell invocation passes",
+     "```powershell\npowershell.exe -NoProfile -File .\\tools\\Run-Thing.ps1 "
+     "-WorkbookPath \"C:\\w.xlsm\" -NewWorkbook\n```\n", 0),
+    ("PowerShell parameters are case-insensitive and include the common ones",
+     "`tools/Run-Thing.ps1 -workbookpath x -NewWorkbook:$true -Verbose`\n", 0),
+    ("an unknown PowerShell parameter is reported",
+     "```powershell\n.\\tools\\Run-Thing.ps1 -WorkbookPath x -Mode Demo\n```\n", 1),
+    ("comments, strings and inner functions declare no script parameter",
+     "`tools\\Run-Thing.ps1 -Inner 1 -NotAParameter 2 -Commented 3 -B 4`\n", 4),
+    ("a .cmd passes its arguments on to its script",
+     "`tools\\Run-Thing.cmd -NewWorkbook`\n", 0),
+    ("an unknown parameter through a .cmd is reported",
+     "`tools\\Run-Thing.cmd -Bogus`\n", 1),
+    ("a .cmd that passes nothing on takes no parameters",
+     "`tools\\Fixed.cmd -NewWorkbook`\n", 1),
+    ("a missing .cmd is reported", "Double-click `tools\\Gone.cmd`.\n", 1),
+    ("two commands on one line are read apart",
+     "```text\npython3 tools/run_check.py --check && python3 tools/by_hand.py --selftest\n```\n", 0),
+    ("a continued fenced line is one command",
+     "```bash\npython3 tools/run_check.py \\\n  --chek\n```\n", 1),
+    ("prose is not code", "Run python3 tools/gone.py --check by hand.\n", 0),
+    ("a path that merely ends in tools/ is not a tool", "`docs/tools/gone.py`\n", 0),
+    ("an HTML comment is not code", "<!-- `python3 tools/gone.py` -->\n", 0),
+]
+
+
+def check_documented_commands_selftest() -> None:
+    """Run the documented-command rules against their own fixtures.
+
+    A rule that stopped finding invocations would report nothing and look
+    healthy on the real documentation; the failing fixtures catch that.
+    """
+    for label, text, expected in DOCUMENTED_COMMANDS_SELFTEST_CASES:
+        found = documented_command_findings("fixture.md", text, DOCUMENTED_COMMANDS_SELFTEST_TOOLS.get)
+        if len(found) != expected:
+            fail("documented-commands-selftest",
                  f"{label}: expected {expected} finding(s), got {len(found)}"
                  + (f" | {found}" if found else ""))
 
@@ -1242,6 +2624,36 @@ RELEASE_HEADING_RE = re.compile(
 
 LINK_REFERENCE_RE = re.compile(r"^ {0,3}\[(?P<label>[^\]]+)\]:\s*(?P<url>\S+)")
 
+# GitHub refuses a release body longer than 125,000 characters, and the
+# release workflow publishes a version's whole changelog section as that body.
+# The check stops well short of the limit, so a section that grows during the
+# release still publishes.
+GITHUB_RELEASE_BODY_LIMIT = 125_000
+RELEASE_NOTES_LIMIT = 100_000
+
+
+def changelog_section_body(text: str, heading_line: int) -> str | None:
+    """Return the body of the version section whose heading is on heading_line.
+
+    The section runs from the line after its heading to the next version
+    heading. The link references that end the file and the rule that separates
+    sections belong to no release, so they are removed from its end. The result
+    is the release body that tools/release.py publishes for the version.
+    """
+    lines = text.split("\n")
+    end = len(lines)
+    for n, line in rendered_markdown_lines(text):
+        if n > heading_line and VERSION_SECTION_RE.match(line):
+            end = n - 1
+            break
+    body = lines[heading_line:end]
+    while body and (not body[-1].strip() or body[-1].strip() == "---"
+                    or LINK_REFERENCE_RE.match(body[-1])):
+        body.pop()
+    while body and not body[0].strip():
+        body.pop(0)
+    return "\n".join(body) + "\n" if body else None
+
 
 PreReleaseKey = tuple[tuple[int, int, str], ...]
 
@@ -1311,6 +2723,14 @@ def changelog_findings(text: str, version: str | None) -> list[str]:  # noqa: C9
         found = f"{sections[0][1]!r} at line {sections[0][0]}" if sections else "no version section"
         findings.append(f"CHANGELOG.md: the first version section must be '## [{UNRELEASED}]'; found {found}")
 
+    for n, line, label in sections:
+        body = changelog_section_body(text, n) or ""
+        if len(body) > RELEASE_NOTES_LIMIT:
+            findings.append(f"CHANGELOG.md:{n}: the [{label or line[3:]}] section is {len(body):,} "
+                            f"characters; it becomes a GitHub release body, which takes at most "
+                            f"{GITHUB_RELEASE_BODY_LIMIT:,}, so keep it within "
+                            f"{RELEASE_NOTES_LIMIT:,}")
+
     releases: list[tuple[int, str, date | None]] = []
     for n, line, label in sections:
         if label == UNRELEASED and line == f"## [{UNRELEASED}]":
@@ -1379,29 +2799,25 @@ CROSSWALK_HEADING = "### 🔎 Review finding crosswalk"
 
 CROSSWALK_ROW_RE = re.compile(
     r"^\| `(?P<id>[^`]+)` \| (?P<review>v1\.1\.[0-2]) \| \[#(?P<issue>[0-9]+)\]"
-    r"\([^)]*/issues/(?P=issue)\) \| (?:`(?P<current>[^`]+)`|—) \| .+ \|$")
+    r"\([^)]*/issues/(?P=issue)\) \| (?:`(?P<current>[^`]+)`|—) \| (?P<disposition>.+) \|$")
+
+# The state each disposition starts with; the rest of the cell says what remains.
+CROSSWALK_STATE_RE = re.compile(r"^(?P<state>Open|Reopened|Closed|Not planned)\b")
 
 
-def crosswalk_findings(changelog: str, cited: dict[str, list[str]]) -> list[str]:
-    """Check the review-finding crosswalk in CHANGELOG.md against the citations.
+def crosswalk_review(ident: str) -> str:
+    """The review that assigned ``ident``: unversioned is v1.1.0, 111 and 112 name theirs."""
+    version = re.match(r"ICR-UI-(11[12])-", ident)
+    return f"v1.1.{int(version.group(1)) - 110}" if version else "v1.1.0"
 
-    ``cited`` maps each review identifier found in a tracked file to the files
-    that cite it. Every cited identifier must appear in exactly one table row,
-    each row must name an issue, and a renumbered v1.1.1 identifier must point
-    at a row of the table.
-    """
-    start = changelog.find(CROSSWALK_HEADING + "\n")
-    if start < 0:
-        return [f"CHANGELOG.md has no '{CROSSWALK_HEADING}' section"]
-    end = len(changelog)
-    for marker in ("\n### ", "\n## "):
-        at = changelog.find(marker, start + len(CROSSWALK_HEADING))
-        if 0 <= at < end:
-            end = at
-    section = changelog[start:end]
 
-    findings: list[str] = []
-    rows: dict[str, str | None] = {}
+# identifier -> (current identifier, issue, state)
+CrosswalkRows: TypeAlias = dict[str, tuple[str | None, str, str | None]]
+
+
+def crosswalk_rows(section: str, findings: list[str]) -> CrosswalkRows:
+    """Parse the crosswalk rows, appending a finding for each malformed one."""
+    rows: CrosswalkRows = {}
     for line in section.splitlines():
         if not REVIEW_ID_RE.search(line) or not line.startswith("| `"):
             continue
@@ -1412,15 +2828,67 @@ def crosswalk_findings(changelog: str, cited: dict[str, list[str]]) -> list[str]
         ident = m.group("id")
         if not REVIEW_ID_RE.fullmatch(ident):
             findings.append(f"CHANGELOG.md crosswalk: {ident!r} is not a review identifier")
-        elif ident in rows:
+            continue
+        if ident in rows:
             findings.append(f"CHANGELOG.md crosswalk: {ident} has more than one row")
-        else:
-            rows[ident] = m.group("current")
+            continue
+        if m.group("review") != crosswalk_review(ident):
+            findings.append(f"CHANGELOG.md crosswalk: {ident} names review "
+                            f"{m.group('review')}; its identifier belongs to "
+                            f"{crosswalk_review(ident)}")
+        state = CROSSWALK_STATE_RE.match(m.group("disposition"))
+        if state is None:
+            findings.append(f"CHANGELOG.md crosswalk: the disposition of {ident} does not "
+                            "start with Open, Reopened, Closed or Not planned")
+        rows[ident] = (m.group("current"), m.group("issue"),
+                       state.group("state") if state else None)
+    return rows
 
-    for ident, current in sorted(rows.items()):
-        if current is not None and current not in rows:
+
+def crosswalk_renumbering_findings(rows: CrosswalkRows) -> list[str]:
+    """A renumbered row must point at a final row with the same issue and state."""
+    findings: list[str] = []
+    for ident, (current, issue, state) in sorted(rows.items()):
+        if current is None:
+            continue
+        if current not in rows:
             findings.append(f"CHANGELOG.md crosswalk: {ident} points at {current}, "
                             "which has no row of its own")
+            continue
+        target_current, target_issue, target_state = rows[current]
+        if target_current is not None:
+            findings.append(f"CHANGELOG.md crosswalk: {ident} points at {current}, which "
+                            f"points on at {target_current}; name the final identifier")
+        if target_issue != issue:
+            findings.append(f"CHANGELOG.md crosswalk: {ident} names #{issue} but its current "
+                            f"identifier {current} names #{target_issue}")
+        if state and target_state and target_state != state:
+            findings.append(f"CHANGELOG.md crosswalk: {ident} is {state} but its current "
+                            f"identifier {current} is {target_state}")
+    return findings
+
+
+def crosswalk_findings(changelog: str, cited: dict[str, list[str]]) -> list[str]:
+    """Check the review-finding crosswalk in CHANGELOG.md against the citations.
+
+    ``cited`` maps each review identifier found in a tracked file to the files
+    that cite it. Every cited identifier must appear in exactly one table row,
+    each row must name an issue, its review and a disposition that starts with
+    the issue's state, and a renumbered v1.1.1 identifier must point at a row
+    of the table that names the same issue and state.
+    """
+    start = changelog.find(CROSSWALK_HEADING + "\n")
+    if start < 0:
+        return [f"CHANGELOG.md has no '{CROSSWALK_HEADING}' section"]
+    end = len(changelog)
+    for marker in ("\n### ", "\n## "):
+        at = changelog.find(marker, start + len(CROSSWALK_HEADING))
+        if 0 <= at < end:
+            end = at
+
+    findings: list[str] = []
+    rows = crosswalk_rows(changelog[start:end], findings)
+    findings += crosswalk_renumbering_findings(rows)
     for ident in sorted(set(cited) - set(rows)):
         where = ", ".join(sorted(set(cited[ident]))[:3])
         findings.append(f"{ident} is cited in {where} but has no row in the "
@@ -1791,11 +3259,134 @@ HTML_COMMENT_BLOCK_START_RE = re.compile(r"^ {0,3}<!--")
 INLINE_HTML_COMMENT_RE = re.compile(r"<!--.*?-->")
 
 
-def rendered_markdown_lines(text: str) -> Iterator[tuple[int, str]]:
-    """Yield (line number, line) for each line GitHub renders as Markdown.
+# A list item's marker: a bullet, or up to nine digits and "." or ")",
+# followed by spaces or the end of the line.
+LIST_MARKER_RE = re.compile(r" {0,3}(?P<marker>[-+*]|(?P<start>[0-9]{1,9})[.)])(?:(?P<gap> +)(?P<rest>.*))?$")
 
-    Read in one pass over fences and comments, so it serves both the heading
-    anchors and the changelog's release headings and link references.
+THEMATIC_BREAK_RE = re.compile(r" {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$")
+
+# A setext heading underline: under a paragraph line in the same container,
+# a run of = or - completes that paragraph as a heading.
+SETEXT_UNDERLINE_RE = re.compile(r" {0,3}(?:=+|-+)[ \t]*$")
+
+# A block quote or an HTML comment block also interrupts a paragraph, so a
+# line that starts one cannot continue it lazily.
+OTHER_BLOCK_START_RE = re.compile(r" {0,3}(?:>|<!--)")
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+# Link reference definitions (CommonMark 0.31.2, section 4.7), read the way
+# the reference parser reads them from a paragraph's text.
+LINK_LABEL_RE = re.compile(r"\[(?:[^\\\[\]]|\\.){0,999}\]", re.S)
+LINK_DESTINATION_BRACES_RE = re.compile(r"<(?:[^<>\n\\\x00]|\\.)*>")
+LINK_TITLE_RE = re.compile(r'"(?:\\.|[^\\"\x00])*"' r"|'(?:\\.|[^\\'\x00])*'" r"|\((?:\\.|[^\\()\x00])*\)", re.S)
+SPACES_AND_NEWLINE_RE = re.compile(r"[ \t]*(?:\n[ \t]*)?")
+SPACE_AT_LINE_END_RE = re.compile(r"[ \t]*(?:\n|$)")
+ASCII_PUNCTUATION = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
+
+
+def _link_destination_end(s: str, pos: int) -> int | None:
+    """Return where a link destination starting at pos ends, or None.
+
+    This follows cmark-gfm, the parser GitHub renders with: an unmatched
+    "(" is accepted, an unmatched ")" ends the destination, and more than 32
+    nested parentheses reject it.
+    """
+    m = LINK_DESTINATION_BRACES_RE.match(s, pos)
+    if m:
+        return m.end()
+    if s.startswith("<", pos):
+        return None
+    start, depth = pos, 0
+    while pos < len(s):
+        c = s[pos]
+        if c == "\\" and pos + 1 < len(s) and s[pos + 1] in ASCII_PUNCTUATION:
+            pos += 2
+        elif c == "(":
+            pos, depth = pos + 1, depth + 1
+            if depth > 32:
+                return None
+        elif c == ")":
+            if depth < 1:
+                break
+            pos, depth = pos + 1, depth - 1
+        elif c in " \t\n\x0b\x0c\r":
+            break
+        else:
+            pos += 1
+    return None if pos == start else pos
+
+
+def _link_definition_length(s: str) -> int:
+    """Return the length of the link reference definition s starts with, or 0."""
+    label = LINK_LABEL_RE.match(s)
+    if not label or not s.startswith(":", label.end()) or not label.group(0)[1:-1].strip():
+        return 0
+    pos = SPACES_AND_NEWLINE_RE.match(s, label.end() + 1).end()  # type: ignore[union-attr]
+    end = _link_destination_end(s, pos)
+    if end is None:
+        return 0
+    before_title = end
+    pos = SPACES_AND_NEWLINE_RE.match(s, end).end()  # type: ignore[union-attr]
+    title = LINK_TITLE_RE.match(s, pos) if pos != before_title else None
+    if title:
+        line_end = SPACE_AT_LINE_END_RE.match(s, title.end())
+        if line_end:
+            return line_end.end()
+    line_end = SPACE_AT_LINE_END_RE.match(s, before_title)
+    return line_end.end() if line_end else 0
+
+
+def _only_link_definitions(lines: list[str]) -> bool:
+    """Return whether a paragraph's lines are all link reference definitions."""
+    text = "".join(line + "\n" for line in lines)
+    while text.startswith("["):
+        length = _link_definition_length(text)
+        if not length:
+            break
+        text = text[length:]
+    return not text
+
+
+def _interrupts_paragraph(marker: re.Match[str]) -> bool:
+    """Return whether a list marker may start a list in the middle of a paragraph.
+
+    CommonMark lets it only when the item has content and, if ordered, starts at 1.
+    """
+    start = marker.group("start")
+    return bool((marker.group("rest") or "").strip()) and (start is None or int(start) == 1)
+
+
+def _marker_lines(items: list[tuple[int, int]]) -> tuple[int, ...]:
+    return tuple(line for _, line in items)
+
+
+def _starts_block(rest: str) -> bool:
+    """Return whether a line that is not a list item starts a block that ends a paragraph."""
+    return bool(fence_opener(rest) or ATX_HEADING_RE.match(rest) or THEMATIC_BREAK_RE.match(rest)
+                or OTHER_BLOCK_START_RE.match(rest))
+
+
+def markdown_line_kinds(text: str) -> Iterator[tuple[int, str, str]]:
+    """Yield (line number, line, kind) for each line of a Markdown document.
+
+    See markdown_line_blocks, which also reports the open list items.
+    """
+    for n, line, kind, _ in markdown_line_blocks(text):
+        yield n, line, kind
+
+
+def markdown_line_blocks(text: str) -> Iterator[tuple[int, str, str, tuple[int, ...]]]:  # noqa: C901
+    """Yield (line number, line, kind, open items) for each line of a Markdown document.
+
+    The kind is "text" for a line GitHub renders as Markdown, "fence" for an
+    opening or closing fence, "code" for a line inside a fenced block, and
+    "comment" for a line of an HTML comment block. The open items are the
+    list items open after the line is read, outermost first, each named by the
+    number of the line its marker is on.
 
     Two kinds of block hide their lines, and each one's delimiters are plain
     content inside the other:
@@ -1808,24 +3399,195 @@ def rendered_markdown_lines(text: str) -> Iterator[tuple[int, str]]:
     that line only and hides nothing below it, even if it is never closed,
     because the next line's block structure is read first. So <!-- inside a
     code span, or after other text, never changes the state.
+
+    Fences are read inside their list items, as CommonMark reads them. A list
+    item's content starts at the column after its marker and the spaces that
+    follow it, and a fence inside the item may be indented up to three columns
+    past that column. So "- ```text" opens a fence, and so does a fence
+    indented four spaces under "1. Step". A fenced block inside an item ends
+    at its closing fence or at the first line that is not indented to the
+    item's content, which ends the item too, and so does a comment block.
+    Outside every list, four spaces still make a line indented code, whose
+    backticks open nothing.
+
+    List items end where CommonMark 0.31.2 (sections 5.2 and 5.3) ends them.
+    A marker inside a paragraph of the innermost open item starts a list only
+    if the item has content and, when ordered, starts at 1; a marker outside
+    a closed item starts a new item or list whatever its type, delimiter,
+    number or content. A paragraph line indented less than its item continues
+    it lazily, until a blank line, a setext underline or another block ends
+    the paragraph. An item whose marker line is empty ends at a following
+    blank line. Tabs count to the next multiple of four.
+
+    A paragraph of only link reference definitions (section 4.7) is still a
+    paragraph for these rules, but it has no text to make a setext heading
+    of, so an underline below it is paragraph text. Where commonmark.js and
+    cmark-gfm disagree, the scanner follows cmark-gfm, which renders Markdown
+    on GitHub: a definition may use tabs and an unmatched "(" in its
+    destination, a lazy line keeps its indentation, an item whose only
+    paragraph was definitions ends at its second blank line, and a blank
+    line of spaces up to an empty item's content column continues it.
+
+    The model is deliberately narrow, and tests pin each limit:
+
+    - block quotes are not containers, so a list inside a block quote (spec
+      examples 259, 260, 292 and 293) and a fence after ">" are read as
+      text, though a ">" line still ends a paragraph;
+    - HTML blocks other than comments are not tracked, so a fence inside a
+      <div> block (spec example 161) is read as a fence;
+    - list types and tight or loose lists are not reported;
+    - each line is yielded whole, container prefix included, so a heading
+      inside a list item gives no anchor.
     """
+    items: list[tuple[int, int]] = []  # (content column, marker line) of each open item
     fence: tuple[str, int] | None = None
     in_comment = False
+    block_col = 0  # content column of the item holding the open fence or comment
+    paragraph = False
+    paragraph_lines: list[str] = []  # the open paragraph's text, line by line
+    paragraph_alone = False  # the paragraph is its item's first block
+    starts_empty = False  # the innermost item has no block yet
     for n, line in enumerate(text.split("\n"), 1):
+        work = line.rstrip("\r").expandtabs(4)
+        blank = not work.strip()
+        indent = _indent(work)
         if in_comment:
-            in_comment = "-->" not in line
-            continue
+            if blank or indent >= block_col:
+                in_comment = "-->" not in line
+                yield n, line, "comment", _marker_lines(items)
+                continue
+            # A line outside the item's content ends the item and its block.
+            in_comment = False
         if fence is not None:
-            if closes_fence(line, fence):
-                fence = None
+            if blank:
+                yield n, line, "code", _marker_lines(items)
+                continue
+            if indent >= block_col:
+                if closes_fence(work[block_col:], fence):
+                    fence = None
+                    yield n, line, "fence", _marker_lines(items)
+                else:
+                    yield n, line, "code", _marker_lines(items)
+                continue
+            # A line outside the item's content ends the item and its block.
+            fence = None
+        if blank:
+            if starts_empty:
+                # An item may begin with at most one blank line, so an item
+                # whose marker line was empty ends at the blank line after it.
+                # cmark-gfm still continues it when the blank line holds
+                # spaces up to the item's content column.
+                if indent < items[-1][0]:
+                    items.pop()
+                    starts_empty = False
+            elif paragraph and paragraph_alone and _only_link_definitions(paragraph_lines):
+                # cmark-gfm drops a paragraph of only link reference
+                # definitions when it closes, so the item is left with no
+                # block and ends at the next blank line, like an empty one.
+                starts_empty = True
+            paragraph = False
+            yield n, line, "text", _marker_lines(items)
             continue
-        fence = fence_opener(line)
-        if fence is not None:
+
+        # Close the items this line is not indented into, then open the
+        # items its markers start. The restrictions on interrupting a
+        # paragraph apply only to a paragraph in the innermost item still
+        # open: a marker outside a closed item starts a new item or list,
+        # whatever its type, number or content.
+        kept = 0
+        while kept < len(items) and indent >= items[kept][0]:
+            kept += 1
+        closed = items[kept:]
+        del items[kept:]
+        col = items[-1][0] if items else 0
+        opened = False
+        was_empty = starts_empty and not closed
+        starts_empty = False
+        while True:
+            rest = work[col:]
+            if _indent(rest) > 3 or THEMATIC_BREAK_RE.match(rest):
+                break
+            m = LIST_MARKER_RE.match(rest)
+            if not m:
+                break
+            marker = m.group("marker")
+            empty = not (m.group("rest") or "").strip()
+            if paragraph and not closed and not opened and not _interrupts_paragraph(m):
+                break
+            marker_end = col + m.start("marker") + len(marker)
+            gap = len(m.group("gap") or "")
+            col = marker_end + 1 if empty or gap > 4 else marker_end + gap
+            items.append((col, n))
+            opened = True
+            paragraph = False
+            if empty:
+                starts_empty = True
+                break
+        rest = work[col:]
+
+        if paragraph and not opened and not closed and SETEXT_UNDERLINE_RE.match(rest):
+            if not _only_link_definitions(paragraph_lines):
+                # The underline ends the paragraph as a heading, so the next
+                # line cannot continue it lazily. It is never itself a lazy line.
+                paragraph = False
+                yield n, line, "text", _marker_lines(items)
+                continue
+            # Link reference definitions leave no text to make a heading of,
+            # so the underline is paragraph text, even "---": GitHub's parser
+            # tries no other block once the line reads as an underline.
+            paragraph_lines = [rest.lstrip(" ")]
+            yield n, line, "text", _marker_lines(items)
             continue
-        if HTML_COMMENT_BLOCK_START_RE.match(line):
-            in_comment = "-->" not in line[line.index("<!--") + 4:]
+        if paragraph and not opened and closed and not _starts_block(rest):
+            # A lazy continuation line: the paragraph keeps its items.
+            items.extend(closed)
+            # cmark-gfm keeps a lazy line's indentation, so a definition on
+            # it no longer starts the paragraph's remaining text.
+            paragraph_lines.append(rest)
+            yield n, line, "text", _marker_lines(items)
             continue
-        yield n, line
+        if not rest.strip():
+            paragraph = False
+            yield n, line, "text", _marker_lines(items)
+            continue
+        if _indent(rest) > 3:
+            # Indented code, unless it continues a paragraph; either way it
+            # is read as text and opens no fence.
+            if paragraph:
+                paragraph_lines.append(rest.lstrip(" "))
+            yield n, line, "text", _marker_lines(items)
+            continue
+        opener = fence_opener(rest)
+        if opener is not None:
+            fence, block_col, paragraph = opener, col, False
+            yield n, line, "fence", _marker_lines(items)
+            continue
+        if HTML_COMMENT_BLOCK_START_RE.match(rest):
+            in_comment = "-->" not in rest[rest.index("<!--") + 4:]
+            block_col = col
+            paragraph = False
+            yield n, line, "comment", _marker_lines(items)
+            continue
+        continues = paragraph
+        paragraph = not (ATX_HEADING_RE.match(rest) or THEMATIC_BREAK_RE.match(rest))
+        if paragraph and not continues:
+            paragraph_lines = [rest.lstrip(" ")]
+            paragraph_alone = opened or was_empty
+        elif paragraph:
+            paragraph_lines.append(rest.lstrip(" "))
+        yield n, line, "text", _marker_lines(items)
+
+
+def rendered_markdown_lines(text: str) -> Iterator[tuple[int, str]]:
+    """Yield (line number, line) for each line GitHub renders as Markdown.
+
+    Read in one pass over fences, comments and list items by
+    markdown_line_kinds, so it serves the heading anchors, the escape check
+    and the changelog's release headings and link references alike.
+    """
+    for n, line, kind in markdown_line_kinds(text):
+        if kind == "text":
+            yield n, line
 
 
 def heading_anchors(text: str) -> list[str]:
@@ -1990,22 +3752,22 @@ CHECKS: list[tuple[str, Callable[[], None]]] = [
     ("encoding and line endings", check_encoding_and_endings),
     ("banner rule widths", check_banner_rules),
     ("house labels", check_house_labels),
+    ("house-style rules", check_house_style_rules),
     ("VBA analyzer", check_vba_analyzer),
     ("VBA analyzer self-test", check_vba_analyzer_selftest),
-    # Not run on main. These three checks guard VBA corrections that exist only
-    # on release/v1.1.3 until v1.1.3 is certified and merged: the bounded
-    # title-bar mutation control (#66), the WinAPI error-capture contract (#27)
-    # and the demo cleanup corrections (#70, #71). On main's source they report
-    # exactly those open defects. Restore all three entries when the release
-    # merges.
-    # ("title-bar control regression", check_titlebar_control),
-    # ("WinAPI error capture", check_winapi_error_capture),
-    # ("demo cleanup regression", check_demo_cleanup),
+    ("VBA syntax", check_vba_syntax),
+    ("certification manifest", check_certification_manifest),
+    ("certification manifest self-test", check_certification_manifest_selftest),
+    ("title-bar control regression", check_titlebar_control),
+    ("WinAPI error capture", check_winapi_error_capture),
+    ("demo cleanup regression", check_demo_cleanup),
     ("public API manifest", check_public_api),
     ("public API self-test", check_public_api_selftest),
     ("supported API declaration", check_supported_api_declaration),
     ("workflow pin policy", check_workflow_policy),
     ("workflow policy self-test", check_workflow_policy_selftest),
+    ("branch coverage", check_branch_coverage),
+    ("branch coverage self-test", check_branch_coverage_selftest),
     ("wiki badge self-test", check_wiki_badge_selftest),
     ("release state", check_release_state),
     ("review finding crosswalk", check_review_crosswalk),
@@ -2014,6 +3776,8 @@ CHECKS: list[tuple[str, Callable[[], None]]] = [
     ("markdown links", check_markdown_links),
     ("markdown escapes", check_markdown_escapes),
     ("markdown escape self-test", check_markdown_escape_selftest),
+    ("documented commands", check_documented_commands),
+    ("documented commands self-test", check_documented_commands_selftest),
     ("label catalogue", check_label_catalogue),
     ("private review denylist", check_private_review_denylist),
     ("private review denylist self-test", check_private_review_denylist_selftest),

@@ -1,10 +1,12 @@
 Attribute VB_Name = "M_EXCEL_UI_RUNTIME"
+
 Option Explicit
 Option Private Module
 
+'
 '==============================================================================
-' M_EXCEL_UI_RUNTIME
-'------------------------------------------------------------------------------
+' MODULE: M_EXCEL_UI_RUNTIME
+'==============================================================================
 ' PURPOSE
 '   Provides the shared fail-soft runtime services used by the public Excel UI
 '   facade and by the snapshot engine: structured result buffering, ordered
@@ -22,6 +24,39 @@ Option Private Module
 '   diagnostic contract, one no-op suppression policy, and one quiet-update
 '   scope, while leaving this module free of any project-module dependency of
 '   its own.
+'
+' INPUTS
+'   None at module level
+'
+' RETURNS
+'   Nothing at module level
+'
+' BEHAVIOR
+'   - Records failures into the Boolean / count / list result contract, in
+'     insertion order, and logs them to the Immediate Window on request.
+'   - Reads and writes the Ribbon and Boolean object-model properties without
+'     raising, reading first so that a value already correct is not written.
+'   - Provides the quiet-update scope that suppresses ScreenUpdating and
+'     restores it only when a readback confirmed that this scope suppressed it.
+'   - Builds the shared diagnostic text: the Err description, the window label
+'     and the log line.
+'   - Holds three one-shot regression seams, armed through the
+'     UI_InternalInject... procedures and each consumed by its next use.
+'
+' ERROR POLICY
+'   - Entry points are fail-soft and do not raise to callers.
+'   - Immediate Window logging happens only when LogFailures is True.
+'   - No MsgBox or other user-interface message is raised.
+'
+' DEPENDENCIES
+'   None. This module deliberately has no project-module dependency so that it
+'   can sit underneath both M_EXCEL_UI and M_EXCEL_UI_SNAPSHOT.
+'
+' NOTES
+'   - VBA's And and Or are not short-circuit: both operands are always
+'     evaluated. Guards whose right operand can fault must be nested.
+'   - UI_RuntimeAddFailure grows the failure list with ReDim Preserve. Growth
+'     is attempted, not assumed; see DIAGNOSTIC DURABILITY below.
 '
 ' INTERNAL SURFACE
 '   Diagnostics and result buffers:
@@ -41,6 +76,11 @@ Option Private Module
 '     - UI_RuntimeTryGetBooleanProperty
 '     - UI_RuntimeTrySetBooleanPropertyIfNeeded
 '
+'   Regression seams:
+'     - UI_InternalInjectFailureListGrowthFailure
+'     - UI_InternalInjectFailureListFirstAllocationFailure
+'     - UI_InternalInjectQuietUpdateFault
+'
 ' DESIGN PRINCIPLES
 '   - Every Try... entry point returns a Boolean and reports its reason through
 '     a ByRef FailMsg rather than raising to the caller.
@@ -49,7 +89,11 @@ Option Private Module
 '   - A failed read never blocks the corresponding write; it only disables the
 '     no-op short circuit.
 '   - Diagnostics are data, not user interface. Nothing here displays a dialog.
-'   - The module holds no mutable state, so it has no lifecycle of its own.
+'   - The only mutable module state is the three one-shot regression seams,
+'     m_InjectFailureListGrowthFailure,
+'     m_InjectFailureListFirstAllocationFailure and m_InjectQuietUpdateFault.
+'     Each is consumed by its next use, so the module has no lifecycle of its
+'     own.
 '
 ' DIAGNOSTIC CONTRACT
 '   Failures are recorded in insertion order as:
@@ -60,15 +104,6 @@ Option Private Module
 '   "StatusBar", "Headings [Book1 :: Book1]", "Unexpected"). Detail carries the
 '   host error text or an explicit validation reason. Callers that requested a
 '   failure list receive a 1-based String array of those entries.
-'
-' ERROR POLICY
-'   - Entry points are fail-soft and do not raise to callers.
-'   - Immediate Window logging happens only when LogFailures is True.
-'   - No MsgBox or other user-interface message is raised.
-'
-' DEPENDENCIES
-'   None. This module deliberately has no project-module dependency so that it
-'   can sit underneath both M_EXCEL_UI and M_EXCEL_UI_SNAPSHOT.
 '
 ' PLATFORM / COMPATIBILITY
 '   - Windows and macOS safe: this module contains no WinAPI declaration.
@@ -94,34 +129,79 @@ Option Private Module
 '   be grown carries a truncation marker written into a slot that already
 '   exists, so no allocation is required to report that allocation failed.
 '
-' NOTES
-'   - VBA's And and Or are not short-circuit: both operands are always
-'     evaluated. Guards whose right operand can fault must be nested.
-'   - UI_RuntimeAddFailure grows the failure list with ReDim Preserve. Growth
-'     is attempted, not assumed; see DIAGNOSTIC DURABILITY above.
+'   When the FIRST entry cannot be allocated, no slot exists to hold a marker.
+'   The list is then left Empty - never a partial array, and never whatever
+'   non-array value the buffer held - and the count still advances. When list
+'   capture was requested and the buffers were cleared on entry, as every
+'   public WithResult API does, the outputs therefore read:
 '
-' UPDATED
-'   2026-08-19 - Failure accumulation made non-raising, so a diagnostic failure
-'                can no longer replace the failure being diagnosed. Fixes
-'                ICR-UI-P2-02.
-'   2026-08-18 - Reformatted to the project house style. No behavior change.
+'       FailureCount = 0, list Empty      no failure was recorded
+'       FailureCount > 0, list Empty      the first entry could not be
+'                                         allocated or published
+'       FailureCount > entries in list    the list is degraded or truncated
+'
+'   When list capture was not requested the list is never touched, so an
+'   Empty list then says nothing about allocation.
 '
 ' AUTHOR
 '   Daniele Penza
 '
 ' VERSION
 '   1.1.1
+'
+' HISTORY
+'   2026-11-14 - A failed first failure-list allocation leaves the list Empty
+'                instead of a non-array value. Added the
+'                UI_InternalInjectFailureListFirstAllocationFailure seam (#38).
+'   2026-11-06 - Header and comments aligned with the code (#114).
+'   2026-08-29 - The quiet-update scope claims ownership only after a readback
+'                confirms suppression. Added the
+'                UI_InternalInjectQuietUpdateFault seam.
+'   2026-08-19 - Failure accumulation made non-raising, so a diagnostic failure
+'                can no longer replace the failure being diagnosed. Fixes
+'                ICR-UI-P2-02.
+'   2026-08-18 - Reformatted to the project house style. No behavior change.
+'
+' UPDATED
+'   2026-11-14
 '==============================================================================
 
-
-'==============================================================================
+'------------------------------------------------------------------------------
 ' PRIVATE MODULE STATE
-'==============================================================================
+'------------------------------------------------------------------------------
+    'Regression seam. When True the next failure-list growth reports failure without
+    'allocating, so the diagnostic-degradation path can be exercised without a way
+    'to exhaust memory on demand.
+    Private m_InjectFailureListGrowthFailure    As Boolean
 
-'Regression seam. When True the next failure-list growth reports failure without
-'allocating, so the diagnostic-degradation path can be exercised without a way
-'to exhaust memory on demand.
-Private m_InjectFailureListGrowthFailure As Boolean
+    'Regression seam. When True the next attempt to START a failure list - one made
+    'while the buffer holds no array - reports failure without allocating. Growth
+    'of an existing list neither fails nor consumes it, so a test can target the
+    'first-allocation path exactly.
+    Private m_InjectFailureListFirstAllocationFailure   As Boolean
+
+    'Regression seam for the quiet-update scope. The failures it stands in for are
+    'host refusals, which cannot be provoked on demand, so the ownership rule they
+    'exercise would otherwise be unreachable. Kinds are private on purpose: the
+    'seam takes a Long rather than exposing an enumeration, so the project-public
+    'surface gains one procedure and no type.
+    '
+    '   0  no fault
+    '   1  the entry read fails
+    '   2  the write is ineffective - refused or silently ignored, which are
+    '      indistinguishable from inside this procedure
+    '   3  the readback fails, after a real write has already happened
+    'Raised only by the seam, to stand in for a host refusal. The number is never
+    'seen by a caller: both raises happen inside On Error Resume Next and are
+    'consumed by the same procedure.
+    Private Const UI_ERR_INJECTED_QUIET_FAULT   As Long = vbObjectError + 5400
+
+    Private Const QUIET_FAULT_NONE      As Long = 0
+    Private Const QUIET_FAULT_ENTRY     As Long = 1
+    Private Const QUIET_FAULT_WRITE     As Long = 2
+    Private Const QUIET_FAULT_READBACK  As Long = 3
+
+    Private m_InjectQuietUpdateFault    As Long
 
 
 Public Sub UI_RuntimeHandleFailure( _
@@ -134,8 +214,8 @@ Public Sub UI_RuntimeHandleFailure( _
     ByVal Stage As String, _
     ByVal Detail As String)
 '
-'==============================================================================
-' UI_RuntimeHandleFailure
+'------------------------------------------------------------------------------
+'                           RECORD AND LOG A FAILURE
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Records one best-effort operation failure and optionally logs it.
@@ -171,7 +251,7 @@ Public Sub UI_RuntimeHandleFailure( _
 '     Host error text or explicit validation reason.
 '
 ' RETURNS
-'   None.
+'   Nothing
 '
 ' BEHAVIOR
 '   - Appends the failure to the Boolean / count / list result contract.
@@ -186,19 +266,23 @@ Public Sub UI_RuntimeHandleFailure( _
 '   - UI_RuntimeAddFailure
 '   - UI_RuntimeLogFailure
 '
-' CALLED FROM
-'   - M_EXCEL_UI
-'   - M_EXCEL_UI_SNAPSHOT
-'
 ' NOTES
 '   The procedure name parameter is retained for compatibility with the
 '   established internal apply path; the helper is also used by snapshot
 '   operations.
 '
+' CALLED FROM
+'   - M_EXCEL_UI
+'   - M_EXCEL_UI_SNAPSHOT
+'
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_RUNTIME.UI_RuntimeHandleFailure"
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
@@ -206,7 +290,7 @@ Public Sub UI_RuntimeHandleFailure( _
     'This procedure runs inside the caller's error handler. Nothing it does may
     'propagate, or the failure being recorded is replaced by the failure to
     'record it.
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Mark the operation unsuccessful FIRST. It is the one output that cannot
     'fail, and the one a caller must never be denied.
@@ -233,31 +317,30 @@ Public Sub UI_RuntimeHandleFailure( _
         End If
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Sub
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'A diagnostic path must never raise into an error handler. The success flag
     'was already cleared above, so the caller still learns that the operation
     'failed even when nothing else could be recorded.
-        Resume Safe_Exit
+        Resume SafeExit
 
 End Sub
-
 
 Public Sub UI_RuntimeClearResultBuffer( _
     ByRef FailureCount As Long, _
     ByRef FailureList As Variant, _
     ByVal CaptureFailureList As Boolean)
 '
-'==============================================================================
-' UI_RuntimeClearResultBuffer
+'------------------------------------------------------------------------------
+'                             CLEAR RESULT BUFFERS
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Initializes the structured result buffers to a known empty state.
@@ -278,7 +361,7 @@ Public Sub UI_RuntimeClearResultBuffer( _
 '     True when FailureList is in use.
 '
 ' RETURNS
-'   None.
+'   Nothing
 '
 ' BEHAVIOR
 '   - Resets the count unconditionally.
@@ -291,14 +374,17 @@ Public Sub UI_RuntimeClearResultBuffer( _
 ' DEPENDENCIES
 '   None.
 '
+' NOTES
+'   A cleared list is Empty, not a zero-length array. Empty is the documented
+'   result for "no failure was recorded" when list capture was requested.
+'
 ' CALLED FROM
 '   - M_EXCEL_UI
 '   - M_EXCEL_UI_SNAPSHOT
 '
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' CLEAR RESULT BUFFERS
@@ -313,7 +399,6 @@ Public Sub UI_RuntimeClearResultBuffer( _
 
 End Sub
 
-
 Private Sub UI_RuntimeAddFailure( _
     ByRef Succeeded As Boolean, _
     ByRef FailureCount As Long, _
@@ -322,8 +407,8 @@ Private Sub UI_RuntimeAddFailure( _
     ByVal Stage As String, _
     ByVal Detail As String)
 '
-'==============================================================================
-' UI_RuntimeAddFailure
+'------------------------------------------------------------------------------
+'                            ADD FAILURE TO RESULT
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Appends one failure to the standard Boolean / count / list result contract,
@@ -363,7 +448,7 @@ Private Sub UI_RuntimeAddFailure( _
 '     Components of the ordered "Stage | Detail" diagnostic entry.
 '
 ' RETURNS
-'   None.
+'   Nothing
 '
 ' BEHAVIOR
 '   - Marks the operation unsuccessful.
@@ -372,6 +457,8 @@ Private Sub UI_RuntimeAddFailure( _
 '     a fixed marker rather than failing.
 '   - Attempts to grow the list; on failure marks the list as truncated using a
 '     slot that already exists, which needs no allocation.
+'   - When the first entry cannot be allocated, leaves the list Empty. No slot
+'     exists for a marker, and assigning Empty allocates nothing.
 '
 ' ERROR POLICY
 '   - Does not raise, under any circumstances.
@@ -381,30 +468,38 @@ Private Sub UI_RuntimeAddFailure( _
 '   - UI_RuntimeTryAppendFailureEntry
 '   - UI_RuntimeMarkFailureListTruncated
 '
+' NOTES
+'   FailureCount is authoritative and FailureList is best effort. The list can
+'   therefore hold fewer entries than the count. A truncation marker is written
+'   whenever growth failed with a slot in place. A failed first allocation has
+'   no slot, so it shows as a positive count with an Empty list, and an entry
+'   recorded after it shows as a count above the number of entries. The buffers
+'   are always cleared together by UI_RuntimeClearResultBuffer.
+'
 ' CALLED FROM
 '   - UI_RuntimeHandleFailure
 '
-' NOTES
-'   FailureCount is authoritative and FailureList is best effort. The list can
-'   therefore hold fewer entries than the count, but never silently: a
-'   truncation marker is written whenever growth failed. The buffers are always
-'   cleared together by UI_RuntimeClearResultBuffer.
+' HISTORY
+'   2026-11-14 - Leaves the list Empty when the first entry cannot be
+'                allocated (#38).
+'   2026-08-19
 '
 ' UPDATED
-'   2026-08-19
-'==============================================================================
-'
+'   2026-11-14
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim EntryText           As String          'Composed "Stage | Detail" entry
+    Const PROC_NAME As String = "M_EXCEL_UI_RUNTIME.UI_RuntimeAddFailure"
+
+    Dim EntryText   As String   'Composed "Stage | Detail" entry
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
 '------------------------------------------------------------------------------
 ' UPDATE STATUS
@@ -437,7 +532,7 @@ Private Sub UI_RuntimeAddFailure( _
             EntryText = "Unknown | diagnostic text unavailable"
         End If
 
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
 '------------------------------------------------------------------------------
 ' APPEND DIAGNOSTIC ENTRY
@@ -445,45 +540,58 @@ Private Sub UI_RuntimeAddFailure( _
     'Grow and write the failure list only when the caller requested one
         If CaptureFailureList Then
 
-            'A list that cannot grow must still say so. Marking an existing
-            'slot needs no allocation, which is what makes the report survive
-            'the very condition that caused the growth to fail.
-                If Not UI_RuntimeTryAppendFailureEntry( _
-                    FailureList:=FailureList, _
-                    EntryText:=EntryText) Then
+        'A list that cannot grow must still say so. Marking an existing
+        'slot needs no allocation, which is what makes the report survive
+        'the very condition that caused the growth to fail.
+            If Not UI_RuntimeTryAppendFailureEntry( _
+                FailureList:=FailureList, _
+                EntryText:=EntryText) Then
 
+                If IsArray(FailureList) Then
+
+                'Growth failed with slots in place: mark one
                     UI_RuntimeMarkFailureListTruncated _
                         FailureList:=FailureList, _
                         FailureCount:=FailureCount
+
+                Else
+
+                'The first entry could not be allocated, so there is
+                'no slot for a marker. Leave the documented Empty
+                'state, which allocates nothing, rather than whatever
+                'non-array value the buffer held.
+                    FailureList = Empty
+
                 End If
+
+            End If
 
         End If
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Sub
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'The status outputs were already set above, so the caller still learns that
     'the operation failed even when nothing could be recorded about it.
-        Resume Safe_Exit
+        Resume SafeExit
 
 End Sub
-
 
 Private Function UI_RuntimeTryAppendFailureEntry( _
     ByRef FailureList As Variant, _
     ByVal EntryText As String) _
     As Boolean
 '
-'==============================================================================
-' UI_RuntimeTryAppendFailureEntry
+'------------------------------------------------------------------------------
+'                          APPEND FAILURE LIST ENTRY
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Grows the failure-list buffer by one element and writes one entry into it.
@@ -514,8 +622,11 @@ Private Function UI_RuntimeTryAppendFailureEntry( _
 '     False => the buffer could not be grown; it is left as it was.
 '
 ' BEHAVIOR
-'   - Starts a new 1-based array when the buffer is Empty or unusable.
-'   - Extends an existing 1-based array by one element otherwise.
+'   - Starts a new 1-based array when the buffer holds no array: Empty, or a
+'     non-array value left in it.
+'   - Extends an existing 1-based array by one element otherwise. An array
+'     that cannot be copied into a 1-based String array and grown makes the
+'     attempt fail rather than raise.
 '   - Publishes the grown array only after the write has succeeded.
 '
 ' ERROR POLICY
@@ -524,29 +635,36 @@ Private Function UI_RuntimeTryAppendFailureEntry( _
 ' DEPENDENCIES
 '   None.
 '
+' NOTES
+'   Two regression seams can force this to report failure without
+'   allocating: UI_InternalInjectFailureListGrowthFailure for the next
+'   attempt of any kind, and UI_InternalInjectFailureListFirstAllocationFailure
+'   for the next attempt that would start a new list.
+'
 ' CALLED FROM
 '   - UI_RuntimeAddFailure
 '
-' NOTES
-'   A regression seam can force this to report failure; see
-'   UI_InternalInjectFailureListGrowthFailure.
+' HISTORY
+'   2026-11-14 - Honours the first-allocation seam (#38).
+'   2026-08-19
 '
 ' UPDATED
-'   2026-08-19
-'==============================================================================
-'
+'   2026-11-14
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim Arr()               As String          'Working failure-list buffer
-    Dim NewIndex            As Long            'Index the entry is written to
+    Const PROC_NAME As String = "M_EXCEL_UI_RUNTIME.UI_RuntimeTryAppendFailureEntry"
+
+    Dim Arr()       As String   'Working failure-list buffer
+    Dim NewIndex    As Long     'Index the entry is written to
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Assume failure until the entry has been published
         UI_RuntimeTryAppendFailureEntry = False
@@ -558,7 +676,19 @@ Private Function UI_RuntimeTryAppendFailureEntry( _
     'test that forgets to disarm it cannot suppress diagnostics indefinitely.
         If m_InjectFailureListGrowthFailure Then
             m_InjectFailureListGrowthFailure = False
-            GoTo Safe_Exit
+            GoTo SafeExit
+        End If
+
+'------------------------------------------------------------------------------
+' CONSUME FIRST-ALLOCATION SEAM
+'------------------------------------------------------------------------------
+    'When armed, fail only an attempt that would start a new list, again
+    'without allocating. Growing an existing list leaves the seam armed.
+        If m_InjectFailureListFirstAllocationFailure Then
+            If Not IsArray(FailureList) Then
+                m_InjectFailureListFirstAllocationFailure = False
+                GoTo SafeExit
+            End If
         End If
 
 '------------------------------------------------------------------------------
@@ -587,28 +717,27 @@ Private Function UI_RuntimeTryAppendFailureEntry( _
         UI_RuntimeTryAppendFailureEntry = True
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Function
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Leave the caller's buffer exactly as it was found
         UI_RuntimeTryAppendFailureEntry = False
 
 End Function
 
-
 Private Sub UI_RuntimeMarkFailureListTruncated( _
     ByRef FailureList As Variant, _
     ByVal FailureCount As Long)
 '
-'==============================================================================
-' UI_RuntimeMarkFailureListTruncated
+'------------------------------------------------------------------------------
+'                         MARK FAILURE LIST TRUNCATED
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Records, inside the failure list itself, that the list could not be grown
@@ -633,7 +762,7 @@ Private Sub UI_RuntimeMarkFailureListTruncated( _
 '     Authoritative failure count, reported in the marker text.
 '
 ' RETURNS
-'   None.
+'   Nothing
 '
 ' BEHAVIOR
 '   - Overwrites the last existing element with the truncation marker.
@@ -645,29 +774,30 @@ Private Sub UI_RuntimeMarkFailureListTruncated( _
 ' DEPENDENCIES
 '   None.
 '
-' CALLED FROM
-'   - UI_RuntimeAddFailure
-'
 ' NOTES
 '   The marker text is a literal joined to one CStr call. If even that cannot
 '   be composed the procedure leaves the list alone rather than raising, and
 '   FailureCount remains the caller's signal that failures occurred.
 '
+' CALLED FROM
+'   - UI_RuntimeAddFailure
+'
 ' UPDATED
 '   2026-08-19
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim Arr()               As String          'Working failure-list buffer
+    Const PROC_NAME As String = "M_EXCEL_UI_RUNTIME.UI_RuntimeMarkFailureListTruncated"
+
+    Dim Arr()   As String   'Working failure-list buffer
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
 '------------------------------------------------------------------------------
 ' VALIDATE BUFFER
@@ -675,13 +805,13 @@ Private Sub UI_RuntimeMarkFailureListTruncated( _
     'Without an existing slot there is nowhere to write without allocating,
     'which is precisely what must be avoided here
         If Not IsArray(FailureList) Then
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
         Arr = FailureList
 
         If UBound(Arr) < 1 Then
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
 '------------------------------------------------------------------------------
@@ -695,27 +825,26 @@ Private Sub UI_RuntimeMarkFailureListTruncated( _
         FailureList = Arr
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Sub
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Leave the caller's buffer exactly as it was found
-        Resume Safe_Exit
+        Resume SafeExit
 
 End Sub
-
 
 Public Sub UI_InternalInjectFailureListGrowthFailure( _
     ByVal FailNextGrowth As Boolean)
 '
-'==============================================================================
-' UI_InternalInjectFailureListGrowthFailure
+'------------------------------------------------------------------------------
+'                            ARM LIST GROWTH FAULT
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Arms or disarms a one-shot failure of the next failure-list growth.
@@ -731,7 +860,7 @@ Public Sub UI_InternalInjectFailureListGrowthFailure( _
 '     True arms the seam; False disarms it.
 '
 ' RETURNS
-'   None.
+'   Nothing
 '
 ' BEHAVIOR
 '   - The armed state is consumed by the next growth attempt and is not
@@ -744,18 +873,17 @@ Public Sub UI_InternalInjectFailureListGrowthFailure( _
 ' DEPENDENCIES
 '   None.
 '
-' CALLED FROM
-'   - M_EXCEL_UI_REGRESSION_TESTS
-'
 ' NOTES
 '   - Public only for same-project regression access. Option Private Module
 '     prevents exposure to external VBA projects.
 '   - Production code must never call it.
 '
+' CALLED FROM
+'   - M_EXCEL_UI_TEST_RUNTIME
+'
 ' UPDATED
 '   2026-08-19
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' SET SEAM
@@ -765,88 +893,310 @@ Public Sub UI_InternalInjectFailureListGrowthFailure( _
 
 End Sub
 
+Public Sub UI_InternalInjectFailureListFirstAllocationFailure( _
+    ByVal FailNextFirstAllocation As Boolean)
+'
+'------------------------------------------------------------------------------
+'                          ARM FIRST ALLOCATION FAULT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Arms or disarms a one-shot failure of the next attempt to start a failure
+'   list, that is, to allocate its first entry.
+'
+' WHY THIS EXISTS
+'   A failed first allocation is the one degradation that cannot be reported
+'   inside the list, because no slot exists to hold a marker. Its outcome - a
+'   counted failure with an Empty list - is part of the documented result
+'   contract, and memory cannot be exhausted on demand, so without a seam that
+'   contract could not be tested.
+'
+'   The growth seam fails whichever append comes next. This one fails only an
+'   append that would start a new list, so a test can drive a public WithResult
+'   call, whose buffers are cleared on entry, and know which entry fails.
+'
+' INPUTS
+'   FailNextFirstAllocation
+'     True arms the seam; False disarms it.
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - The armed state is consumed by the next append made while the buffer
+'     holds no array, and is not re-armed.
+'   - An append that grows an existing list neither fails nor consumes it.
+'   - While disarmed it has no effect.
+'
+' ERROR POLICY
+'   - Does not raise.
+'
+' DEPENDENCIES
+'   None.
+'
+' NOTES
+'   - Public only for same-project regression access. Option Private Module
+'     prevents exposure to external VBA projects.
+'   - Production code must never call it.
+'
+' CALLED FROM
+'   - M_EXCEL_UI_TEST_RUNTIME
+'
+' UPDATED
+'   2026-11-14
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' SET SEAM
+'------------------------------------------------------------------------------
+    'Record the armed state for the next first allocation to consume
+        m_InjectFailureListFirstAllocationFailure = FailNextFirstAllocation
+
+End Sub
+
+Public Sub UI_InternalInjectQuietUpdateFault( _
+    ByVal FaultKind As Long)
+'
+'------------------------------------------------------------------------------
+'                            ARM QUIET UPDATE FAULT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Arms a one-shot fault for the next quiet-update scope entry.
+'
+' WHY THIS EXISTS
+'   UI_RuntimeBeginQuietUpdate claims ownership only of a suppression it has
+'   confirmed. The paths that refuse ownership are host refusals - an
+'   unreadable entry state, a write the host declines or ignores, an unreadable
+'   readback - and none can be provoked on demand. Without a seam the rule is
+'   untestable, and an untested ownership rule is the defect this replaced.
+'
+' INPUTS
+'   FaultKind
+'     0  no fault
+'     1  the entry read fails
+'     2  the write is ineffective, covering both a refused write and one the
+'        host silently ignores; the two are indistinguishable from inside the
+'        scope and are deliberately not separated
+'     3  the readback fails, after a real write has already happened
+'
+'     Values are plain Longs rather than an enumeration so that this seam adds
+'     one procedure to the project-public surface and no type. The mapping is
+'     mirrored by private constants in this module and in the regression
+'     module; neither is exported.
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Records the fault for the next scope entry to consume.
+'   - The armed value is consumed whether or not it fires, so a test that
+'     forgets to disarm cannot fault every later scope in the session.
+'   - An unrecognised value is stored and behaves as no fault.
+'
+' ERROR POLICY
+'   - Does not raise.
+'
+' DEPENDENCIES
+'   None.
+'
+' NOTES
+'   - Public only for same-project regression access. Option Private Module
+'     prevents exposure to external VBA projects, so this is project-public
+'     surface and not part of the supported facade.
+'   - Production code must never call it.
+'
+' CALLED FROM
+'   - M_EXCEL_UI_TEST_RUNTIME
+'
+' UPDATED
+'   2026-08-29
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' SET SEAM
+'------------------------------------------------------------------------------
+    'Record the armed state for the next scope entry to consume
+        m_InjectQuietUpdateFault = FaultKind
+
+End Sub
 
 Public Sub UI_RuntimeBeginQuietUpdate( _
     ByRef OldScreenUpdating As Boolean, _
     ByRef QuietModeChanged As Boolean)
 '
-'==============================================================================
-' UI_RuntimeBeginQuietUpdate
+'------------------------------------------------------------------------------
+'                           BEGIN QUIET UPDATE SCOPE
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Enters a best-effort Application.ScreenUpdating suppression scope.
+'   Enters a best-effort Application.ScreenUpdating suppression scope, claiming
+'   ownership only of a suppression it has confirmed.
 '
 ' WHY THIS EXISTS
 '   Applying several UI elements in sequence causes visible flicker. Suppressing
 '   redraw for the duration of the pass removes most of it. Suppression must be
-'   recorded rather than assumed, because a caller may already have disabled
-'   ScreenUpdating and would not expect this module to re-enable it.
+'   proved rather than assumed, because the matching End writes a value back on
+'   the strength of the ownership flag, and a caller who had already disabled
+'   redraw would not expect this module to re-enable it.
+'
+'   The flag previously recorded an attempt. Under On Error Resume Next a write
+'   the host refused or ignored left no trace, so the scope claimed a
+'   transition it had never made and End restored over state it did not own.
 '
 ' INPUTS
 '   OldScreenUpdating
-'     ByRef. Receives the ScreenUpdating value observed on entry.
+'     ByRef. Receives the ScreenUpdating value observed on entry. Set to True
+'     before the read, so a failed read leaves a defined value rather than
+'     whatever the caller happened to pass in. It is not used for restoration
+'     in that case, because ownership is not claimed either.
 '
 '   QuietModeChanged
-'     ByRef. Receives True only when this scope actually changed the setting.
+'     ByRef. True only when a readback confirmed suppression that this scope
+'     caused.
 '
 ' RETURNS
-'   None.
+'   Nothing
 '
 ' BEHAVIOR
-'   - Captures the current ScreenUpdating value.
-'   - Disables redraw only when it was enabled.
-'   - Records whether the change was made, so the matching End can be exact.
+'   entry read fails                 no ownership, Changed False
+'   entry already False              no write, no ownership, Changed False
+'   write attempted, readback False  ownership confirmed, Changed True
+'   write attempted, readback True   no ownership, Changed False
+'   readback fails                   no ownership, Changed False
 '
 ' ERROR POLICY
-'   - Suppresses errors locally.
-'   - Leaves QuietModeChanged False when the host refuses the change.
+'   - Suppresses errors locally and never raises.
+'   - Every failure leaves QuietModeChanged False.
 '
 ' DEPENDENCIES
 '   None.
-'
-' CALLED FROM
-'   - M_EXCEL_UI
-'   - M_EXCEL_UI_SNAPSHOT
 '
 ' NOTES
 '   ScreenUpdating suppression cannot fully eliminate Ribbon or non-client
 '   frame repaint; those surfaces are redrawn by the host.
 '
-' UPDATED
-'   2026-08-18
-'==============================================================================
+'   A write that fails and a write the host silently ignores are the same
+'   observation from here: the readback still reports True. They are not
+'   distinguished, and the seam models them as one fault kind.
 '
+'   A failed readback is not a quiet outcome. The write has already happened,
+'   so redraw may well be suppressed - but that cannot be proved from here, so
+'   ownership is refused and the matching End restores nothing. The host can
+'   therefore be left suppressed with nothing owning it.
+'
+'   No rollback is attempted even so. A rollback would be a second write this
+'   scope could not verify either, which is the behavior being removed.
+'   Detecting a leftover of this kind at the end of a run belongs to
+'   certification.
+'
+' CALLED FROM
+'   - M_EXCEL_UI
+'   - M_EXCEL_UI_SNAPSHOT
+'
+' UPDATED
+'   2026-08-29
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_RUNTIME.UI_RuntimeBeginQuietUpdate"
+
+    Dim EntryValue  As Boolean  'ScreenUpdating seen on entry
+    Dim ReadNumber  As Long     'Error from the entry read
+    Dim BackValue   As Boolean  'ScreenUpdating seen after write
+    Dim BackNumber  As Long     'Error from the readback
+    Dim Fault       As Long     'Armed regression fault, if any
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
+    'Deterministic before anything can fail. A ByRef output left untouched
+    'carries the caller's incoming value, which is not an observation.
+        OldScreenUpdating = True
+        QuietModeChanged = False
+
+    'One-shot: consumed here whether or not it fires, so a test that forgets to
+    'disarm cannot fault every later scope in the session
+        Fault = m_InjectQuietUpdateFault
+        m_InjectQuietUpdateFault = QUIET_FAULT_NONE
+
+'------------------------------------------------------------------------------
+' READ ENTRY STATE
+'------------------------------------------------------------------------------
     'Never let a host refusal escape this scope
         On Error Resume Next
 
-'------------------------------------------------------------------------------
-' ENTER QUIET SCOPE
-'------------------------------------------------------------------------------
-    'Capture the value observed on entry
-        OldScreenUpdating = Application.ScreenUpdating
+        Err.Clear
 
-    'Assume no change until one is actually made
-        QuietModeChanged = False
-
-    'Suppress redraw only when it was enabled, and record that we did so
-        If OldScreenUpdating Then
-            Application.ScreenUpdating = False
-            QuietModeChanged = True
+        If Fault = QUIET_FAULT_ENTRY Then
+            Err.Raise UI_ERR_INJECTED_QUIET_FAULT
+        Else
+            EntryValue = Application.ScreenUpdating
         End If
 
-End Sub
+        ReadNumber = Err.Number
+        Err.Clear
 
+        On Error GoTo 0
+
+    'An unreadable entry state cannot be restored to, so nothing is owned
+        If ReadNumber <> 0 Then
+            Exit Sub
+        End If
+
+        OldScreenUpdating = EntryValue
+
+'------------------------------------------------------------------------------
+' SUPPRESS REDRAW
+'------------------------------------------------------------------------------
+    'Already suppressed by someone else. Writing would change nothing and
+    'claiming it would make End restore over a caller's setting.
+        If Not EntryValue Then
+            Exit Sub
+        End If
+
+        On Error Resume Next
+
+        Err.Clear
+
+        If Fault <> QUIET_FAULT_WRITE Then
+            Application.ScreenUpdating = False
+        End If
+
+        Err.Clear
+
+'------------------------------------------------------------------------------
+' CONFIRM OWNERSHIP
+'------------------------------------------------------------------------------
+    'The write is not evidence. Only the readback is.
+        If Fault = QUIET_FAULT_READBACK Then
+            Err.Raise UI_ERR_INJECTED_QUIET_FAULT
+        Else
+            BackValue = Application.ScreenUpdating
+        End If
+
+        BackNumber = Err.Number
+        Err.Clear
+
+        On Error GoTo 0
+
+        If BackNumber <> 0 Then
+            Exit Sub
+        End If
+
+        If BackValue Then
+            Exit Sub
+        End If
+
+        QuietModeChanged = True
+
+End Sub
 
 Public Sub UI_RuntimeEndQuietUpdate( _
     ByVal OldScreenUpdating As Boolean, _
     ByVal QuietModeChanged As Boolean)
 '
-'==============================================================================
-' UI_RuntimeEndQuietUpdate
+'------------------------------------------------------------------------------
+'                            END QUIET UPDATE SCOPE
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Restores Application.ScreenUpdating when this module changed it.
@@ -864,7 +1214,7 @@ Public Sub UI_RuntimeEndQuietUpdate( _
 '     True only when this module actually suppressed redraw.
 '
 ' RETURNS
-'   None.
+'   Nothing
 '
 ' BEHAVIOR
 '   - Restores the captured value only when this module changed it.
@@ -877,14 +1227,17 @@ Public Sub UI_RuntimeEndQuietUpdate( _
 ' DEPENDENCIES
 '   None.
 '
+' NOTES
+'   Errors are suppressed for the whole body, so a restore the host refuses
+'   is silent and nothing is reported to the caller.
+'
 ' CALLED FROM
 '   - M_EXCEL_UI
 '   - M_EXCEL_UI_SNAPSHOT
 '
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
@@ -902,14 +1255,13 @@ Public Sub UI_RuntimeEndQuietUpdate( _
 
 End Sub
 
-
 Public Function UI_RuntimeTrySetRibbonVisibleIfNeeded( _
     ByVal IsVisible As Boolean, _
     ByRef FailMsg As String) _
     As Boolean
 '
-'==============================================================================
-' UI_RuntimeTrySetRibbonVisibleIfNeeded
+'------------------------------------------------------------------------------
+'                       SET RIBBON VISIBILITY IF CHANGED
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Sets Ribbon visibility only when the current state differs from the request.
@@ -946,29 +1298,30 @@ Public Function UI_RuntimeTrySetRibbonVisibleIfNeeded( _
 '   - UI_RuntimeTrySetRibbonVisible
 '   - UI_RuntimeBuildErrorText
 '
-' CALLED FROM
-'   - M_EXCEL_UI
-'   - M_EXCEL_UI_SNAPSHOT
-'
 ' NOTES
 '   A failed read is not itself a failure of this routine. It only disables the
 '   no-op short circuit, and the write is still attempted.
 '
+' CALLED FROM
+'   - M_EXCEL_UI
+'   - M_EXCEL_UI_SNAPSHOT
+'
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim CurrentVisible      As Boolean         'Ribbon state observed on entry
+    Const PROC_NAME As String = "M_EXCEL_UI_RUNTIME.UI_RuntimeTrySetRibbonVisibleIfNeeded"
+
+    Dim CurrentVisible  As Boolean  'Ribbon state observed on entry
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Assume failure until the operation completes
         UI_RuntimeTrySetRibbonVisibleIfNeeded = False
@@ -983,7 +1336,7 @@ Public Function UI_RuntimeTrySetRibbonVisibleIfNeeded( _
         If UI_RuntimeTryGetRibbonVisible(CurrentVisible, FailMsg) Then
             If CurrentVisible = IsVisible Then
                 UI_RuntimeTrySetRibbonVisibleIfNeeded = True
-                GoTo Safe_Exit
+                GoTo SafeExit
             End If
         End If
 
@@ -998,21 +1351,20 @@ Public Function UI_RuntimeTrySetRibbonVisibleIfNeeded( _
             UI_RuntimeTrySetRibbonVisible(IsVisible, FailMsg)
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Function
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Report the unexpected runtime error as the failure reason
         FailMsg = UI_RuntimeBuildErrorText
 
 End Function
-
 
 Public Function UI_RuntimeTrySetBooleanPropertyIfNeeded( _
     ByVal Target As Object, _
@@ -1021,8 +1373,8 @@ Public Function UI_RuntimeTrySetBooleanPropertyIfNeeded( _
     ByRef FailMsg As String) _
     As Boolean
 '
-'==============================================================================
-' UI_RuntimeTrySetBooleanPropertyIfNeeded
+'------------------------------------------------------------------------------
+'                       SET BOOLEAN PROPERTY IF CHANGED
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Sets a Boolean object-model property only when its value differs from the
@@ -1067,25 +1419,30 @@ Public Function UI_RuntimeTrySetBooleanPropertyIfNeeded( _
 '   - UI_RuntimeTrySetBooleanProperty
 '   - UI_RuntimeBuildErrorText
 '
+' NOTES
+'   A failed read is discarded before the write, so FailMsg describes the
+'   write only. A write is never skipped because the read failed.
+'
 ' CALLED FROM
 '   - M_EXCEL_UI
 '   - M_EXCEL_UI_SNAPSHOT
 '
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim CurrentValue        As Boolean         'Property value observed on entry
+    Const PROC_NAME As String = "M_EXCEL_UI_RUNTIME.UI_RuntimeTrySetBooleanPropertyIfNeeded"
+
+    Dim CurrentValue    As Boolean  'Property value observed on entry
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Assume failure until the operation completes
         UI_RuntimeTrySetBooleanPropertyIfNeeded = False
@@ -1102,7 +1459,7 @@ Public Function UI_RuntimeTrySetBooleanPropertyIfNeeded( _
 
             If CurrentValue = NewValue Then
                 UI_RuntimeTrySetBooleanPropertyIfNeeded = True
-                GoTo Safe_Exit
+                GoTo SafeExit
             End If
         End If
 
@@ -1117,29 +1474,28 @@ Public Function UI_RuntimeTrySetBooleanPropertyIfNeeded( _
             UI_RuntimeTrySetBooleanProperty(Target, PropertyName, NewValue, FailMsg)
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Function
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Report the unexpected runtime error as the failure reason
         FailMsg = UI_RuntimeBuildErrorText
 
 End Function
-
 
 Public Function UI_RuntimeTryGetRibbonVisible( _
     ByRef IsVisible As Boolean, _
     ByRef FailMsg As String) _
     As Boolean
 '
-'==============================================================================
-' UI_RuntimeTryGetRibbonVisible
+'------------------------------------------------------------------------------
+'                            READ RIBBON VISIBILITY
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Reads the current Ribbon visibility, preferring the CommandBars object model
@@ -1175,29 +1531,30 @@ Public Function UI_RuntimeTryGetRibbonVisible( _
 ' DEPENDENCIES
 '   - UI_RuntimeBuildErrorText
 '
-' CALLED FROM
-'   - UI_RuntimeTrySetRibbonVisibleIfNeeded
-'   - M_EXCEL_UI_SNAPSHOT
-'
 ' NOTES
 '   Ribbon reads are explicitly best effort. A False return is not an error in
 '   the surrounding operation; it only means no-op suppression is unavailable.
 '
+' CALLED FROM
+'   - UI_RuntimeTrySetRibbonVisibleIfNeeded
+'   - M_EXCEL_UI_SNAPSHOT
+'
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim V                   As Variant         'Raw Excel 4 macro result
+    Const PROC_NAME As String = "M_EXCEL_UI_RUNTIME.UI_RuntimeTryGetRibbonVisible"
+
+    Dim V   As Variant  'Raw Excel 4 macro result
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Assume failure until one mechanism answers
         UI_RuntimeTryGetRibbonVisible = False
@@ -1211,55 +1568,54 @@ Public Function UI_RuntimeTryGetRibbonVisible( _
 '------------------------------------------------------------------------------
     'Probe the object model without letting a missing CommandBar raise
         On Error Resume Next
-            IsVisible = Application.CommandBars("Ribbon").Visible
+        IsVisible = Application.CommandBars("Ribbon").Visible
 
     'Accept the object-model answer when the probe did not raise
         If Err.Number = 0 Then
-            On Error GoTo Err_Handler
+            On Error GoTo ErrorHandler
             UI_RuntimeTryGetRibbonVisible = True
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
     'Discard the probe error and continue to the fallback
         Err.Clear
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
 '------------------------------------------------------------------------------
 ' TRY EXCEL 4 FALLBACK
 '------------------------------------------------------------------------------
     'Probe the legacy toolbar query without letting a disabled host raise
         On Error Resume Next
-            V = Application.ExecuteExcel4Macro("Get.ToolBar(7,""Ribbon"")")
+        V = Application.ExecuteExcel4Macro("Get.ToolBar(7,""Ribbon"")")
 
     'Accept the legacy answer when the probe did not raise
         If Err.Number = 0 Then
-            On Error GoTo Err_Handler
+            On Error GoTo ErrorHandler
             IsVisible = CBool(V)
             UI_RuntimeTryGetRibbonVisible = True
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
     'Both mechanisms failed; report the fallback reason
         FailMsg = CStr(Err.Number) & ": " & Err.Description
         Err.Clear
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Function
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Report the unexpected runtime error as the failure reason
         FailMsg = UI_RuntimeBuildErrorText
 
 End Function
-
 
 Public Function UI_RuntimeTryGetBooleanProperty( _
     ByVal Target As Object, _
@@ -1268,8 +1624,8 @@ Public Function UI_RuntimeTryGetBooleanProperty( _
     ByRef FailMsg As String) _
     As Boolean
 '
-'==============================================================================
-' UI_RuntimeTryGetBooleanProperty
+'------------------------------------------------------------------------------
+'                            READ BOOLEAN PROPERTY
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Reads a Boolean object-model property through CallByName.
@@ -1310,25 +1666,30 @@ Public Function UI_RuntimeTryGetBooleanProperty( _
 ' DEPENDENCIES
 '   - UI_RuntimeBuildErrorText
 '
+' NOTES
+'   The CallByName result is coerced with CBool. A value that cannot be
+'   converted raises, and is reported as a failure with ValueOut False.
+'
 ' CALLED FROM
 '   - UI_RuntimeTrySetBooleanPropertyIfNeeded
 '   - M_EXCEL_UI_SNAPSHOT
 '
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim V                   As Variant         'Raw CallByName result
+    Const PROC_NAME As String = "M_EXCEL_UI_RUNTIME.UI_RuntimeTryGetBooleanProperty"
+
+    Dim V   As Variant  'Raw CallByName result
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Assume failure until the read completes
         UI_RuntimeTryGetBooleanProperty = False
@@ -1343,13 +1704,13 @@ Public Function UI_RuntimeTryGetBooleanProperty( _
     'Validate the target object
         If Target Is Nothing Then
             FailMsg = "target object is Nothing"
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
     'Validate the property name
         If Len(PropertyName) = 0 Then
             FailMsg = "property name is empty"
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
 '------------------------------------------------------------------------------
@@ -1363,29 +1724,28 @@ Public Function UI_RuntimeTryGetBooleanProperty( _
         UI_RuntimeTryGetBooleanProperty = True
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Function
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Report the unexpected runtime error as the failure reason
         FailMsg = UI_RuntimeBuildErrorText
 
 End Function
-
 
 Private Function UI_RuntimeTrySetRibbonVisible( _
     ByVal IsVisible As Boolean, _
     ByRef FailMsg As String) _
     As Boolean
 '
-'==============================================================================
-' UI_RuntimeTrySetRibbonVisible
+'------------------------------------------------------------------------------
+'                           WRITE RIBBON VISIBILITY
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Shows or hides the Ribbon using legacy Excel 4 macro execution.
@@ -1418,24 +1778,29 @@ Private Function UI_RuntimeTrySetRibbonVisible( _
 ' DEPENDENCIES
 '   - UI_RuntimeBuildErrorText
 '
+' NOTES
+'   True means ExecuteExcel4Macro returned without raising. The Ribbon is not
+'   read back here, so a write the host silently ignores is not detected.
+'
 ' CALLED FROM
 '   - UI_RuntimeTrySetRibbonVisibleIfNeeded
 '
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim MacroText           As String          'Excel 4 command to execute
+    Const PROC_NAME As String = "M_EXCEL_UI_RUNTIME.UI_RuntimeTrySetRibbonVisible"
+
+    Dim MacroText   As String   'Excel 4 command to execute
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Assume failure until the macro executes
         UI_RuntimeTrySetRibbonVisible = False
@@ -1460,21 +1825,20 @@ Private Function UI_RuntimeTrySetRibbonVisible( _
         UI_RuntimeTrySetRibbonVisible = True
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Function
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Report the unexpected runtime error as the failure reason
         FailMsg = UI_RuntimeBuildErrorText
 
 End Function
-
 
 Private Function UI_RuntimeTrySetBooleanProperty( _
     ByVal Target As Object, _
@@ -1483,8 +1847,8 @@ Private Function UI_RuntimeTrySetBooleanProperty( _
     ByRef FailMsg As String) _
     As Boolean
 '
-'==============================================================================
-' UI_RuntimeTrySetBooleanProperty
+'------------------------------------------------------------------------------
+'                            WRITE BOOLEAN PROPERTY
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Writes a Boolean object-model property through CallByName.
@@ -1522,19 +1886,27 @@ Private Function UI_RuntimeTrySetBooleanProperty( _
 ' DEPENDENCIES
 '   - UI_RuntimeBuildErrorText
 '
+' NOTES
+'   True means CallByName returned without raising. The property is not read
+'   back, so a write the host silently ignores is not detected.
+'
 ' CALLED FROM
 '   - UI_RuntimeTrySetBooleanPropertyIfNeeded
 '
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_RUNTIME.UI_RuntimeTrySetBooleanProperty"
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Assume failure until the write completes
         UI_RuntimeTrySetBooleanProperty = False
@@ -1548,13 +1920,13 @@ Private Function UI_RuntimeTrySetBooleanProperty( _
     'Validate the target object
         If Target Is Nothing Then
             FailMsg = "target object is Nothing"
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
     'Validate the property name
         If Len(PropertyName) = 0 Then
             FailMsg = "property name is empty"
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
 '------------------------------------------------------------------------------
@@ -1567,27 +1939,26 @@ Private Function UI_RuntimeTrySetBooleanProperty( _
         UI_RuntimeTrySetBooleanProperty = True
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Function
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Report the unexpected runtime error as the failure reason
         FailMsg = UI_RuntimeBuildErrorText
 
 End Function
 
-
 Public Function UI_RuntimeBuildErrorText() _
     As String
 '
-'==============================================================================
-' UI_RuntimeBuildErrorText
+'------------------------------------------------------------------------------
+'                               BUILD ERROR TEXT
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Builds a consistent diagnostic string from the active Err object.
@@ -1595,6 +1966,9 @@ Public Function UI_RuntimeBuildErrorText() _
 ' WHY THIS EXISTS
 '   Every error handler in the package reports through the same Detail format,
 '   so a failure list is readable without knowing which module produced it.
+'
+' INPUTS
+'   None
 '
 ' RETURNS
 '   String
@@ -1610,27 +1984,28 @@ Public Function UI_RuntimeBuildErrorText() _
 ' DEPENDENCIES
 '   None.
 '
+' NOTES
+'   Erl returns zero unless the procedure carries line numbers, so the Line
+'   fragment is omitted for the unnumbered source used throughout this project.
+'
 ' CALLED FROM
 '   - This module
 '   - M_EXCEL_UI
 '   - M_EXCEL_UI_SNAPSHOT
 '
-' NOTES
-'   Erl returns zero unless the procedure carries line numbers, so the Line
-'   fragment is omitted for the unnumbered source used throughout this project.
-'
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim ErrNumber           As Long            'Err.Number captured on entry
-    Dim ErrDescription      As String          'Err.Description captured on entry
-    Dim ErrSource           As String          'Err.Source captured on entry
-    Dim ErrLine             As Long            'Erl captured on entry
+    Const PROC_NAME As String = "M_EXCEL_UI_RUNTIME.UI_RuntimeBuildErrorText"
+
+    Dim ErrNumber       As Long     'Err.Number captured on entry
+    Dim ErrDescription  As String   'Err.Description captured on entry
+    Dim ErrSource       As String   'Err.Source captured on entry
+    Dim ErrLine         As Long     'Erl captured on entry
 
 '------------------------------------------------------------------------------
 ' CAPTURE ERR STATE
@@ -1661,13 +2036,12 @@ Public Function UI_RuntimeBuildErrorText() _
 
 End Function
 
-
 Public Function UI_RuntimeBuildWindowLabel( _
     ByVal TargetWindow As Object) _
     As String
 '
-'==============================================================================
-' UI_RuntimeBuildWindowLabel
+'------------------------------------------------------------------------------
+'                              BUILD WINDOW LABEL
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Builds a stable best-effort diagnostic label for one Excel Window.
@@ -1699,20 +2073,26 @@ Public Function UI_RuntimeBuildWindowLabel( _
 ' DEPENDENCIES
 '   None.
 '
+' NOTES
+'   Every read runs with errors suppressed. An unreadable workbook name or
+'   caption is left empty and the label falls back to the other field, then
+'   to the fixed text "Excel window".
+'
 ' CALLED FROM
 '   - M_EXCEL_UI
 '   - M_EXCEL_UI_SNAPSHOT
 '
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim WorkbookName        As String          'Parent workbook name, if readable
-    Dim WindowCaption       As String          'Window caption, if readable
+    Const PROC_NAME As String = "M_EXCEL_UI_RUNTIME.UI_RuntimeBuildWindowLabel"
+
+    Dim WorkbookName    As String   'Parent workbook name, if readable
+    Dim WindowCaption   As String   'Window caption, if readable
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
@@ -1745,14 +2125,13 @@ Public Function UI_RuntimeBuildWindowLabel( _
 
 End Function
 
-
 Public Sub UI_RuntimeLogFailure( _
     ByVal ProcName As String, _
     ByVal Stage As String, _
     ByVal Detail As String)
 '
-'==============================================================================
-' UI_RuntimeLogFailure
+'------------------------------------------------------------------------------
+'                       LOG FAILURE TO IMMEDIATE WINDOW
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Writes one consistent diagnostic line to the Immediate Window.
@@ -1773,7 +2152,7 @@ Public Sub UI_RuntimeLogFailure( _
 '     Host error text or explicit validation reason.
 '
 ' RETURNS
-'   None.
+'   Nothing
 '
 ' BEHAVIOR
 '   - Emits "ProcName failed @ Stage | Detail".
@@ -1785,14 +2164,17 @@ Public Sub UI_RuntimeLogFailure( _
 ' DEPENDENCIES
 '   None.
 '
+' NOTES
+'   The line goes to the Immediate Window through Debug.Print only. Nothing is
+'   written to a file or shown in a dialog.
+'
 ' CALLED FROM
 '   - UI_RuntimeHandleFailure
 '   - M_EXCEL_UI
 '
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' WRITE DIAGNOSTIC LINE

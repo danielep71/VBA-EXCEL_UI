@@ -6,15 +6,17 @@ test_gate_checks.ModuleInventory. This file proves the other half: that a
 module nobody listed by name is still read by every module check.
 """
 
+import json
 import unittest
 from collections.abc import Callable
 
-from gate_fixture import Fixture, check_repo, fixture
+from gate_fixture import Fixture, check_repo, fixture, reformat
 
 EXTRA = "src/M_EXCEL_UI_EXTRA.bas"
 
-# A minimal standard module in house-style normal form.
-CLEAN = (
+# A minimal standard module, written in the normal form of the style the tree is
+# held to now, so that it passes the formatter check whichever state the switch is in.
+CLEAN = reformat.reformat_text(
     'Attribute VB_Name = "M_EXCEL_UI_EXTRA"\r\n'
     "Option Explicit\r\n"
     "Option Private Module\r\n"
@@ -22,8 +24,15 @@ CLEAN = (
     "Private Sub Extra_Probe()\r\n"
     "    Dim Count               As Long\r\n"
     "    Count = 1\r\n"
-    "End Sub\r\n"
+    "End Sub\r\n",
+    "M_EXCEL_UI_EXTRA",
 )
+
+
+def at(line: str) -> int:
+    """The 1-based line number of a line of CLEAN."""
+    return CLEAN.split("\r\n").index(line) + 1
+
 
 # For each module check: the defect to plant in the extra module, and the
 # finding that proves the check read it.
@@ -39,13 +48,16 @@ DEFECTS: list[tuple[str, Callable[[str], str], str]] = [
      f"{EXTRA}: 1 bare LF"),
     ("banner rule widths",
      lambda text: text.replace("\r\nPrivate Sub", "\r\n'=====\r\nPrivate Sub"),
-     f"{EXTRA}:5: rule is 6 cols"),
+     f"{EXTRA}:{at('Private Sub Extra_Probe()')}: rule is 6 cols"),
     ("house labels",
      lambda text: text.replace("End Sub", "Odd_Label:\r\nEnd Sub"),
-     f"{EXTRA}:8: non-house label 'Odd_Label'"),
+     f"{EXTRA}:{at('End Sub')}: non-house label 'Odd_Label'"),
     ("VBA analyzer",
      lambda text: text.replace("End Sub", "    UI_Nowhere\r\nEnd Sub"),
-     f"{EXTRA}:8: unresolved: "),
+     f"{EXTRA}:{at('End Sub')}: unresolved: "),
+    ("VBA syntax",
+     lambda text: text.replace("    Count = 1\r\n", "    Count = (1\r\n"),
+     f"{EXTRA}:{at('    Count = 1')}: all compilations: Extra_Probe: parentheses: 1 opening parenthesis never closed"),
     ("house-style formatter",
      lambda text: text + "\r\n",
      f"{EXTRA}: not in house-style normal form"),
@@ -75,11 +87,19 @@ class DiscoverModules(unittest.TestCase):
     def test_the_current_tree_matches_the_documented_production_set(self) -> None:
         with fixture() as repo:
             repo.run(lambda: None)
+            manifest = json.loads(repo.read_text("tools/vba-projects.json"))
             self.assertEqual(sorted(check_repo.PRODUCTION_MODULES),
-                             sorted(check_repo.EXPECTED_PRODUCTION_MODULES))
-            self.assertEqual(check_repo.TEST_MODULES, ["test/M_EXCEL_UI_REGRESSION_TESTS.bas"])
+                             sorted(manifest["configurations"]["production"]["modules"]))
+            self.assertEqual(sorted(check_repo.TEST_MODULES),
+                             sorted(rel for rel in manifest["configurations"]["development"]["modules"]
+                                    if rel.startswith("test/")))
+            self.assertEqual(check_repo.TEST_MODULES,
+                             ["test/M_EXCEL_UI_TEST_ACHIEVED.bas", "test/M_EXCEL_UI_TEST_CERTIFICATION.bas",
+                              "test/M_EXCEL_UI_TEST_HARNESS.bas", "test/M_EXCEL_UI_TEST_RUNTIME.bas",
+                              "test/M_EXCEL_UI_TEST_SNAPSHOT.bas", "test/M_EXCEL_UI_TEST_TITLEBAR.bas"])
             self.assertEqual(check_repo.DEMO_MODULES,
-                             ["demo/M_DEMO_BUILDER.bas", "demo/M_EXCEL_UI_DEMO.bas"])
+                             ["demo/M_DEMO_BUILDER.bas", "demo/M_DEMO_CLEANUP_TESTS.bas",
+                              "demo/M_EXCEL_UI_DEMO.bas"])
 
 
 class ExtraModuleReachesEveryModuleCheck(unittest.TestCase):
@@ -88,7 +108,7 @@ class ExtraModuleReachesEveryModuleCheck(unittest.TestCase):
         # A check that reads modules must appear in DEFECTS, or a new module
         # check could be added without proof that it sees discovered modules.
         module_checks = {"module names", "option policy", "encoding and line endings",
-                         "banner rule widths", "house labels", "VBA analyzer",
+                         "banner rule widths", "house labels", "VBA analyzer", "VBA syntax",
                          "house-style formatter"}
         self.assertEqual({label for label, _, _ in DEFECTS}, module_checks)
 

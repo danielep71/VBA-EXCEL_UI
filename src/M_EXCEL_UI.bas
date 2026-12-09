@@ -1,14 +1,16 @@
 Attribute VB_Name = "M_EXCEL_UI"
+
 Option Explicit
 Option Private Module
 
+'
 '==============================================================================
-' M_EXCEL_UI
-'------------------------------------------------------------------------------
+' MODULE: M_EXCEL_UI
+'==============================================================================
 ' PURPOSE
 '   Centralizes visibility control for the Excel UI elements managed by this
 '   package, combining Excel object-model elements with delegated WinAPI
-'   title-bar control for the main window represented by Application.Hwnd.
+'   title-bar control for the top-level frame of the active window.
 '
 ' WHY THIS EXISTS
 '   Workbook-driven solutions often need a constrained or application-style
@@ -20,6 +22,53 @@ Option Private Module
 '   single owner for UI state changes, tri-state intent rather than ambiguous
 '   optional Booleans, diagnostics available as data, and a deterministic
 '   show-everything recovery path that is separate from snapshot restoration.
+'
+' INPUTS
+'   None at module level
+'
+' RETURNS
+'   Nothing at module level
+'
+' BEHAVIOR
+'   - Exposes the supported facade: selective apply (UI_SetExcelUI and its
+'     WithResult form), the hide-all and show-all wrappers, and the snapshot
+'     capture, reset, query and clear calls.
+'   - Validates every requested UIVisibility and UIWindowTargetScope value,
+'     then applies the Ribbon, the application-level elements, the
+'     window-level elements and the title bar through one shared worker.
+'   - Records an element failure and carries on with the next element, either
+'     logging it to the Immediate Window or returning it as data.
+'   - Delegates host access and diagnostics to M_EXCEL_UI_RUNTIME, the title
+'     bar to M_EXCEL_UI_TITLEBAR and snapshot state to M_EXCEL_UI_SNAPSHOT.
+'
+' ERROR POLICY
+'   - Public entry points are fail-soft and never raise to callers.
+'   - Fire-and-forget procedures log failures to the Immediate Window.
+'   - UI_SetExcelUI_WithResult and the snapshot WithResult APIs return
+'     structured failure information as data.
+'   - One failed element does not prevent later requested elements from being
+'     attempted.
+'
+' DEPENDENCIES
+'   - M_EXCEL_UI_RUNTIME   shared fail-soft host operations and diagnostics
+'   - M_EXCEL_UI_TITLEBAR  WinAPI title-bar control
+'   - M_EXCEL_UI_SNAPSHOT  snapshot state and lifecycle
+'
+' NOTES
+'   - Snapshot state is stored in memory only and is lost after a project reset
+'     or when Excel closes.
+'   - Window-level snapshot state is keyed by the captured Window object
+'     identity, not by Application.Windows collection index, so reordered
+'     windows restore correctly, newly opened windows are left unchanged, and
+'     closed or recreated windows are skipped rather than having another
+'     window's state applied to them.
+'   - Title-bar ownership is limited to the caption, system-menu, sizing-frame,
+'     minimize-box and maximize-box style bits. Showing merges only those owned
+'     bits into the current style, preserving unrelated changes made by Excel or
+'     another component.
+'   - Selective apply APIs accept an optional trailing TargetScope that affects
+'     only Headings, Workbook Tabs and Gridlines.
+'   - Hidden Excel UI is not a security boundary.
 '
 ' PUBLIC SURFACE
 '   Enums:
@@ -44,13 +93,14 @@ Option Private Module
 '
 ' MANAGED UI SURFACE
 '   Application-level, affecting the current Excel instance:
-'     Ribbon, Status Bar, Scroll Bars, Formula Bar
+'     Status Bar, Scroll Bars, Formula Bar
 '
 '   Window-level, affecting the requested target scope:
 '     Headings, Workbook Tabs, Gridlines
 '
-'   Main-window frame:
-'     Title Bar
+'   Active window only. Under the Single Document Interface each workbook
+'   window has its own Ribbon and frame, and neither accepts a target:
+'     Ribbon, Title Bar
 '
 ' DESIGN PRINCIPLES
 '   1. Explicit caller intent. Tri-state values rather than ambiguous optional
@@ -68,70 +118,43 @@ Option Private Module
 '   7. Document platform-sensitive behavior. Ribbon and title-bar paths remain
 '      explicitly best effort.
 '
-' ERROR POLICY
-'   - Public entry points are fail-soft and never raise to callers.
-'   - Fire-and-forget procedures log failures to the Immediate Window.
-'   - UI_SetExcelUI_WithResult and the snapshot WithResult APIs return
-'     structured failure information as data.
-'   - One failed element does not prevent later requested elements from being
-'     attempted.
-'
-' DEPENDENCIES
-'   - M_EXCEL_UI_RUNTIME   shared fail-soft host operations and diagnostics
-'   - M_EXCEL_UI_TITLEBAR  WinAPI title-bar control
-'   - M_EXCEL_UI_SNAPSHOT  snapshot state and lifecycle
-'
 ' PLATFORM / COMPATIBILITY
 '   - Windows only, because title-bar control depends on WinAPI.
 '   - Supports 32-bit and 64-bit Office through conditional compilation in
 '     M_EXCEL_UI_TITLEBAR.
-'
-' NOTES
-'   - Snapshot state is stored in memory only and is lost after a project reset
-'     or when Excel closes.
-'   - Window-level snapshot state is keyed by the captured Window object
-'     identity, not by Application.Windows collection index, so reordered
-'     windows restore correctly, newly opened windows are left unchanged, and
-'     closed or recreated windows are skipped rather than having another
-'     window's state applied to them.
-'   - Title-bar ownership is limited to the caption, system-menu, sizing-frame,
-'     minimize-box and maximize-box style bits. Showing merges only those owned
-'     bits into the current style, preserving unrelated changes made by Excel or
-'     another component.
-'   - Selective apply APIs accept an optional trailing TargetScope that affects
-'     only Headings, Workbook Tabs and Gridlines.
-'   - Hidden Excel UI is not a security boundary.
-'
-' UPDATED
-'   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
 ' AUTHOR
 '   Daniele Penza
 '
 ' VERSION
 '   1.1.0
+'
+' HISTORY
+'   2026-08-18 - Reformatted to the project house style. No behavior change.
+'
+' UPDATED
+'   2026-08-18
 '==============================================================================
 
-'==============================================================================
+'------------------------------------------------------------------------------
 ' PUBLIC ENUMS
-'==============================================================================
+'------------------------------------------------------------------------------
+    'Tri-state visibility. An omitted argument is equivalent to UI_LeaveUnchanged,
+    'which is why the neutral member is negative rather than zero: a caller cannot
+    'accidentally request a hide by omitting an argument.
+    Public Enum UIVisibility
+        UI_LeaveUnchanged = -1                'Do not touch this UI element
+        UI_Hide = 0                           'Hide this UI element
+        UI_Show = 1                           'Show this UI element
+    End Enum
 
-'Tri-state visibility. An omitted argument is equivalent to UI_LeaveUnchanged,
-'which is why the neutral member is negative rather than zero: a caller cannot
-'accidentally request a hide by omitting an argument.
-Public Enum UIVisibility
-    UI_LeaveUnchanged = -1                'Do not touch this UI element
-    UI_Hide = 0                           'Hide this UI element
-    UI_Show = 1                           'Show this UI element
-End Enum
-
-'Window-level targeting. The default is zero so that pre-v1.1.0 callers, which
-'pass no scope at all, keep the original all-windows behavior.
-Public Enum UIWindowTargetScope
-    UI_TargetAllExcelWindows = 0          'Apply to every current Excel window
-    UI_TargetActiveWindow = 1             'Apply only to Application.ActiveWindow
-    UI_TargetActiveWorkbookWindows = 2    'Apply to ActiveWorkbook.Windows
-End Enum
+    'Window-level targeting. The default is zero so that pre-v1.1.0 callers, which
+    'pass no scope at all, keep the original all-windows behavior.
+    Public Enum UIWindowTargetScope
+        UI_TargetAllExcelWindows = 0          'Apply to every current Excel window
+        UI_TargetActiveWindow = 1             'Apply only to Application.ActiveWindow
+        UI_TargetActiveWorkbookWindows = 2    'Apply to ActiveWorkbook.Windows
+    End Enum
 
 
 Public Sub UI_SetExcelUI( _
@@ -146,8 +169,8 @@ Public Sub UI_SetExcelUI( _
     Optional ByVal TargetScope As UIWindowTargetScope = _
         UI_TargetAllExcelWindows)
 '
-'==============================================================================
-' UI_SetExcelUI
+'------------------------------------------------------------------------------
+'                          APPLY EXCEL UI VISIBILITY
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Applies the requested visibility state to the managed Excel UI elements.
@@ -169,12 +192,12 @@ Public Sub UI_SetExcelUI( _
 '     UI_TargetAllExcelWindows for backward compatibility.
 '
 ' RETURNS
-'   None.
+'   Nothing
 '
 ' BEHAVIOR
 '   - Applies application-level settings to the current Excel instance.
 '   - Applies window-level settings to the requested target scope.
-'   - Applies title-bar visibility to Application.Hwnd.
+'   - Applies title-bar visibility to the active window's frame.
 '   - Continues after an element-level failure.
 '
 ' ERROR POLICY
@@ -186,40 +209,40 @@ Public Sub UI_SetExcelUI( _
 '   - UI_RuntimeLogFailure
 '   - UI_RuntimeBuildErrorText
 '
+' NOTES
+'   Use UI_SetExcelUI_WithResult instead when initialization, orchestration or
+'   test code must distinguish complete success from partial application.
+'
 ' CALLED FROM
 '   - Workbook and add-in code
 '   - UI_HideExcelUI
 '   - UI_ShowExcelUI
 '
-' NOTES
-'   Use UI_SetExcelUI_WithResult instead when initialization, orchestration or
-'   test code must distinguish complete success from partial application.
-'
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim IgnoredFailureCount As Long            'Discarded result buffer
-    Dim IgnoredFailureList  As Variant         'Discarded result buffer
+    'The value is deliberate: it stays the bare procedure name, without the module prefix
+    Const PROC_NAME As String = "UI_SetExcelUI"
 
-    Const PROC As String = "UI_SetExcelUI"
+    Dim IgnoredFailureCount As Long     'Discarded result buffer
+    Dim IgnoredFailureList  As Variant  'Discarded result buffer
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
 '------------------------------------------------------------------------------
 ' APPLY
 '------------------------------------------------------------------------------
     'Delegate to the shared worker with logging on and result capture off
         UI_ApplyExcelUIState _
-            ProcName:=PROC, _
+            ProcName:=PROC_NAME, _
             Ribbon:=Ribbon, _
             StatusBar:=StatusBar, _
             ScrollBars:=ScrollBars, _
@@ -235,27 +258,27 @@ Public Sub UI_SetExcelUI( _
             CaptureFailureList:=False
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Sub
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Log the unexpected wrapper failure without raising to the caller
-        UI_RuntimeLogFailure PROC, "Unexpected", UI_RuntimeBuildErrorText
-        Resume Safe_Exit
+        UI_RuntimeLogFailure PROC_NAME, "Unexpected", UI_RuntimeBuildErrorText
+        Resume SafeExit
 
 End Sub
 
-
 Public Sub UI_HideExcelUI()
+
 '
-'==============================================================================
-' UI_HideExcelUI
+'------------------------------------------------------------------------------
+'                          HIDE ALL MANAGED EXCEL UI
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Hides every Excel UI element managed by this package.
@@ -264,8 +287,11 @@ Public Sub UI_HideExcelUI()
 '   Applying a fully constrained shell is common enough to deserve a named
 '   operation rather than eight repeated arguments at every call site.
 '
+' INPUTS
+'   None
+'
 ' RETURNS
-'   None.
+'   Nothing
 '
 ' BEHAVIOR
 '   - Delegates to UI_SetExcelUI with UI_Hide for every managed element.
@@ -280,28 +306,28 @@ Public Sub UI_HideExcelUI()
 '   - UI_RuntimeLogFailure
 '   - UI_RuntimeBuildErrorText
 '
-' CALLED FROM
-'   - Workbook and add-in code
-'
 ' NOTES
 '   Keep an accessible UI_ShowExcelUI recovery path available whenever this is
 '   used in a constrained-shell solution.
 '
+' CALLED FROM
+'   - Workbook and add-in code
+'
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Const PROC As String = "UI_HideExcelUI"
+    'The value is deliberate: it stays the bare procedure name, without the module prefix
+    Const PROC_NAME As String = "UI_HideExcelUI"
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
 '------------------------------------------------------------------------------
 ' APPLY
@@ -318,27 +344,27 @@ Public Sub UI_HideExcelUI()
             TitleBar:=UI_Hide
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Sub
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Log the unexpected wrapper failure without raising to the caller
-        UI_RuntimeLogFailure PROC, "Unexpected", UI_RuntimeBuildErrorText
-        Resume Safe_Exit
+        UI_RuntimeLogFailure PROC_NAME, "Unexpected", UI_RuntimeBuildErrorText
+        Resume SafeExit
 
 End Sub
 
-
 Public Sub UI_ShowExcelUI()
+
 '
-'==============================================================================
-' UI_ShowExcelUI
+'------------------------------------------------------------------------------
+'                          SHOW ALL MANAGED EXCEL UI
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Shows every Excel UI element managed by this package.
@@ -349,8 +375,11 @@ Public Sub UI_ShowExcelUI()
 '   cleared, or when VBA project state was reset and the prior baseline is no
 '   longer available.
 '
+' INPUTS
+'   None
+'
 ' RETURNS
-'   None.
+'   Nothing
 '
 ' BEHAVIOR
 '   - Delegates to UI_SetExcelUI with UI_Show for every managed element.
@@ -365,29 +394,29 @@ Public Sub UI_ShowExcelUI()
 '   - UI_RuntimeLogFailure
 '   - UI_RuntimeBuildErrorText
 '
-' CALLED FROM
-'   - Workbook and add-in code
-'   - Manual recovery from the VBA editor or Quick Access Toolbar
-'
 ' NOTES
 '   For development work, keep a simple macro that calls this procedure within
 '   reach of the VBA editor.
 '
+' CALLED FROM
+'   - Workbook and add-in code
+'   - Manual recovery from the VBA editor or Quick Access Toolbar
+'
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Const PROC As String = "UI_ShowExcelUI"
+    'The value is deliberate: it stays the bare procedure name, without the module prefix
+    Const PROC_NAME As String = "UI_ShowExcelUI"
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
 '------------------------------------------------------------------------------
 ' APPLY
@@ -404,22 +433,21 @@ Public Sub UI_ShowExcelUI()
             TitleBar:=UI_Show
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Sub
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Log the unexpected wrapper failure without raising to the caller
-        UI_RuntimeLogFailure PROC, "Unexpected", UI_RuntimeBuildErrorText
-        Resume Safe_Exit
+        UI_RuntimeLogFailure PROC_NAME, "Unexpected", UI_RuntimeBuildErrorText
+        Resume SafeExit
 
 End Sub
-
 
 Public Function UI_SetExcelUI_WithResult( _
     Optional ByVal Ribbon As UIVisibility = UI_LeaveUnchanged, _
@@ -436,8 +464,8 @@ Public Function UI_SetExcelUI_WithResult( _
         UI_TargetAllExcelWindows) _
     As Boolean
 '
-'==============================================================================
-' UI_SetExcelUI_WithResult
+'------------------------------------------------------------------------------
+'                       APPLY EXCEL UI AND REPORT RESULT
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Applies the requested managed UI state and returns structured diagnostics.
@@ -459,6 +487,9 @@ Public Function UI_SetExcelUI_WithResult( _
 '   FailureList
 '     Optional ByRef. Receives a 1-based String array of ordered
 '     "Stage | Detail" entries. Populated only when the argument is supplied.
+'     Empty when no failure was recorded. Best effort: it can hold fewer
+'     entries than FailureCount, and a positive FailureCount with an Empty
+'     list means the first entry could not be allocated.
 '
 '   TargetScope
 '     Controls only Headings, Workbook Tabs and Gridlines. The default remains
@@ -485,27 +516,32 @@ Public Function UI_SetExcelUI_WithResult( _
 '   - UI_RuntimeHandleFailure
 '   - UI_RuntimeBuildErrorText
 '
-' CALLED FROM
-'   - Workbook and add-in initialization and orchestration code
-'   - M_EXCEL_UI_REGRESSION_TESTS
-'
 ' NOTES
 '   TargetScope is deliberately declared after FailureCount and FailureList so
 '   that existing positional callers written against v1.0 are unaffected.
 '
-' UPDATED
-'   2026-08-18
-'==============================================================================
+' CALLED FROM
+'   - Workbook and add-in initialization and orchestration code
+'   - M_EXCEL_UI_TEST_RUNTIME
+'   - M_EXCEL_UI_TEST_TITLEBAR
 '
+' HISTORY
+'   2026-11-14 - FailureList states its degraded forms (#38).
+'   2026-08-18
+'
+' UPDATED
+'   2026-11-14
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim Succeeded           As Boolean         'Pass-level success flag
-    Dim CaptureFailureList  As Boolean         'True when a list was requested
-    Dim InternalFailureList As Variant         'Buffer published once on exit
+    'The value is deliberate: it stays the bare procedure name, without the module prefix
+    Const PROC_NAME As String = "UI_SetExcelUI_WithResult"
 
-    Const PROC As String = "UI_SetExcelUI_WithResult"
+    Dim Succeeded           As Boolean  'Pass-level success flag
+    Dim CaptureFailureList  As Boolean  'True when a list was requested
+    Dim InternalFailureList As Variant  'Buffer published once on exit
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
@@ -523,14 +559,14 @@ Public Function UI_SetExcelUI_WithResult( _
         Succeeded = True
 
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
 '------------------------------------------------------------------------------
 ' APPLY
 '------------------------------------------------------------------------------
     'Delegate to the shared worker with logging off and result capture on
         Succeeded = UI_ApplyExcelUIState( _
-            ProcName:=PROC, _
+            ProcName:=PROC_NAME, _
             Ribbon:=Ribbon, _
             StatusBar:=StatusBar, _
             ScrollBars:=ScrollBars, _
@@ -546,9 +582,9 @@ Public Function UI_SetExcelUI_WithResult( _
             CaptureFailureList:=CaptureFailureList)
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Publish the accumulated list only when one was requested
         If CaptureFailureList Then
             FailureList = InternalFailureList
@@ -561,10 +597,10 @@ Safe_Exit:
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Record the unexpected failure in the result instead of raising
         UI_RuntimeHandleFailure _
-            ProcName:=PROC, _
+            ProcName:=PROC_NAME, _
             LogFailures:=False, _
             Succeeded:=Succeeded, _
             FailureCount:=FailureCount, _
@@ -573,15 +609,15 @@ Err_Handler:
             Stage:="Unexpected", _
             Detail:=UI_RuntimeBuildErrorText
 
-        Resume Safe_Exit
+        Resume SafeExit
 
 End Function
 
-
 Public Sub UI_CaptureExcelUIState()
+
 '
-'==============================================================================
-' UI_CaptureExcelUIState
+'------------------------------------------------------------------------------
+'                          CAPTURE EXCEL UI SNAPSHOT
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Captures the current managed Excel UI state for later restoration.
@@ -591,8 +627,11 @@ Public Sub UI_CaptureExcelUIState()
 '   the interface they actually had, rather than a generic show-everything
 '   state. This is the fire-and-forget form of that capture.
 '
+' INPUTS
+'   None
+'
 ' RETURNS
-'   None.
+'   Nothing
 '
 ' BEHAVIOR
 '   - Delegates to the shared capture worker.
@@ -609,68 +648,67 @@ Public Sub UI_CaptureExcelUIState()
 '   - UI_RuntimeLogFailure
 '   - UI_RuntimeBuildErrorText
 '
-' CALLED FROM
-'   - Workbook and add-in code
-'
 ' NOTES
 '   This form returns nothing, so a caller that must confirm the snapshot was
 '   taken should use UI_CaptureExcelUIState_WithResult instead.
 '
+' CALLED FROM
+'   - Workbook and add-in code
+'
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim IgnoredFailureCount As Long            'Discarded result buffer
-    Dim IgnoredFailureList  As Variant         'Discarded result buffer
+    'The value is deliberate: it stays the bare procedure name, without the module prefix
+    Const PROC_NAME As String = "UI_CaptureExcelUIState"
 
-    Const PROC As String = "UI_CaptureExcelUIState"
+    Dim IgnoredFailureCount As Long     'Discarded result buffer
+    Dim IgnoredFailureList  As Variant  'Discarded result buffer
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
 '------------------------------------------------------------------------------
 ' CAPTURE
 '------------------------------------------------------------------------------
     'Delegate to the shared worker with logging on and result capture off
         UI_SnapshotCaptureCore _
-            ProcName:=PROC, _
+            ProcName:=PROC_NAME, _
             LogFailures:=True, _
             FailureCount:=IgnoredFailureCount, _
             FailureList:=IgnoredFailureList, _
             CaptureFailureList:=False
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Sub
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Log the unexpected wrapper failure without raising to the caller
-        UI_RuntimeLogFailure PROC, "Unexpected", UI_RuntimeBuildErrorText
-        Resume Safe_Exit
+        UI_RuntimeLogFailure PROC_NAME, "Unexpected", UI_RuntimeBuildErrorText
+        Resume SafeExit
 
 End Sub
-
 
 Public Function UI_CaptureExcelUIState_WithResult( _
     Optional ByRef FailureCount As Long = 0, _
     Optional ByRef FailureList As Variant) _
     As Boolean
 '
-'==============================================================================
-' UI_CaptureExcelUIState_WithResult
+'------------------------------------------------------------------------------
+'                     CAPTURE EXCEL UI SNAPSHOT AND REPORT
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Captures the current managed Excel UI state and returns structured
@@ -688,6 +726,9 @@ Public Function UI_CaptureExcelUIState_WithResult( _
 '   FailureList
 '     Optional ByRef. Receives a 1-based String array of ordered
 '     "Stage | Detail" entries.
+'     Empty when no failure was recorded. Best effort: it can hold fewer
+'     entries than FailureCount, and a positive FailureCount with an Empty
+'     list means the first entry could not be allocated.
 '
 ' RETURNS
 '   Boolean
@@ -712,27 +753,33 @@ Public Function UI_CaptureExcelUIState_WithResult( _
 '   - UI_RuntimeHandleFailure
 '   - UI_RuntimeBuildErrorText
 '
-' CALLED FROM
-'   - Workbook and add-in initialization and orchestration code
-'   - M_EXCEL_UI_REGRESSION_TESTS
-'
 ' NOTES
 '   A False return does not mean no snapshot exists. A partial capture is still
 '   available for restoration; the failure list names what was missed.
 '
-' UPDATED
-'   2026-08-18
-'==============================================================================
+' CALLED FROM
+'   - Workbook and add-in initialization and orchestration code
+'   - M_EXCEL_UI_TEST_SNAPSHOT
+'   - M_EXCEL_UI_TEST_TITLEBAR
+'   - M_EXCEL_UI_TEST_CERTIFICATION
 '
+' HISTORY
+'   2026-11-14 - FailureList states its degraded forms (#38).
+'   2026-08-18
+'
+' UPDATED
+'   2026-11-14
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim Succeeded           As Boolean         'Pass-level success flag
-    Dim CaptureFailureList  As Boolean         'True when a list was requested
-    Dim InternalFailureList As Variant         'Buffer published once on exit
+    'The value is deliberate: it stays the bare procedure name, without the module prefix
+    Const PROC_NAME As String = "UI_CaptureExcelUIState_WithResult"
 
-    Const PROC As String = "UI_CaptureExcelUIState_WithResult"
+    Dim Succeeded           As Boolean  'Pass-level success flag
+    Dim CaptureFailureList  As Boolean  'True when a list was requested
+    Dim InternalFailureList As Variant  'Buffer published once on exit
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
@@ -750,23 +797,23 @@ Public Function UI_CaptureExcelUIState_WithResult( _
         Succeeded = True
 
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
 '------------------------------------------------------------------------------
 ' CAPTURE
 '------------------------------------------------------------------------------
     'Delegate to the shared worker with logging off and result capture on
         Succeeded = UI_SnapshotCaptureCore( _
-            ProcName:=PROC, _
+            ProcName:=PROC_NAME, _
             LogFailures:=False, _
             FailureCount:=FailureCount, _
             FailureList:=InternalFailureList, _
             CaptureFailureList:=CaptureFailureList)
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Publish the accumulated list only when one was requested
         If CaptureFailureList Then
             FailureList = InternalFailureList
@@ -779,10 +826,10 @@ Safe_Exit:
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Record the unexpected failure in the result instead of raising
         UI_RuntimeHandleFailure _
-            ProcName:=PROC, _
+            ProcName:=PROC_NAME, _
             LogFailures:=False, _
             Succeeded:=Succeeded, _
             FailureCount:=FailureCount, _
@@ -791,16 +838,15 @@ Err_Handler:
             Stage:="Unexpected", _
             Detail:=UI_RuntimeBuildErrorText
 
-        Resume Safe_Exit
+        Resume SafeExit
 
 End Function
-
 
 Public Function UI_HasExcelUIStateSnapshot() _
     As Boolean
 '
-'==============================================================================
-' UI_HasExcelUIStateSnapshot
+'------------------------------------------------------------------------------
+'                         CHECK SNAPSHOT AVAILABILITY
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Returns whether an explicit in-memory Excel UI snapshot is available.
@@ -808,6 +854,9 @@ Public Function UI_HasExcelUIStateSnapshot() _
 ' WHY THIS EXISTS
 '   Callers that offer a "restore" action need to know whether it would do
 '   anything, so the action can be disabled rather than failing when pressed.
+'
+' INPUTS
+'   None
 '
 ' RETURNS
 '   Boolean
@@ -823,15 +872,23 @@ Public Function UI_HasExcelUIStateSnapshot() _
 ' DEPENDENCIES
 '   - UI_SnapshotHasState
 '
+' NOTES
+'   The availability flag belongs to M_EXCEL_UI_SNAPSHOT; this function only
+'   forwards it. A capture that could not read every element still leaves it
+'   True, so use UI_CaptureExcelUIState_WithResult at capture time to learn
+'   which elements were missed.
+'
 ' CALLED FROM
 '   - Workbook and add-in code
 '   - M_EXCEL_UI_DEMO
-'   - M_EXCEL_UI_REGRESSION_TESTS
+'   - M_EXCEL_UI_TEST_HARNESS
+'   - M_EXCEL_UI_TEST_SNAPSHOT
+'   - M_EXCEL_UI_TEST_TITLEBAR
+'   - M_EXCEL_UI_TEST_CERTIFICATION
 '
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' RETURN AVAILABILITY
@@ -841,11 +898,11 @@ Public Function UI_HasExcelUIStateSnapshot() _
 
 End Function
 
-
 Public Sub UI_ResetExcelUIToSnapshot()
+
 '
-'==============================================================================
-' UI_ResetExcelUIToSnapshot
+'------------------------------------------------------------------------------
+'                        RESTORE EXCEL UI FROM SNAPSHOT
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Restores the managed Excel UI to the most recently captured snapshot.
@@ -855,8 +912,11 @@ Public Sub UI_ResetExcelUIToSnapshot()
 '   different and usually better outcome than the deterministic show-everything
 '   state produced by UI_ShowExcelUI.
 '
+' INPUTS
+'   None
+'
 ' RETURNS
-'   None.
+'   Nothing
 '
 ' BEHAVIOR
 '   - Delegates to the shared restoration worker.
@@ -872,68 +932,67 @@ Public Sub UI_ResetExcelUIToSnapshot()
 '   - UI_RuntimeLogFailure
 '   - UI_RuntimeBuildErrorText
 '
-' CALLED FROM
-'   - Workbook and add-in code
-'
 ' NOTES
 '   Requires a snapshot. Prefer UI_ShowExcelUI for emergency recovery, because
 '   it works when no snapshot is available.
 '
+' CALLED FROM
+'   - Workbook and add-in code
+'
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim IgnoredFailureCount As Long            'Discarded result buffer
-    Dim IgnoredFailureList  As Variant         'Discarded result buffer
+    'The value is deliberate: it stays the bare procedure name, without the module prefix
+    Const PROC_NAME As String = "UI_ResetExcelUIToSnapshot"
 
-    Const PROC As String = "UI_ResetExcelUIToSnapshot"
+    Dim IgnoredFailureCount As Long     'Discarded result buffer
+    Dim IgnoredFailureList  As Variant  'Discarded result buffer
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
 '------------------------------------------------------------------------------
 ' RESET
 '------------------------------------------------------------------------------
     'Delegate to the shared worker with logging on and result capture off
         UI_SnapshotRestoreCore _
-            ProcName:=PROC, _
+            ProcName:=PROC_NAME, _
             LogFailures:=True, _
             FailureCount:=IgnoredFailureCount, _
             FailureList:=IgnoredFailureList, _
             CaptureFailureList:=False
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Sub
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Log the unexpected wrapper failure without raising to the caller
-        UI_RuntimeLogFailure PROC, "Unexpected", UI_RuntimeBuildErrorText
-        Resume Safe_Exit
+        UI_RuntimeLogFailure PROC_NAME, "Unexpected", UI_RuntimeBuildErrorText
+        Resume SafeExit
 
 End Sub
-
 
 Public Function UI_ResetExcelUIToSnapshot_WithResult( _
     Optional ByRef FailureCount As Long = 0, _
     Optional ByRef FailureList As Variant) _
     As Boolean
 '
-'==============================================================================
-' UI_ResetExcelUIToSnapshot_WithResult
+'------------------------------------------------------------------------------
+'                      RESTORE EXCEL UI AND REPORT RESULT
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Restores the managed Excel UI to the current snapshot and returns structured
@@ -951,6 +1010,9 @@ Public Function UI_ResetExcelUIToSnapshot_WithResult( _
 '   FailureList
 '     Optional ByRef. Receives a 1-based String array of ordered
 '     "Stage | Detail" entries.
+'     Empty when no failure was recorded. Best effort: it can hold fewer
+'     entries than FailureCount, and a positive FailureCount with an Empty
+'     list means the first entry could not be allocated.
 '
 ' RETURNS
 '   Boolean
@@ -976,27 +1038,32 @@ Public Function UI_ResetExcelUIToSnapshot_WithResult( _
 '   - UI_RuntimeHandleFailure
 '   - UI_RuntimeBuildErrorText
 '
-' CALLED FROM
-'   - Workbook and add-in orchestration code
-'   - M_EXCEL_UI_REGRESSION_TESTS
-'
 ' NOTES
 '   Calling this without a snapshot is not an unexpected error; it returns
 '   False with a single NoSnapshot entry.
 '
-' UPDATED
-'   2026-08-18
-'==============================================================================
+' CALLED FROM
+'   - Workbook and add-in orchestration code
+'   - M_EXCEL_UI_TEST_SNAPSHOT
+'   - M_EXCEL_UI_TEST_TITLEBAR
 '
+' HISTORY
+'   2026-11-14 - FailureList states its degraded forms (#38).
+'   2026-08-18
+'
+' UPDATED
+'   2026-11-14
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim Succeeded           As Boolean         'Pass-level success flag
-    Dim CaptureFailureList  As Boolean         'True when a list was requested
-    Dim InternalFailureList As Variant         'Buffer published once on exit
+    'The value is deliberate: it stays the bare procedure name, without the module prefix
+    Const PROC_NAME As String = "UI_ResetExcelUIToSnapshot_WithResult"
 
-    Const PROC As String = "UI_ResetExcelUIToSnapshot_WithResult"
+    Dim Succeeded           As Boolean  'Pass-level success flag
+    Dim CaptureFailureList  As Boolean  'True when a list was requested
+    Dim InternalFailureList As Variant  'Buffer published once on exit
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
@@ -1014,23 +1081,23 @@ Public Function UI_ResetExcelUIToSnapshot_WithResult( _
         Succeeded = True
 
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
 '------------------------------------------------------------------------------
 ' RESET
 '------------------------------------------------------------------------------
     'Delegate to the shared worker with logging off and result capture on
         Succeeded = UI_SnapshotRestoreCore( _
-            ProcName:=PROC, _
+            ProcName:=PROC_NAME, _
             LogFailures:=False, _
             FailureCount:=FailureCount, _
             FailureList:=InternalFailureList, _
             CaptureFailureList:=CaptureFailureList)
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Publish the accumulated list only when one was requested
         If CaptureFailureList Then
             FailureList = InternalFailureList
@@ -1043,10 +1110,10 @@ Safe_Exit:
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Record the unexpected failure in the result instead of raising
         UI_RuntimeHandleFailure _
-            ProcName:=PROC, _
+            ProcName:=PROC_NAME, _
             LogFailures:=False, _
             Succeeded:=Succeeded, _
             FailureCount:=FailureCount, _
@@ -1055,15 +1122,15 @@ Err_Handler:
             Stage:="Unexpected", _
             Detail:=UI_RuntimeBuildErrorText
 
-        Resume Safe_Exit
+        Resume SafeExit
 
 End Function
 
-
 Public Sub UI_ClearExcelUIStateSnapshot()
+
 '
-'==============================================================================
-' UI_ClearExcelUIStateSnapshot
+'------------------------------------------------------------------------------
+'                           CLEAR EXCEL UI SNAPSHOT
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Removes the current in-memory Excel UI snapshot.
@@ -1073,8 +1140,11 @@ Public Sub UI_ClearExcelUIStateSnapshot()
 '   Clearing it when the captured baseline is no longer needed releases those
 '   references rather than holding them until the project resets.
 '
+' INPUTS
+'   None
+'
 ' RETURNS
-'   None.
+'   Nothing
 '
 ' BEHAVIOR
 '   - Releases retained Window object references and clears all captured values.
@@ -1085,18 +1155,19 @@ Public Sub UI_ClearExcelUIStateSnapshot()
 ' DEPENDENCIES
 '   - UI_SnapshotClear
 '
-' CALLED FROM
-'   - Workbook and add-in code
-'   - M_EXCEL_UI_REGRESSION_TESTS
-'
 ' NOTES
 '   Worth calling from Workbook_BeforeClose in solutions that capture a
 '   baseline, so no Window reference outlives the workbook that produced it.
 '
+' CALLED FROM
+'   - Workbook and add-in code
+'   - M_EXCEL_UI_TEST_SNAPSHOT
+'   - M_EXCEL_UI_TEST_TITLEBAR
+'   - M_EXCEL_UI_TEST_CERTIFICATION
+'
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' CLEAR
@@ -1108,7 +1179,6 @@ Public Sub UI_ClearExcelUIStateSnapshot()
         UI_SnapshotClear
 
 End Sub
-
 
 Private Function UI_ApplyExcelUIState( _
     ByVal ProcName As String, _
@@ -1127,8 +1197,8 @@ Private Function UI_ApplyExcelUIState( _
     ByVal CaptureFailureList As Boolean) _
     As Boolean
 '
-'==============================================================================
-' UI_ApplyExcelUIState
+'------------------------------------------------------------------------------
+'                           APPLY REQUESTED UI STATE
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Applies the requested UI state through the shared fire-and-forget and
@@ -1170,7 +1240,7 @@ Private Function UI_ApplyExcelUIState( _
 '   - Applies window-level state to all Excel windows, the active window, or
 '     all windows belonging to the active workbook.
 '   - TargetScope never changes the Ribbon, application-level properties, or
-'     the Excel main-window title bar.
+'     the active window's title bar.
 '   - Preserves ScreenUpdating through a quiet-update scope.
 '
 ' ERROR POLICY
@@ -1186,51 +1256,52 @@ Private Function UI_ApplyExcelUIState( _
 '   - M_EXCEL_UI_RUNTIME
 '   - M_EXCEL_UI_TITLEBAR
 '
-' CALLED FROM
-'   - UI_SetExcelUI
-'   - UI_SetExcelUI_WithResult
-'
 ' NOTES
 '   Every requested value is validated up front rather than at the point of
 '   use, so the failure list reports all invalid arguments in one pass instead
 '   of stopping at the first.
 '
+' CALLED FROM
+'   - UI_SetExcelUI
+'   - UI_SetExcelUI_WithResult
+'
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim Succeeded           As Boolean         'Pass-level success flag
-    Dim W                   As Window          'Window being written
-    Dim ActiveTargetWindow  As Window          'Resolved active window
-    Dim ActiveTargetBook    As Workbook        'Resolved active workbook
-    Dim ShowFlag            As Boolean         'Requested value as a Boolean
-    Dim Msg                 As String          'Per-element failure reason
+    Const PROC_NAME As String = "M_EXCEL_UI.UI_ApplyExcelUIState"
 
-    Dim ValidRibbon         As Boolean         'Ribbon argument is a valid enum
-    Dim ValidStatusBar      As Boolean         'StatusBar argument is valid
-    Dim ValidScrollBars     As Boolean         'ScrollBars argument is valid
-    Dim ValidFormulaBar     As Boolean         'FormulaBar argument is valid
-    Dim ValidHeadings       As Boolean         'Headings argument is valid
-    Dim ValidWorkbookTabs   As Boolean         'WorkbookTabs argument is valid
-    Dim ValidGridlines      As Boolean         'Gridlines argument is valid
-    Dim ValidTitleBar       As Boolean         'TitleBar argument is valid
-    Dim ValidTargetScope    As Boolean         'TargetScope argument is valid
+    Dim Succeeded           As Boolean  'Pass-level success flag
+    Dim W                   As Window   'Window being written
+    Dim ActiveTargetWindow  As Window   'Resolved active window
+    Dim ActiveTargetBook    As Workbook 'Resolved active workbook
+    Dim ShowFlag            As Boolean  'Requested value as a Boolean
+    Dim Msg                 As String   'Per-element failure reason
 
-    Dim DoHeadings          As Boolean         'Headings must be written
-    Dim DoWorkbookTabs      As Boolean         'Workbook Tabs must be written
-    Dim DoGridlines         As Boolean         'Gridlines must be written
-    Dim DoWindowState       As Boolean         'Any window-level work is needed
+    Dim ValidRibbon         As Boolean  'Ribbon argument is a valid enum
+    Dim ValidStatusBar      As Boolean  'StatusBar argument is valid
+    Dim ValidScrollBars     As Boolean  'ScrollBars argument is valid
+    Dim ValidFormulaBar     As Boolean  'FormulaBar argument is valid
+    Dim ValidHeadings       As Boolean  'Headings argument is valid
+    Dim ValidWorkbookTabs   As Boolean  'WorkbookTabs argument is valid
+    Dim ValidGridlines      As Boolean  'Gridlines argument is valid
+    Dim ValidTitleBar       As Boolean  'TitleBar argument is valid
+    Dim ValidTargetScope    As Boolean  'TargetScope argument is valid
 
-    Dim ShowHeadings        As Boolean         'Requested Headings value
-    Dim ShowWorkbookTabs    As Boolean         'Requested Workbook Tabs value
-    Dim ShowGridlines       As Boolean         'Requested Gridlines value
+    Dim DoHeadings      As Boolean  'Headings must be written
+    Dim DoWorkbookTabs  As Boolean  'Workbook Tabs must be written
+    Dim DoGridlines     As Boolean  'Gridlines must be written
+    Dim DoWindowState   As Boolean  'Any window-level work is needed
 
-    Dim OldScreenUpdating   As Boolean         'ScreenUpdating value on entry
-    Dim QuietModeChanged    As Boolean         'True when this pass suppressed it
+    Dim ShowHeadings        As Boolean  'Requested Headings value
+    Dim ShowWorkbookTabs    As Boolean  'Requested Workbook Tabs value
+    Dim ShowGridlines       As Boolean  'Requested Gridlines value
+
+    Dim OldScreenUpdating   As Boolean  'ScreenUpdating value on entry
+    Dim QuietModeChanged    As Boolean  'True when this pass suppressed it
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
@@ -1245,7 +1316,7 @@ Private Function UI_ApplyExcelUIState( _
         Succeeded = True
 
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Suppress redraw for the duration of the apply pass
         UI_RuntimeBeginQuietUpdate _
@@ -1422,8 +1493,63 @@ Private Function UI_ApplyExcelUIState( _
 
                 Case UI_TargetAllExcelWindows
 
-                    'Every window in the current Excel instance
-                        For Each W In Application.Windows
+                'Every window in the current Excel instance
+                    For Each W In Application.Windows
+                        UI_ApplyWindowLevelState _
+                            ProcName:=ProcName, _
+                            TargetWindow:=W, _
+                            DoHeadings:=DoHeadings, _
+                            ShowHeadings:=ShowHeadings, _
+                            DoWorkbookTabs:=DoWorkbookTabs, _
+                            ShowWorkbookTabs:=ShowWorkbookTabs, _
+                            DoGridlines:=DoGridlines, _
+                            ShowGridlines:=ShowGridlines, _
+                            LogFailures:=LogFailures, _
+                            Succeeded:=Succeeded, _
+                            FailureCount:=FailureCount, _
+                            FailureList:=FailureList, _
+                            CaptureFailureList:=CaptureFailureList
+                    Next W
+
+                Case UI_TargetActiveWindow
+
+                'The active window only, when one exists
+                    Set ActiveTargetWindow = Application.ActiveWindow
+
+                    If ActiveTargetWindow Is Nothing Then
+                        UI_RuntimeHandleFailure _
+                            ProcName, LogFailures, Succeeded, FailureCount, _
+                            FailureList, CaptureFailureList, "TargetScope", _
+                            "active Excel window is unavailable"
+                    Else
+                        UI_ApplyWindowLevelState _
+                            ProcName:=ProcName, _
+                            TargetWindow:=ActiveTargetWindow, _
+                            DoHeadings:=DoHeadings, _
+                            ShowHeadings:=ShowHeadings, _
+                            DoWorkbookTabs:=DoWorkbookTabs, _
+                            ShowWorkbookTabs:=ShowWorkbookTabs, _
+                            DoGridlines:=DoGridlines, _
+                            ShowGridlines:=ShowGridlines, _
+                            LogFailures:=LogFailures, _
+                            Succeeded:=Succeeded, _
+                            FailureCount:=FailureCount, _
+                            FailureList:=FailureList, _
+                            CaptureFailureList:=CaptureFailureList
+                    End If
+
+                Case UI_TargetActiveWorkbookWindows
+
+                'Every window belonging to the active workbook
+                    Set ActiveTargetBook = Application.ActiveWorkbook
+
+                    If ActiveTargetBook Is Nothing Then
+                        UI_RuntimeHandleFailure _
+                            ProcName, LogFailures, Succeeded, FailureCount, _
+                            FailureList, CaptureFailureList, "TargetScope", _
+                            "active workbook is unavailable"
+                    Else
+                        For Each W In ActiveTargetBook.Windows
                             UI_ApplyWindowLevelState _
                                 ProcName:=ProcName, _
                                 TargetWindow:=W, _
@@ -1439,62 +1565,10 @@ Private Function UI_ApplyExcelUIState( _
                                 FailureList:=FailureList, _
                                 CaptureFailureList:=CaptureFailureList
                         Next W
+                    End If
 
-                Case UI_TargetActiveWindow
-
-                    'The active window only, when one exists
-                        Set ActiveTargetWindow = Application.ActiveWindow
-
-                        If ActiveTargetWindow Is Nothing Then
-                            UI_RuntimeHandleFailure _
-                                ProcName, LogFailures, Succeeded, FailureCount, _
-                                FailureList, CaptureFailureList, "TargetScope", _
-                                "active Excel window is unavailable"
-                        Else
-                            UI_ApplyWindowLevelState _
-                                ProcName:=ProcName, _
-                                TargetWindow:=ActiveTargetWindow, _
-                                DoHeadings:=DoHeadings, _
-                                ShowHeadings:=ShowHeadings, _
-                                DoWorkbookTabs:=DoWorkbookTabs, _
-                                ShowWorkbookTabs:=ShowWorkbookTabs, _
-                                DoGridlines:=DoGridlines, _
-                                ShowGridlines:=ShowGridlines, _
-                                LogFailures:=LogFailures, _
-                                Succeeded:=Succeeded, _
-                                FailureCount:=FailureCount, _
-                                FailureList:=FailureList, _
-                                CaptureFailureList:=CaptureFailureList
-                        End If
-
-                Case UI_TargetActiveWorkbookWindows
-
-                    'Every window belonging to the active workbook
-                        Set ActiveTargetBook = Application.ActiveWorkbook
-
-                        If ActiveTargetBook Is Nothing Then
-                            UI_RuntimeHandleFailure _
-                                ProcName, LogFailures, Succeeded, FailureCount, _
-                                FailureList, CaptureFailureList, "TargetScope", _
-                                "active workbook is unavailable"
-                        Else
-                            For Each W In ActiveTargetBook.Windows
-                                UI_ApplyWindowLevelState _
-                                    ProcName:=ProcName, _
-                                    TargetWindow:=W, _
-                                    DoHeadings:=DoHeadings, _
-                                    ShowHeadings:=ShowHeadings, _
-                                    DoWorkbookTabs:=DoWorkbookTabs, _
-                                    ShowWorkbookTabs:=ShowWorkbookTabs, _
-                                    DoGridlines:=DoGridlines, _
-                                    ShowGridlines:=ShowGridlines, _
-                                    LogFailures:=LogFailures, _
-                                    Succeeded:=Succeeded, _
-                                    FailureCount:=FailureCount, _
-                                    FailureList:=FailureList, _
-                                    CaptureFailureList:=CaptureFailureList
-                            Next W
-                        End If
+                Case Else
+                'Apply nothing for any other scope; ValidTargetScope already refused it
 
             End Select
         End If
@@ -1502,7 +1576,7 @@ Private Function UI_ApplyExcelUIState( _
 '------------------------------------------------------------------------------
 ' APPLY TITLE-BAR STATE
 '------------------------------------------------------------------------------
-    'Apply the frame state; TargetScope never affects the main window
+    'Apply the frame state; TargetScope never affects the title bar
         If ValidTitleBar And TitleBar <> UI_LeaveUnchanged Then
             ShowFlag = UI_VisibilityToBoolean(TitleBar)
 
@@ -1514,9 +1588,9 @@ Private Function UI_ApplyExcelUIState( _
         End If
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Leave the quiet scope exactly as it was entered
         UI_RuntimeEndQuietUpdate _
             OldScreenUpdating:=OldScreenUpdating, _
@@ -1529,16 +1603,15 @@ Safe_Exit:
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Record the unexpected failure, then restore ScreenUpdating via Safe_Exit
         UI_RuntimeHandleFailure _
             ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
             CaptureFailureList, "Unexpected", UI_RuntimeBuildErrorText
 
-        Resume Safe_Exit
+        Resume SafeExit
 
 End Function
-
 
 Private Sub UI_ApplyWindowLevelState( _
     ByVal ProcName As String, _
@@ -1555,8 +1628,8 @@ Private Sub UI_ApplyWindowLevelState( _
     ByRef FailureList As Variant, _
     ByVal CaptureFailureList As Boolean)
 '
-'==============================================================================
-' UI_ApplyWindowLevelState
+'------------------------------------------------------------------------------
+'                          APPLY STATE TO ONE WINDOW
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Applies the requested managed Window properties to one resolved Excel
@@ -1591,7 +1664,7 @@ Private Sub UI_ApplyWindowLevelState( _
 '     Standard structured-result buffers, updated in place.
 '
 ' RETURNS
-'   None.
+'   Nothing
 '
 ' BEHAVIOR
 '   - Writes only the requested properties.
@@ -1612,31 +1685,32 @@ Private Sub UI_ApplyWindowLevelState( _
 '   - UI_RuntimeBuildWindowLabel
 '   - UI_RuntimeBuildErrorText
 '
-' CALLED FROM
-'   - UI_ApplyExcelUIState
-'
 ' NOTES
 '   Handling errors here rather than letting them reach the caller is what
 '   keeps the documented best-effort contract true across a multi-window pass.
-'   The caller's handler ends in Resume Safe_Exit, so an error escaping this
+'   The caller's handler ends in Resume SafeExit, so an error escaping this
 '   procedure would abandon every window still to be visited.
+'
+' CALLED FROM
+'   - UI_ApplyExcelUIState
 '
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim Msg                 As String          'Per-property failure reason
-    Dim WindowLabel         As String          'Diagnostic label for this window
+    Const PROC_NAME As String = "M_EXCEL_UI.UI_ApplyWindowLevelState"
+
+    Dim Msg         As String   'Per-property failure reason
+    Dim WindowLabel As String   'Diagnostic label for this window
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Contain unexpected errors here so the caller's enumeration survives them
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Build the label once. Reading Window.Caption while composing each failure
     'message would put a raising read inside the failure path itself.
@@ -1688,16 +1762,16 @@ Private Sub UI_ApplyWindowLevelState( _
         End If
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Sub
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Record one entry against this window and return normally, so the caller
     'continues with the windows that follow
         UI_RuntimeHandleFailure _
@@ -1705,17 +1779,16 @@ Err_Handler:
             CaptureFailureList, _
             "Window [" & WindowLabel & "]", UI_RuntimeBuildErrorText
 
-        Resume Safe_Exit
+        Resume SafeExit
 
 End Sub
-
 
 Private Function UI_IsValidTargetScope( _
     ByVal TargetScope As UIWindowTargetScope) _
     As Boolean
 '
-'==============================================================================
-' UI_IsValidTargetScope
+'------------------------------------------------------------------------------
+'                            VALIDATE TARGET SCOPE
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Validates a UIWindowTargetScope value defensively.
@@ -1744,8 +1817,7 @@ Private Function UI_IsValidTargetScope( _
 '
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' VALIDATE
@@ -1758,13 +1830,12 @@ Private Function UI_IsValidTargetScope( _
 
 End Function
 
-
 Private Function UI_IsValidVisibility( _
     ByVal Visibility As UIVisibility) _
     As Boolean
 '
-'==============================================================================
-' UI_IsValidVisibility
+'------------------------------------------------------------------------------
+'                          VALIDATE VISIBILITY VALUE
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Validates a UIVisibility value defensively.
@@ -1794,8 +1865,7 @@ Private Function UI_IsValidVisibility( _
 '
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' VALIDATE
@@ -1808,13 +1878,12 @@ Private Function UI_IsValidVisibility( _
 
 End Function
 
-
 Private Function UI_VisibilityToBoolean( _
     ByVal Visibility As UIVisibility) _
     As Boolean
 '
-'==============================================================================
-' UI_VisibilityToBoolean
+'------------------------------------------------------------------------------
+'                        CONVERT VISIBILITY TO BOOLEAN
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Converts UI_Show or UI_Hide to a Boolean visible state.
@@ -1839,8 +1908,7 @@ Private Function UI_VisibilityToBoolean( _
 '
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' CONVERT

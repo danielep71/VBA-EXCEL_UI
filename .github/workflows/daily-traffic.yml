@@ -1,0 +1,331 @@
+name: Daily traffic export
+
+# Reads the GitHub traffic API for this repository once a day and appends the
+# snapshot to CSV files on the orphan traffic-history branch, which the first
+# run creates. It also writes data/badges/clones.json, visitors.json and
+# visits.json there: shields.io endpoint files that the README badges read,
+# since the repository is public.
+#
+# Data retention
+#   GitHub keeps traffic data for 14 days only; this workflow keeps a longer
+#   history. The traffic-history branch is readable by anyone who can read the
+#   repository. It holds the aggregate counts GitHub already shows to
+#   repository administrators (views, clones, referrers, popular paths) and
+#   nothing that identifies an individual visitor.
+#
+# Credentials
+#   The traffic API needs Administration: read, which the workflow token
+#   cannot have. A dedicated GitHub App grants it: its client ID
+#   (vars.TRAFFIC_APP_CLIENT_ID) and private key
+#   (secrets.TRAFFIC_APP_PRIVATE_KEY) belong to the analytics environment.
+#   Only the token step receives the key, and only the fetch step receives the
+#   short-lived installation token, which is revoked when the job ends. Never
+#   replace the App with a personal access token.
+#
+# Scope
+#   This is repository analytics, not CI. It builds nothing and runs no tests,
+#   so the analytics token is never available to a job that executes
+#   repository code. The checkout keeps no credentials: the workflow token
+#   reaches git only in the push to traffic-history, as a masked header on that
+#   one command. It runs only from the default branch.
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-traffic-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  traffic:
+    name: Export GitHub traffic
+    # A manual run can select any branch; run only the default branch's copy.
+    if: github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    environment: analytics
+
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Prepare the traffic-history branch
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git ls-remote --exit-code --heads origin traffic-history; then
+            git fetch origin traffic-history:traffic-history
+          else
+            status=$?
+            if [ "$status" -ne 2 ]; then exit "$status"; fi
+          fi
+
+          if git show-ref --verify --quiet refs/heads/traffic-history; then
+            git checkout traffic-history
+          else
+            git checkout --orphan traffic-history
+            git rm -rf --quiet . || true
+          fi
+
+          mkdir -p data
+
+      - name: Check the traffic App configuration
+        shell: bash
+        env:
+          CLIENT_ID: ${{ vars.TRAFFIC_APP_CLIENT_ID }}
+          HAS_KEY: ${{ secrets.TRAFFIC_APP_PRIVATE_KEY != '' }}
+        run: |
+          if [ -z "$CLIENT_ID" ] || [ "$HAS_KEY" != "true" ]; then
+            echo "::error::TRAFFIC_APP_CLIENT_ID or TRAFFIC_APP_PRIVATE_KEY is not set in the analytics environment (see SECURITY.md)"
+            exit 1
+          fi
+
+      - name: Create the traffic App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.TRAFFIC_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TRAFFIC_APP_PRIVATE_KEY }}
+          permission-administration: read
+
+      - name: Fetch the traffic API data
+        shell: bash
+        env:
+          TRAFFIC_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${TRAFFIC_TOKEN:-}" ]; then
+            echo "::error::No traffic App installation token; check the App installation and the analytics environment."
+            exit 1
+          fi
+
+          BASE_URL="https://api.github.com/repos/$REPO"
+
+          api_get() {
+            local label="$1"
+            local url="$2"
+            local output="$3"
+            local status
+
+            status=$(curl -sS -L --retry 5 --retry-max-time 300 --max-time 60 --connect-timeout 15 --retry-connrefused \
+              -o "$output" \
+              -w "%{http_code}" \
+              -H "Authorization: Bearer $TRAFFIC_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "$url")
+
+            if [ "$status" -lt 200 ] || [ "$status" -ge 300 ]; then
+              echo "::error::$label failed with HTTP $status"
+              head -c 2000 "$output" || true
+              echo
+              exit 1
+            fi
+          }
+
+          date -u +%Y-%m-%dT%H:%M:%S+00:00 > "$RUNNER_TEMP/traffic-snapshot-time"
+          api_get "Page views" "$BASE_URL/traffic/views?per=day" "$RUNNER_TEMP/views.json"
+          api_get "Clones" "$BASE_URL/traffic/clones?per=day" "$RUNNER_TEMP/clones.json"
+          api_get "Top referrers" "$BASE_URL/traffic/popular/referrers" "$RUNNER_TEMP/referrers.json"
+          api_get "Popular paths" "$BASE_URL/traffic/popular/paths" "$RUNNER_TEMP/paths.json"
+          api_get "Repository metadata" "$BASE_URL" "$RUNNER_TEMP/repo.json"
+
+      - name: Build the CSV history and the badge files
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cat > "$RUNNER_TEMP/build-traffic.py" << 'PY'
+          import csv
+          import json
+          import os
+          import sys
+          from datetime import datetime
+
+          TEMP = sys.argv[1]
+
+          def load_json(name):
+              with open(os.path.join(TEMP, name), encoding="utf-8") as handle:
+                  return json.load(handle)
+
+          def read_csv(path):
+              if not os.path.exists(path):
+                  return []
+              with open(path, newline="", encoding="utf-8") as handle:
+                  return list(csv.DictReader(handle))
+
+          def write_csv(path, rows, fields):
+              os.makedirs(os.path.dirname(path), exist_ok=True)
+              with open(path, "w", newline="", encoding="utf-8") as handle:
+                  writer = csv.DictWriter(handle, fieldnames=fields)
+                  writer.writeheader()
+                  for row in rows:
+                      writer.writerow({field: row.get(field, "") for field in fields})
+
+          def to_int(value):
+              try:
+                  return int(value)
+              except (TypeError, ValueError):
+                  return 0
+
+          def upsert(path, new_rows, fields, key):
+              new_keys = {str(row[key]) for row in new_rows}
+              kept = [row for row in read_csv(path) if row.get(key) and row[key] not in new_keys]
+              rows = sorted(kept + new_rows, key=lambda row: str(row[key]))
+              write_csv(path, rows, fields)
+
+          def replace_snapshot(path, snapshot_date, items, fields, name_field):
+              kept = [row for row in read_csv(path) if row.get("snapshot_date") != snapshot_date]
+              new_rows = []
+              for rank, item in enumerate(items, start=1):
+                  row = {
+                      "snapshot_date": snapshot_date,
+                      "rank": rank,
+                      name_field: item.get(name_field, ""),
+                      "count": to_int(item.get("count")),
+                      "uniques": to_int(item.get("uniques")),
+                  }
+                  if "title" in fields:
+                      row["title"] = item.get("title", "")
+                  new_rows.append(row)
+              rows = kept + new_rows
+              rows.sort(key=lambda row: (row.get("snapshot_date", ""), to_int(row.get("rank"))))
+              write_csv(path, rows, fields)
+
+          views = load_json("views.json")
+          clones = load_json("clones.json")
+          referrers = load_json("referrers.json")
+          paths = load_json("paths.json")
+          repo = load_json("repo.json")
+
+          if "views" not in views or "count" not in views:
+              raise RuntimeError("Unexpected views API response")
+          if "clones" not in clones or "count" not in clones:
+              raise RuntimeError("Unexpected clones API response")
+          if not isinstance(referrers, list) or not isinstance(paths, list):
+              raise RuntimeError("Unexpected referrers or popular paths API response")
+          if "stargazers_count" not in repo:
+              raise RuntimeError("Unexpected repository metadata API response")
+
+          with open(os.path.join(TEMP, "traffic-snapshot-time"), encoding="utf-8") as handle:
+              now = datetime.fromisoformat(handle.read().strip())
+          snapshot_datetime = now.isoformat(timespec="seconds")
+          snapshot_date = now.date().isoformat()
+
+          # A newer concurrent snapshot wins; do not replace its observations.
+          if any(row.get("snapshot_datetime_utc", "") > snapshot_datetime
+                 for row in read_csv("data/traffic.csv")):
+              print("Keeping the newer concurrent snapshot")
+              raise SystemExit(0)
+
+          upsert(
+              "data/traffic.csv",
+              [{
+                  "snapshot_date": snapshot_date,
+                  "snapshot_datetime_utc": snapshot_datetime,
+                  "views_14d": to_int(views.get("count")),
+                  "unique_views_14d": to_int(views.get("uniques")),
+                  "clones_14d": to_int(clones.get("count")),
+                  "unique_clones_14d": to_int(clones.get("uniques")),
+                  "stars": to_int(repo.get("stargazers_count")),
+                  "forks": to_int(repo.get("forks_count")),
+                  "watchers": to_int(repo.get("subscribers_count")),
+                  "open_issues": to_int(repo.get("open_issues_count")),
+              }],
+              ["snapshot_date", "snapshot_datetime_utc", "views_14d", "unique_views_14d",
+               "clones_14d", "unique_clones_14d", "stars", "forks", "watchers", "open_issues"],
+              "snapshot_date",
+          )
+
+          daily = {}
+          for source, count_field, unique_field in (
+                  (views.get("views", []), "views", "unique_views"),
+                  (clones.get("clones", []), "clones", "unique_clones")):
+              for item in source:
+                  day = str(item.get("timestamp", ""))[:10]
+                  if not day:
+                      continue
+                  row = daily.setdefault(day, {"date": day, "views": 0, "unique_views": 0,
+                                               "clones": 0, "unique_clones": 0})
+                  row[count_field] = to_int(item.get("count"))
+                  row[unique_field] = to_int(item.get("uniques"))
+          upsert("data/traffic_daily.csv", list(daily.values()),
+                 ["date", "views", "unique_views", "clones", "unique_clones"], "date")
+
+          replace_snapshot("data/referrers.csv", snapshot_date, referrers,
+                           ["snapshot_date", "rank", "referrer", "count", "uniques"], "referrer")
+          replace_snapshot("data/popular_paths.csv", snapshot_date, paths,
+                           ["snapshot_date", "rank", "path", "title", "count", "uniques"], "path")
+
+          # README badges, as shields.io endpoint files:
+          #   clones    every clone in the daily history since tracking began
+          #   visitors  unique visitors over GitHub's rolling 14 days, from
+          #             today's snapshot (daily uniques cannot be summed into
+          #             a unique count)
+          #   visits    daily unique visitors summed since tracking began; a
+          #             visitor counts once for each day they visit
+          def compact(value):
+              if value >= 1000000:
+                  return f"{value / 1000000:.1f}M".replace(".0M", "M")
+              if value >= 1000:
+                  return f"{value / 1000:.1f}k".replace(".0k", "k")
+              return str(value)
+
+          def write_badge(name, label, value):
+              os.makedirs("data/badges", exist_ok=True)
+              with open(f"data/badges/{name}.json", "w", encoding="utf-8") as handle:
+                  json.dump({"schemaVersion": 1, "label": label,
+                             "message": compact(value), "color": "217346"}, handle)
+                  handle.write("\n")
+
+          history = read_csv("data/traffic_daily.csv")
+          write_badge("clones", "clones", sum(to_int(row.get("clones")) for row in history))
+          write_badge("visits", "visits", sum(to_int(row.get("unique_views")) for row in history))
+          write_badge("visitors", "visitors (14d)", to_int(views.get("uniques")))
+          PY
+          python3 "$RUNNER_TEMP/build-traffic.py" "$RUNNER_TEMP"
+
+      - name: Commit the traffic history
+        shell: bash
+        env:
+          PUSH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          auth="$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$auth"
+          for attempt in 1 2 3; do
+            git add data/
+            if ! git diff --cached --quiet; then
+              git commit -m "Update traffic history"
+            fi
+            if git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+                push origin HEAD:traffic-history; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::The traffic history push failed three times"
+              exit 1
+            fi
+            # Reset only this throwaway checkout and replay the same snapshot
+            # over the remote history; never force-push.
+            git fetch origin traffic-history
+            git reset --hard FETCH_HEAD
+            python3 "$RUNNER_TEMP/build-traffic.py" "$RUNNER_TEMP"
+          done

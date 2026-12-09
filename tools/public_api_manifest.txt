@@ -66,7 +66,9 @@ M_EXCEL_UI_RUNTIME	Function	UI_RuntimeTryGetBooleanProperty(ByVal Target As Obje
 M_EXCEL_UI_RUNTIME	Function	UI_RuntimeTryGetRibbonVisible(ByRef IsVisible As Boolean, ByRef FailMsg As String) As Boolean
 M_EXCEL_UI_RUNTIME	Function	UI_RuntimeTrySetBooleanPropertyIfNeeded(ByVal Target As Object, ByVal PropertyName As String, ByVal NewValue As Boolean, ByRef FailMsg As String) As Boolean
 M_EXCEL_UI_RUNTIME	Function	UI_RuntimeTrySetRibbonVisibleIfNeeded(ByVal IsVisible As Boolean, ByRef FailMsg As String) As Boolean
+M_EXCEL_UI_RUNTIME	Sub	UI_InternalInjectFailureListFirstAllocationFailure(ByVal FailNextFirstAllocation As Boolean)
 M_EXCEL_UI_RUNTIME	Sub	UI_InternalInjectFailureListGrowthFailure(ByVal FailNextGrowth As Boolean)
+M_EXCEL_UI_RUNTIME	Sub	UI_InternalInjectQuietUpdateFault(ByVal FaultKind As Long)
 M_EXCEL_UI_RUNTIME	Sub	UI_RuntimeBeginQuietUpdate(ByRef OldScreenUpdating As Boolean, ByRef QuietModeChanged As Boolean)
 M_EXCEL_UI_RUNTIME	Sub	UI_RuntimeClearResultBuffer(ByRef FailureCount As Long, ByRef FailureList As Variant, ByVal CaptureFailureList As Boolean)
 M_EXCEL_UI_RUNTIME	Sub	UI_RuntimeEndQuietUpdate(ByVal OldScreenUpdating As Boolean, ByVal QuietModeChanged As Boolean)
@@ -79,12 +81,17 @@ M_EXCEL_UI_SNAPSHOT	Sub	UI_SnapshotClear()
 M_EXCEL_UI_TITLEBAR	Function	UI_InternalIsFrameRefreshPending(ByVal TargetHwnd As LongPtr) As Boolean	Not (VBA7)#1 | VBA7#0
 M_EXCEL_UI_TITLEBAR	Function	UI_InternalIsTitleBarFrameAlive(ByVal TargetHwnd As LongPtr) As Boolean	Not (VBA7)#1 | VBA7#0
 M_EXCEL_UI_TITLEBAR	Function	UI_InternalMergeTitleBarStyleBits(ByVal CurrentStyle As LongPtr, ByVal OwnedStyleBits As LongPtr) As LongPtr	Not (VBA7)#1 | VBA7#0
+M_EXCEL_UI_TITLEBAR	Function	UI_InternalSimulateFrameGenerationReuse(ByVal TargetHwnd As LongPtr, ByVal PriorOwner As Object) As Boolean	Not (VBA7)#1 | VBA7#0
+M_EXCEL_UI_TITLEBAR	Function	UI_InternalTryReadFrameState(ByVal TargetHwnd As LongPtr, ByRef OwnedStyleBits As LongPtr, ByRef HasBaseline As Boolean, ByRef ComponentHidden As Boolean, ByRef RefreshPending As Boolean, ByRef LastWrittenBits As LongPtr) As Boolean	Not (VBA7)#1 | VBA7#0
+M_EXCEL_UI_TITLEBAR	Function	UI_TryGetActiveFramePair(ByRef WindowOut As Object, ByRef HwndOut As LongPtr, ByRef FailMsg As String) As Boolean	Not (VBA7)#1 | VBA7#0
 M_EXCEL_UI_TITLEBAR	Function	UI_TryGetActiveTitleBarHwnd(ByRef HwndOut As LongPtr, ByRef FailMsg As String) As Boolean	Not (VBA7)#1 | VBA7#0
 M_EXCEL_UI_TITLEBAR	Function	UI_TryGetTitleBarVisible(ByRef IsVisible As Boolean, ByRef FailMsg As String) As Boolean
 M_EXCEL_UI_TITLEBAR	Function	UI_TryGetTitleBarVisibleForHwnd(ByVal TargetHwnd As LongPtr, ByRef IsVisible As Boolean, ByRef FailMsg As String) As Boolean	Not (VBA7)#1 | VBA7#0
 M_EXCEL_UI_TITLEBAR	Function	UI_TrySetTitleBarVisibleForHwndIfNeeded(ByVal TargetHwnd As LongPtr, ByVal IsVisible As Boolean, ByRef FailMsg As String) As Boolean	Not (VBA7)#1 | VBA7#0
 M_EXCEL_UI_TITLEBAR	Function	UI_TrySetTitleBarVisibleIfNeeded(ByVal IsVisible As Boolean, ByRef FailMsg As String) As Boolean
+M_EXCEL_UI_TITLEBAR	Sub	UI_InternalInjectFramePairFault(ByVal FaultKind As Long)
 M_EXCEL_UI_TITLEBAR	Sub	UI_InternalInjectFrameRefreshFailure(ByVal FailNextRefresh As Boolean)
+M_EXCEL_UI_TITLEBAR	Sub	UI_InternalInjectWindowStyleFault(ByVal Operation As Long, ByVal FaultKind As Long, ByVal DllError As Long)
 M_EXCEL_UI_TITLEBAR	Sub	UI_InternalResetTitleBarBaseline()
 
 [baseline v1.1.2]

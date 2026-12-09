@@ -33,7 +33,7 @@ This guide covers installation, validation, upgrade, recovery, and removal of
 | Item | Requirement |
 |---|---|
 | Host | Desktop Microsoft Excel for Windows |
-| Office bitness | 64-bit Office is certified; 32-bit declarations compile but no release has been certified on 32-bit Office yet ([#51](https://github.com/danielep71/VBA-EXCEL_UI/issues/51)) |
+| Office bitness | 64-bit Office only. I certify releases on 64-bit Office and have no 32-bit host; the 32-bit declarations are kept and checked statically, but 32-bit Office is not certified ([#51](https://github.com/danielep71/VBA-EXCEL_UI/issues/51)) |
 | Version identity | Root `VERSION` file and the selected tag/commit |
 | Source policy | Exported repository source is authoritative |
 | Licence | MIT |
@@ -51,11 +51,11 @@ Windows Excel host and is tracked on the linked issue.
 
 | Area | v1.1.2 boundary | v1.1.3 branch state |
 |---|---|---|
-| Ribbon restore | A changed active window can make restore target the wrong window instead of failing closed. | Fail-closed restore merged and certified on Excel 16.0 build 20430 (64-bit); README and Wiki follow at release: [#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23) |
-| Title-bar identity | The retained Window and native handle were proved independently, without proving that they still form the captured pair. | Pairing correction merged; public-path no-write evidence and final documentation remain open: [#45](https://github.com/danielep71/VBA-EXCEL_UI/issues/45). |
-| Recycled hWnd | Equal owned style bits could let a recycled numeric handle retrieve stale registry state. | Retained-Window identity merged; the current test changes the stored numeric handle and does not prove unchanged-hWnd generation reuse: [#32](https://github.com/danielep71/VBA-EXCEL_UI/issues/32). |
-| Captionless baseline | A non-zero captionless baseline could bypass the all-zero recovery fallback. | Partial correction merged; any-bit tests still accept incomplete composite WS_CAPTION masks. Complete-mask correction and bounded negative-control evidence remain open: [#6](https://github.com/danielep71/VBA-EXCEL_UI/issues/6), [#66](https://github.com/danielep71/VBA-EXCEL_UI/issues/66). |
-| Self-test ownership | The tagged self-test can clear a snapshot it has just refused because the caller owns it. | Corrected on the release branch: [#43](https://github.com/danielep71/VBA-EXCEL_UI/issues/43) |
+| Ribbon restore | A changed active window can make restore target the wrong window instead of failing closed. | Fail-closed restore merged and certified on Excel 16.0 build 20430 (64-bit); README describes it as release-branch state, and the Wiki follows at release: [#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23) |
+| Title-bar identity | The retained Window and native handle were proved independently, without proving that they still form the captured pair. | Pairing correction merged and certified on Excel 16.0 build 20430 (64-bit), including untouched-frame evidence on every public refusal; closed: [#45](https://github.com/danielep71/VBA-EXCEL_UI/issues/45). |
+| Recycled hWnd | Equal owned style bits could let a recycled numeric handle retrieve stale registry state. | Retained-Window identity merged. The regression keeps the stored numeric handle and changes only the window generation, with equal-zero and equal-nonzero owned bits; certified on Excel 16.0 build 20430 (64-bit) on 2026-11-17; closed: [#32](https://github.com/danielep71/VBA-EXCEL_UI/issues/32). |
+| Captionless baseline | A non-zero captionless baseline could bypass the all-zero recovery fallback. | A visible baseline requires the complete `WS_CAPTION` mask (`WS_BORDER` and `WS_DLGFRAME`), not merely a non-zero owned-bit value or either one of the two bits. The show fallback, both show readbacks and the visibility readers test `(style And WS_CAPTION) = WS_CAPTION`. Certified on Excel on a candidate head (2026-11-27). The bounded negative control for the v1.1.2 condition passed ([#66](https://github.com/danielep71/VBA-EXCEL_UI/issues/66)); closed: [#6](https://github.com/danielep71/VBA-EXCEL_UI/issues/6). |
+| Self-test ownership | The tagged self-test can clear a snapshot it has just refused because the caller owns it. | The v1.1.2 refusal was incomplete. Corrected on the release branch at `32baef384ee306082483ea5dcaf40abfe3224118`: [#43](https://github.com/danielep71/VBA-EXCEL_UI/issues/43) |
 | Quiet-update ownership | A suppressed or ignored write can be recorded as an achieved transition. | Corrected on the release branch: [#26](https://github.com/danielep71/VBA-EXCEL_UI/issues/26) |
 
 <a id="deployment-model"></a>
@@ -80,6 +80,8 @@ or copied workbooks.
 
 ## 📂 Production source package
 
+<!-- generated:modules:production -->
+
 | Order | Repository source | VBE component | Responsibility |
 |---:|---|---|---|
 | 1 | `src/M_EXCEL_UI_RUNTIME.bas` | `M_EXCEL_UI_RUNTIME` | Host operations, diagnostics, result buffers, and quiet-update scope |
@@ -87,19 +89,35 @@ or copied workbooks.
 | 3 | `src/M_EXCEL_UI_SNAPSHOT.bas` | `M_EXCEL_UI_SNAPSHOT` | Snapshot state, capture/restore, and window identity |
 | 4 | `src/M_EXCEL_UI.bas` | `M_EXCEL_UI` | Public `UI_*` facade and targeting orchestration |
 
-Optional material is not part of the normal runtime unless stated otherwise:
+<!-- /generated:modules:production -->
 
-| Source | Purpose |
-|---|---|
-| `test/M_EXCEL_UI_REGRESSION_TESTS.bas` | Regression and release certification |
-| `demo/M_EXCEL_UI_DEMO.bas` | Demonstration actions |
-| `demo/M_DEMO_BUILDER.bas` | Demo worksheet construction |
-| `demo/M_DEMO_CLEANUP_TESTS.bas` | Excel harness for demo sheet reset and template cleanup (on `release/v1.1.3` only until v1.1.3 is released) |
+Optional material is not part of the normal runtime unless stated otherwise.
+The development configuration adds the test modules to the production
+package, and the demo configuration adds the demo modules; their Order
+continues the production import order:
 
-> [!CAUTION]
-> A `.frm` and its `.frx` companion are one logical component. Keep them in
-> the same directory during import, never import the `.frx` separately, and
-> never process it as text.
+<!-- generated:modules:development -->
+
+| Order | Repository source | VBE component | Responsibility |
+|---:|---|---|---|
+| 5 | `test/M_EXCEL_UI_TEST_HARNESS.bas` | `M_EXCEL_UI_TEST_HARNESS` | Shared test harness: assertions, state capture and cleanup, certification records, and evidence files |
+| 6 | `test/M_EXCEL_UI_TEST_RUNTIME.bas` | `M_EXCEL_UI_TEST_RUNTIME` | Runtime cases: visibility, structured results, target scope, failure list, and quiet-update scope |
+| 7 | `test/M_EXCEL_UI_TEST_SNAPSHOT.bas` | `M_EXCEL_UI_TEST_SNAPSHOT` | Snapshot cases, the snapshot-identity runner, and the Ribbon SDI probe |
+| 8 | `test/M_EXCEL_UI_TEST_TITLEBAR.bas` | `M_EXCEL_UI_TEST_TITLEBAR` | Title-bar cases, the title-bar pack, and the SDI title-bar identity runner |
+| 9 | `test/M_EXCEL_UI_TEST_ACHIEVED.bas` | `M_EXCEL_UI_TEST_ACHIEVED` | Achieved-state verification: write, settle, read back and compare for every managed element, with its fault seams |
+| 10 | `test/M_EXCEL_UI_TEST_CERTIFICATION.bas` | `M_EXCEL_UI_TEST_CERTIFICATION` | Release certification, the combined regression pack, and the certification cases |
+
+<!-- /generated:modules:development -->
+
+<!-- generated:modules:demo -->
+
+| Order | Repository source | VBE component | Responsibility |
+|---:|---|---|---|
+| 5 | `demo/M_EXCEL_UI_DEMO.bas` | `M_EXCEL_UI_DEMO` | Demonstration actions |
+| 6 | `demo/M_DEMO_BUILDER.bas` | `M_DEMO_BUILDER` | Demo worksheet construction |
+| 7 | `demo/M_DEMO_CLEANUP_TESTS.bas` | `M_DEMO_CLEANUP_TESTS` | Excel harness for demo sheet reset and template cleanup |
+
+<!-- /generated:modules:demo -->
 
 ---
 
@@ -116,7 +134,7 @@ Optional material is not part of the normal runtime unless stated otherwise:
 
 1. Open the destination workbook or add-in and press `Alt+F11`.
 2. Select the intended project in Project Explorer.
-3. Use **File → Import File…** for exported modules, classes, and forms.
+3. Use **File → Import File…** for each exported `.bas` module.
 4. Confirm component names match the repository source.
 5. Run **Debug → Compile VBAProject**.
 6. Save in a macro-capable format such as `.xlsm`, `.xlsb`, or `.xlam`
@@ -124,8 +142,8 @@ Optional material is not part of the normal runtime unless stated otherwise:
 7. Close and reopen the host before the clean-session smoke test.
 
 Do not paste source into arbitrarily named modules when an exported component is
-available. VBE attributes, component identity, form resources, and line endings
-are part of a reproducible source installation.
+available. VBE attributes, component identity, and line endings are part of a
+reproducible source installation.
 
 From a clone of the repository on Windows, `tools\Sync-EXCEL_UI-VBA.cmd`
 imports the modules of one configuration (production, development or demo)
@@ -142,13 +160,14 @@ saved. Compile afterwards as in step 5. See
 A successful import is not sufficient evidence that the installation is correct.
 
 `Test_EXCEL_UI_RunReleaseCertification` is defined in
-`test/M_EXCEL_UI_REGRESSION_TESTS.bas`; it is not part of the four-module
-production package. Before release or production certification, import that
-regression module from the **same tag or commit** as the production modules,
-compile the complete VBA project, and then run the certification procedure. If
-the destination workbook is not intended to retain test code, capture the
-result, remove the regression module afterward, recompile, and repeat the
-public-API smoke test.
+`test/M_EXCEL_UI_TEST_CERTIFICATION.bas`, one of the six test modules of the
+development configuration above; none of them is part of the four-module
+production package. Before release or production certification, import all six
+test modules from the **same tag or commit** as the production modules, in the
+order above, compile the complete VBA project, and then run the certification
+procedure. If the destination workbook is not intended to retain test code,
+capture the result, remove the test modules afterward, recompile, and repeat
+the public-API smoke test.
 
 - Run `Test_EXCEL_UI_RunReleaseCertification` for production/release validation.
 - Treat any incomplete, skipped, failed, or cleanup-failed unit as not passing.
@@ -184,11 +203,13 @@ Before upgrading:
 1. read the complete version-to-version changelog;
 2. back up the host and export any local modifications;
 3. stop or clean up active component state;
-4. identify every required production component;
-5. decide whether stored configuration or generated assets are compatible.
+4. identify every required production component.
 
 - Replace all four production modules together from the same tag.
-- Re-import the matching optional regression module when validating an upgrade.
+- Re-import the matching optional test modules when validating an upgrade.
+  Remove `M_EXCEL_UI_REGRESSION_TESTS` first if the project still holds it:
+  the six test modules replace it and declare the same runners, so the
+  project does not compile while both are present.
 - Review newly observable diagnostics and recovery behavior even when public signatures are unchanged.
 - Never restore per-window state by collection index or reuse a stale snapshot as current authority.
 
@@ -203,9 +224,9 @@ while leaving old code active.
 2. Return the Excel UI to a recoverable visible state and clear any snapshot.
 3. Remove the legacy `M_EXCEL_UI` module completely.
 4. Import all four current production modules from one tag or commit.
-5. Compile, import the matching regression module for validation, and run the
+5. Compile, import the matching test modules for validation, and run the
    complete certification sequence.
-6. Remove the regression module afterward when the production workbook should
+6. Remove the test modules afterward when the production workbook should
    contain only the four supported runtime modules, then compile once more.
 
 After replacement, compile and repeat the full installation validation. Do not
@@ -247,14 +268,12 @@ must therefore coordinate ownership explicitly.
 
 | Symptom | Check |
 |---|---|
-| Compile error or missing procedure | Confirm every required component was imported from one version and optional dependencies are present. |
+| Compile error or missing procedure | Confirm all four production modules were imported from one version, and the regression or demo modules from that same version when they are present. |
 | Ambiguous name | Remove duplicate/legacy modules; do not paste new source beside old components. |
-| Form missing controls or corrupt UI | Re-import the `.frm` with its exact adjacent `.frx`. |
-| Behavior differs by workbook | Check caller, active-object, settings namespace, references, locale, and date-system assumptions. |
+| Behavior differs by workbook | Check which window was active and which `UIWindowTargetScope` the call used: all windows, the active window, or the active workbook's windows. |
 | 32/64-bit failure | Confirm the tested Office bitness and conditional WinAPI declarations. |
 | Excel left altered after failure | Run the documented recovery/cleanup path; do not blindly force global state. |
 | Security warning | Verify source origin, signature/hash where provided, trusted location policy, and macro settings. |
-| Output differs from reference | Confirm exact version, inputs, parameterization, tolerance, environment, and reference independence. |
 
 If recovery is uncertain, save user data separately, close Excel, reopen a clean
 session, and reproduce with a minimal sanitized workbook before changing code.
@@ -269,10 +288,13 @@ Report suspected vulnerabilities privately under [SECURITY.md](SECURITY.md).
 2. Remove all four production modules and optional demo/test modules.
 3. Compile the remaining project and reopen Excel to confirm the normal shell is visible.
 
-Removing files does not automatically remove workbook formulas, Ribbon XML,
-registry settings, trusted-location configuration, cached add-ins, shortcuts,
-scheduled callbacks, or other integrations. Remove only state the component
-owns and document anything intentionally retained.
+The production modules write no files, registry settings or workbook content.
+Their only state is the in-memory snapshot and the UI state of the running Excel
+instance, which steps 1 and 3 return to normal. The certification module writes
+its evidence to `%TEMP%\EXCEL_UI_certification_*`; delete those files if you
+do not keep them. Removing the modules does not undo trusted-location, add-in
+or macro-security settings you changed to install them; revert those separately
+if you no longer need them.
 
 ---
 
@@ -293,7 +315,8 @@ owns and document anything intentionally retained.
 
 - [README.md](README.md) — capabilities, requirements, and public API
 - [CHANGELOG.md](CHANGELOG.md) — version history and compatibility
-- [CONTRIBUTING.md](CONTRIBUTING.md) — source and validation standards
+- [CONTRIBUTING.md](CONTRIBUTING.md) — contribution and validation standards
+- [docs/VBA_HOUSE_STYLE.md](docs/VBA_HOUSE_STYLE.md) — source standards
 - [RELEASING.md](RELEASING.md) — release and provenance procedure
 - [SECURITY.md](SECURITY.md) — private vulnerability reporting
 - [LICENSE](LICENSE) — MIT licence terms

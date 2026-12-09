@@ -15,11 +15,27 @@ from collections.abc import Callable
 from typing import Any
 from unittest.mock import patch
 
-from gate_fixture import GateTestCase, check_repo, reformat, vba_api, wiki_badges
+from gate_fixture import (
+    PLANT,
+    PLANT_PATH,
+    GateTestCase,
+    check_repo,
+    house_rules_fixtures,
+    house_style,
+    planted_module,
+    reformat,
+    vba_api,
+    vba_house_rules,
+    wiki_badges,
+)
 
 RUNTIME = "src/M_EXCEL_UI_RUNTIME.bas"
-TESTS = "test/M_EXCEL_UI_REGRESSION_TESTS.bas"
+UI = "src/M_EXCEL_UI.bas"
+TESTS = "test/M_EXCEL_UI_TEST_HARNESS.bas"
+TITLEBAR_TESTS = "test/M_EXCEL_UI_TEST_TITLEBAR.bas"
+CERTIFICATION_TESTS = "test/M_EXCEL_UI_TEST_CERTIFICATION.bas"
 BUILDER = "demo/M_DEMO_BUILDER.bas"
+DEMO = "demo/M_EXCEL_UI_DEMO.bas"
 WORKFLOW = ".github/workflows/static-checks.yml"
 RULE = "'" + "=" * 78 + "\r\n"
 NEVER = re.compile(r"(?!)")
@@ -63,12 +79,25 @@ class ModuleInventory(GateTestCase):
 
     def test_fails_on_an_undocumented_production_module(self) -> None:
         self.repo.write("src/M_EXCEL_UI_EXTRA.bas", 'Attribute VB_Name = "M_EXCEL_UI_EXTRA"\r\n')
-        self.assertFails("src/M_EXCEL_UI_EXTRA.bas: production module is not in EXPECTED_PRODUCTION_MODULES",
+        self.assertFails("src/M_EXCEL_UI_EXTRA.bas: production module is not in the production configuration",
                          "src/M_EXCEL_UI_EXTRA.bas: production module in no public API section")
 
     def test_fails_on_a_documented_production_module_that_is_not_tracked(self) -> None:
         self.repo.remove("src/M_EXCEL_UI_SNAPSHOT.bas")
-        self.assertFails("src/M_EXCEL_UI_SNAPSHOT.bas: listed in EXPECTED_PRODUCTION_MODULES but not tracked")
+        self.assertFails("src/M_EXCEL_UI_SNAPSHOT.bas: listed in the production configuration of "
+                         "tools/vba-projects.json but not tracked")
+
+    def test_fails_when_the_installation_import_order_differs_from_the_manifest(self) -> None:
+        self.repo.replace("INSTALLATION.md", "| 1 | `src/M_EXCEL_UI_RUNTIME.bas`", "| 1 | `src/M_EXCEL_UI.bas`")
+        self.assertFails("INSTALLATION.md: the production import order is src/M_EXCEL_UI.bas, ")
+
+    def test_fails_when_the_installation_import_order_is_not_generated(self) -> None:
+        self.repo.replace("INSTALLATION.md", "<!-- generated:modules:production -->\n", "")
+        self.assertFails("INSTALLATION.md: no generated:modules:production block")
+
+    def test_fails_when_the_manifest_cannot_be_read(self) -> None:
+        self.repo.write("tools/vba-projects.json", "{ not json\n")
+        self.assertFails("tools/vba-projects.json is not valid JSON")
 
 
 class VbaProjectManifest(GateTestCase):
@@ -118,6 +147,20 @@ class VbaProjectManifest(GateTestCase):
         self.assertFails("document_modules must be an empty list",
                          "configuration 'demo' has no list of module paths",
                          f"{BUILDER}: tracked module is in no configuration")
+
+    def test_fails_on_a_missing_or_unusable_module_description(self) -> None:
+        def change(manifest: dict[str, Any]) -> None:
+            del manifest["module_descriptions"][TESTS]
+            manifest["module_descriptions"][RUNTIME] = "Host | operations"
+            manifest["module_descriptions"]["src/M_GONE.bas"] = "Gone"
+        self.edit(change)
+        self.assertFails(f"module_descriptions has no description for {TESTS}",
+                         f"the description of {RUNTIME} must be one line without '|'",
+                         "module_descriptions describes src/M_GONE.bas, which no configuration lists")
+
+    def test_fails_when_module_descriptions_is_not_a_map(self) -> None:
+        self.edit(lambda m: m.update(module_descriptions=[]))
+        self.assertFails("module_descriptions must map each module path to its description")
 
     def test_fails_on_an_invalid_pattern(self) -> None:
         self.edit(lambda m: m["project_name_patterns"].append("^M_("))
@@ -209,6 +252,16 @@ class HouseLabels(GateTestCase):
         self.repo.replace(RUNTIME, "\r\nEnd Sub\r\n", "\r\nBogus_Label:\r\nEnd Sub\r\n")
         self.assertFails("non-house label 'Bogus_Label'")
 
+    def test_fails_on_the_spelling_of_the_other_state_of_the_style(self) -> None:
+        other = house_style.labels(not house_style.HOUSE_STYLE_ACTIVE)
+        self.repo.replace(RUNTIME, "\r\nEnd Sub\r\n", f"\r\n{other.handler}:\r\nEnd Sub\r\n")
+        self.assertFails(f"non-house label '{other.handler}'")
+
+    def test_the_vocabulary_follows_the_switch(self) -> None:
+        # The tree speaks one vocabulary; the other state of the switch must reject it.
+        with patch.object(house_style, "HOUSE_STYLE_ACTIVE", not house_style.HOUSE_STYLE_ACTIVE):
+            self.assertFails("non-house label")
+
 
 class VbaAnalyzer(GateTestCase):
     check = "VBA analyzer"
@@ -232,10 +285,358 @@ class VbaAnalyzerSelfTest(GateTestCase):
             self.assertFails("unresolved direct call")
 
 
-# TitleBarControlRegression, WinApiErrorCapture and DemoCleanupRegression are
-# not on main: their checks guard VBA corrections that exist only on
-# release/v1.1.3 (#66, #27, #70, #71). They return with those checks when the
-# release merges.
+class VbaSyntax(GateTestCase):
+    check = "VBA syntax"
+    END_SUB = "\r\nEnd Sub\r\n"
+
+    def test_passes_on_the_current_tree(self) -> None:
+        self.assertPasses()
+
+    def test_fails_on_a_parenthesis_that_nothing_opened(self) -> None:
+        self.repo.replace(TESTS, "            FindingSummary:=FindingSummary\r\n",
+                          "            FindingSummary:=FindingSummary)\r\n")
+        self.assertFails(f"{TESTS}:", "TST_CertComposeEvidence: parentheses: "
+                         "a closing parenthesis has no opening parenthesis",
+                         "FindingSummary:=FindingSummary)")
+
+    def test_fails_when_a_long_takes_a_longptr_expression(self) -> None:
+        self.repo.replace(TITLEBAR_TESTS,
+                          "    Dim FixtureOwned        As LongPtr         'Owned bits the fixture writes",
+                          "    Dim FixtureOwned        As Long            'Owned bits the fixture writes")
+        self.repo.replace(TITLEBAR_TESTS, "                    FixtureOwned = TST_WS_BORDER\r\n",
+                          "                    FixtureOwned = EntryStyle And TST_TITLEBAR_OWNED_MASK\r\n")
+        found = self.assertFails(f"{TITLEBAR_TESTS}:", "vba7-x64: TST_Case_TitleBarVisibilityRequiresCompleteCaption: ",
+                                 "longptr-assignment: FixtureOwned is declared Long but the expression "
+                                 "reads EntryStyle, a LongPtr")
+        self.assertFalse([f for f in found if "legacy-x86" in f or "vba7-x86" in f], found)
+
+    def test_fails_when_a_block_is_closed_twice(self) -> None:
+        self.repo.replace(RUNTIME, self.END_SUB, "\r\n    End If" + self.END_SUB)
+        self.assertFails(f"{RUNTIME}:", "blocks: End If has no open If")
+
+    def test_fails_when_only_the_legacy_arm_loses_its_end_if(self) -> None:
+        text = self.repo.read_bytes(RUNTIME).decode("ascii")
+        arms = ("#If VBA7 Then\r\n    If True Then\r\n    End If\r\n#Else\r\n    If True Then\r\n#End If\r\n")
+        end = text.index(self.END_SUB)
+        self.repo.write(RUNTIME, (text[:end] + "\r\n" + arms.rstrip("\r\n") + text[end:]).encode("ascii"))
+        found = self.assertFails("legacy-x86: ", "blocks: If opened at line")
+        self.assertFalse([f for f in found if "vba7-" in f], found)
+
+    def test_fails_on_too_many_line_continuations(self) -> None:
+        call = "    Debug.Print 1" + " _\r\n        + 1" * 25
+        self.repo.replace(RUNTIME, self.END_SUB, "\r\n" + call + self.END_SUB)
+        self.assertFails(f"{RUNTIME}:", "continuations: 25 line continuations; VBA allows at most 24")
+
+    def test_fails_on_a_procedure_whose_active_code_reaches_64_kb(self) -> None:
+        self.repo.replace(RUNTIME, self.END_SUB, '\r\n    Debug.Print "' + "x" * 65536 + '"' + self.END_SUB)
+        self.assertFails(f"{RUNTIME}:", "procedure-size: ", "bytes of active code; VBA limits the compiled procedure")
+
+    def test_passes_when_the_bytes_of_a_procedure_are_comments(self) -> None:
+        self.repo.replace(RUNTIME, self.END_SUB, "".join(f"\r\n    '{'c' * 140}" for _ in range(500)) + self.END_SUB)
+        self.assertPasses()
+
+    def test_fails_when_a_long_goes_to_a_byref_longptr(self) -> None:
+        planted = ("\r\n    Dim Small As Integer\r\n    UI_FixtureCount Small\r\nEnd Sub\r\n"
+                   "Private Sub UI_FixtureCount(ByRef Total As Long)\r\nEnd Sub\r\n")
+        self.repo.replace(RUNTIME, self.END_SUB, planted)
+        self.assertFails(f"{RUNTIME}:", "byref-type: Small is declared Integer but UI_FixtureCount takes Total "
+                         "ByRef As Long")
+
+    def test_fails_on_a_conditional_directive_that_cannot_be_read(self) -> None:
+        self.repo.replace(RUNTIME, self.END_SUB, "\r\n#If UnknownHost Then\r\n#End If" + self.END_SUB)
+        self.assertFails(f"{RUNTIME}:", "unreadable: the conditional compilation could not be read")
+
+    def test_fails_when_the_fixtures_stop_detecting_a_stray_parenthesis(self) -> None:
+        with patch("vba_syntax_fixtures.findings", return_value=([], {})):
+            self.assertFails("#203 fixture a closing parenthesis nothing opened is rejected (FindingSummary)")
+
+    def test_fails_when_no_procedure_is_read(self) -> None:
+        with patch("vba_syntax.Reader.open_procedure"):
+            self.assertFails("no procedure was read")
+
+
+class TitleBarControlRegression(GateTestCase):
+    check = "title-bar control regression"
+
+    def test_passes_on_the_current_tree(self) -> None:
+        self.assertPasses()
+
+    def test_fails_when_cleanup_leaves_its_handler_armed(self) -> None:
+        text = self.repo.read_bytes(TITLEBAR_TESTS).decode("ascii")
+        start = text.index("Sub TST_Case_TitleBarShowRejectsCaptionlessBaseline")
+        cleanup = text.index(house_style.labels().safe_exit + ":", start)
+        disarm = text.index("On Error GoTo 0", cleanup)
+        text = text[:disarm] + "On Error Resume Next" + text[disarm + len("On Error GoTo 0"):]
+        self.repo.write(TITLEBAR_TESTS, text.encode("ascii"))
+        self.assertFails(f"{TITLEBAR_TESTS}: ", "cleanup re-raise must disable its handler")
+
+    def test_fails_when_a_restore_result_is_discarded(self) -> None:
+        text = self.repo.read_bytes(TITLEBAR_TESTS).decode("ascii")
+        start = text.index("Sub TST_Case_TitleBarShowRejectsCaptionlessBaseline")
+        checked = "        RestoreOK = TST_RestoreTitleBarStyle( _\r\n"
+        call = text.index(checked, start)
+        text = text[:call] + "        TST_RestoreTitleBarStyle _\r\n" + text[call + len(checked):]
+        self.repo.write(TITLEBAR_TESTS, text.encode("ascii"))
+        self.assertFails("TST_RestoreTitleBarStyle result discarded; check it and report a failed restoration")
+
+    def test_fails_when_another_suite_discards_a_restore_result(self) -> None:
+        # The pack in the certification module calls the helper too, so every
+        # test module is checked, not only the one that holds the case.
+        text = self.repo.read_bytes(CERTIFICATION_TESTS).decode("ascii")
+        start = text.index("Sub TST_RunRegressionPack")
+        call = text.index("TST_RestoreTitleBarStyle(", start)
+        line = text.rindex("\r\n", 0, call) + 2
+        text = text[:line] + "        TST_RestoreTitleBarStyle hWnd, 0, False, Msg\r\n" + text[line:]
+        self.repo.write(CERTIFICATION_TESTS, text.encode("ascii"))
+        self.assertFails(f"{CERTIFICATION_TESTS}: ", "TST_RestoreTitleBarStyle result discarded")
+
+    def test_fails_when_no_test_module_holds_the_case(self) -> None:
+        self.repo.replace(TITLEBAR_TESTS, "Sub TST_Case_TitleBarShowRejectsCaptionlessBaseline(",
+                          "Sub TST_Case_TitleBarShowRejectsCaptionlessBaselineRenamed(")
+        self.assertFails("expected TST_Case_TitleBarShowRejectsCaptionlessBaseline in exactly one test module, "
+                         "found 0: none")
+
+
+class WinApiErrorCapture(GateTestCase):
+    check = "WinAPI error capture"
+    TITLEBAR = "src/M_EXCEL_UI_TITLEBAR.bas"
+    CAPTURE = "        DllError = Err.LastDllError\r\n"
+
+    def test_passes_on_the_current_tree(self) -> None:
+        self.assertPasses()
+
+    def test_fails_when_a_call_runs_between_the_api_and_the_capture(self) -> None:
+        text = self.repo.read_bytes(self.TITLEBAR).decode("ascii")
+        start = text.index("Private Function UI_TrySetWindowStyle(")
+        capture = text.index(self.CAPTURE, start)
+        text = (text[:capture] + "        FailMsg = UI_TitleBarBuildRuntimeErrorText\r\n"
+                + text[capture:])
+        self.repo.write(self.TITLEBAR, text.encode("ascii"))
+        self.assertFails("UI_TrySetWindowStyle: Err.LastDllError read after an intervening statement",
+                         "SetWindowLongPtr is not immediately followed by its Err.LastDllError capture")
+
+    def test_fails_when_on_error_runs_between_the_api_and_the_capture(self) -> None:
+        text = self.repo.read_bytes(TESTS).decode("ascii")
+        start = text.index("Public Function TST_TryRefreshWindowFrame(")
+        capture = text.index(self.CAPTURE, start)
+        text = text[:capture] + "        On Error Resume Next\r\n" + text[capture:]
+        self.repo.write(TESTS, text.encode("ascii"))
+        self.assertFails("TST_TryRefreshWindowFrame: Err.LastDllError read after an On Error statement")
+
+    def test_fails_when_only_the_legacy_arm_loses_its_clear(self) -> None:
+        call = "        ApiResult = GetWindowLong(hWnd, GWL_STYLE)\r\n"
+        self.repo.replace(self.TITLEBAR, f"\r\n#Else\r\n{call}#End If\r\n",
+                          f"\r\n#Else\r\n        FaultError = 0\r\n{call}#End If\r\n")
+        found = self.assertFails("legacy-x86: UI_TryGetWindowStyle: GetWindowLong is not immediately "
+                                 "preceded by SetLastError 0")
+        self.assertFalse([f for f in found if "vba7-" in f], found)
+
+    def test_fails_when_get_last_error_is_declared_again(self) -> None:
+        clear = '        Private Declare Sub TST_SetLastError Lib "kernel32"'
+        declare = '        Private Declare Function TST_GetLastError Lib "kernel32" Alias "GetLastError" () As Long'
+        self.repo.replace(TESTS, clear, declare + "\r\n" + clear)
+        self.assertFails("legacy-x86: declares TST_GetLastError; capture Err.LastDllError instead")
+
+    def test_fails_when_the_fixtures_stop_detecting_a_late_capture(self) -> None:
+        with patch("winapi_capture_fixtures.procedure_findings", return_value=iter(())):
+            self.assertFails("#27 fixture a helper call between the call and the capture is rejected")
+
+    def test_fails_when_the_demo_declares_get_last_error_again(self) -> None:
+        clear = '        Private Declare Sub Demo_SetLastError Lib "kernel32" Alias _'
+        declare = '        Private Declare Function Demo_GetLastError Lib "kernel32" Alias "GetLastError" () As Long'
+        self.repo.replace(DEMO, clear, declare + "\r\n" + clear)
+        self.assertFails("legacy-x86: declares Demo_GetLastError; capture Err.LastDllError instead")
+
+    def test_fails_when_the_demo_reads_its_error_after_another_statement(self) -> None:
+        capture = "        LastErr = Err.LastDllError\r\n"
+        self.repo.replace(DEMO, capture, "        FailMsg = vbNullString\r\n" + capture)
+        self.assertFails("Demo_TryGetTitleBarVisibility: Err.LastDllError read after an intervening statement",
+                         "Demo_GetWindowLongPtr is not immediately followed by its Err.LastDllError capture")
+
+    def test_fails_when_the_demo_drops_out_of_scope(self) -> None:
+        with patch("winapi_capture_fixtures.SCOPE", ("src/", "test/")):
+            self.assertFails("#27 scope fixture demo/: a capture defect there is not checked")
+
+
+class DemoCleanupRegression(GateTestCase):
+    check = "demo cleanup regression"
+
+    def test_passes_on_the_current_tree(self) -> None:
+        self.assertPasses()
+
+    def test_fails_when_ownership_is_never_armed(self) -> None:
+        self.repo.replace(BUILDER, "DidUnprotect = True", "DidUnprotect = False")
+        self.assertFails("ownership must be armed only after Unprotect returns")
+
+    def test_fails_when_a_fast_mode_restoration_is_dropped(self) -> None:
+        restore = "Application.Calculation = DEMO_FastModeValue(DEMO_FM_CALCULATION, True, State.Calculation)"
+        self.repo.replace(BUILDER, restore, "Debug.Print 0")
+        self.assertFails("fast mode: Calculation restoration missing")
+
+    def test_fails_when_a_fast_mode_write_is_not_marked_first(self) -> None:
+        self.repo.replace(BUILDER, "StateOut.Applied = StateOut.Applied Or DEMO_FM_CURSOR\r\n", "")
+        self.assertFails("fast mode: Cursor must be marked owned immediately before its write")
+
+    def test_fails_when_activex_shapes_are_refused_before_their_oleobject(self) -> None:
+        activex = "                Case msoOLEControlObject\r\n                    Set Shp = Nothing\r\n"
+        self.repo.replace(BUILDER, activex, "")
+        self.assertFails("check boxes: the shape type must route Forms and ActiveX controls before refusing a shape")
+
+    def test_fails_when_the_template_resets_before_checking_its_layout(self) -> None:
+        limits = "        MaxCol = LimitSheet.Columns.Count\r\n"
+        reset = "        DEMO_Sheet_Reset WS, RemovePageBreaks:=False\r\n"
+        self.repo.replace(BUILDER, reset, "")
+        self.repo.replace(BUILDER, limits, limits + reset)
+        self.assertFails("template: every layout check must raise before the worksheet is reset")
+
+    def test_fails_when_the_template_removes_page_breaks_again(self) -> None:
+        self.repo.replace(BUILDER, "        DEMO_Sheet_Reset WS, RemovePageBreaks:=False\r\n",
+                          "        DEMO_Sheet_Reset WS\r\n")
+        self.assertFails("page breaks: the template must keep manual breaks and hide shown indicators after its reset")
+
+    def test_fails_when_display_page_breaks_is_written_unconditionally(self) -> None:
+        self.repo.replace(BUILDER, "            If Shown Then\r\n", "            If True Then\r\n")
+        self.assertFails("page breaks: DisplayPageBreaks must be read first and written, counted, only when True")
+
+
+class CertificationManifest(GateTestCase):
+    """The registry, dispatch and call sites of the mandatory cases are held to the manifest (#42)."""
+
+    check = "certification manifest"
+    MANIFEST = "tools/certification-manifest.json"
+    POLICY = ".github/excel-evidence-policy.json"
+    CASE = "TST_Case_CertInventoryDetectsDrift"
+
+    def test_passes_on_the_current_tree(self) -> None:
+        self.assertPasses()
+
+    def test_fails_when_one_registry_entry_is_deleted(self) -> None:
+        entry = f'                UnitName = "RegressionPack"\r\n                CaseId = "{self.CASE}"\r\n'
+        self.repo.replace(CERTIFICATION_TESTS, entry, "                UnitName = \"RegressionPack\"\r\n"
+                          "                CaseId = \"TST_Case_ShowAllBaseline\"\r\n")
+        self.assertFails(f"does not register {self.CASE}", "registers TST_Case_ShowAllBaseline")
+
+    def test_fails_when_one_dispatch_branch_is_deleted(self) -> None:
+        branch = f'            Case "{self.CASE}"\r\n                {self.CASE}\r\n\r\n'
+        self.repo.replace(CERTIFICATION_TESTS, branch, "")
+        self.assertFails("[dispatch]", f"{self.CASE} has no dispatch branch")
+
+    def test_fails_when_one_dispatch_branch_is_duplicated(self) -> None:
+        branch = f'            Case "{self.CASE}"\r\n                {self.CASE}\r\n\r\n'
+        self.repo.replace(CERTIFICATION_TESTS, branch, branch + branch)
+        self.assertFails(f"{self.CASE} is dispatched more than once")
+
+    def test_fails_when_a_dispatch_branch_calls_another_case(self) -> None:
+        self.repo.replace(CERTIFICATION_TESTS, f'            Case "{self.CASE}"\r\n                {self.CASE}\r\n',
+                          f'            Case "{self.CASE}"\r\n                TST_Case_CertRecordFailsClosed\r\n')
+        self.assertFails(f"the branch for {self.CASE} calls TST_Case_CertRecordFailsClosed")
+
+    def test_fails_when_a_case_is_no_longer_run_through_the_wrapper(self) -> None:
+        call = f'        TST_CertRunCase "{self.CASE}", IncludeTitleBarTests\r\n'
+        self.repo.replace(CERTIFICATION_TESTS, call, "")
+        self.assertFails(f"{self.CASE} is never run through TST_CertRunCase")
+
+    def test_fails_when_a_case_is_run_twice(self) -> None:
+        call = f'        TST_CertRunCase "{self.CASE}", IncludeTitleBarTests\r\n'
+        self.repo.replace(CERTIFICATION_TESTS, call, call + call)
+        self.assertFails(f"{self.CASE} is run through TST_CertRunCase 2 times")
+
+    def test_fails_when_a_title_bar_case_is_called_directly(self) -> None:
+        self.repo.replace(TITLEBAR_TESTS,
+                          '        TST_CertRunCase "TST_Case_TitleBarPairRefusalLeavesFrameUntouched", True\r\n',
+                          "        TST_Case_TitleBarPairRefusalLeavesFrameUntouched\r\n")
+        self.assertFails("TST_Case_TitleBarPairRefusalLeavesFrameUntouched is never run through TST_CertRunCase")
+
+    def test_fails_on_an_unmanifested_mandatory_case(self) -> None:
+        self.repo.append(CERTIFICATION_TESTS, "\r\nPrivate Sub TST_Case_CertUnlisted()\r\nEnd Sub\r\n")
+        self.repo.replace(CERTIFICATION_TESTS,
+                          '            Case Else\r\n                Err.Raise _\r\n'
+                          '                    TEST_CERT_ERR_BASE + TST_CERT_ERR_UNKNOWN_CASE, _',
+                          '            Case "TST_Case_CertUnlisted"\r\n                TST_Case_CertUnlisted\r\n\r\n'
+                          '            Case Else\r\n                Err.Raise _\r\n'
+                          '                    TEST_CERT_ERR_BASE + TST_CERT_ERR_UNKNOWN_CASE, _')
+        self.repo.replace(CERTIFICATION_TESTS, f'        TST_CertRunCase "{self.CASE}", IncludeTitleBarTests\r\n',
+                          f'        TST_CertRunCase "{self.CASE}", IncludeTitleBarTests\r\n'
+                          '        TST_CertRunCase "TST_Case_CertUnlisted", IncludeTitleBarTests\r\n')
+        self.assertFails("TST_Case_CertUnlisted is dispatched but the manifest does not list it",
+                         "TST_CertRunCase runs TST_Case_CertUnlisted, which the manifest does not list")
+
+    def test_fails_on_a_case_nobody_classified(self) -> None:
+        self.repo.append(CERTIFICATION_TESTS, "\r\nPrivate Sub TST_Case_CertUnlisted()\r\nEnd Sub\r\n")
+        self.assertFails("TST_Case_CertUnlisted is neither a mandatory case nor a listed focused case")
+
+    def test_fails_on_a_public_runner_nobody_classified(self) -> None:
+        self.repo.append(CERTIFICATION_TESTS, "\r\nPublic Sub Test_EXCEL_UI_RunNewPack()\r\nEnd Sub\r\n")
+        self.assertFails("the public runner Test_EXCEL_UI_RunNewPack is neither a mandatory case")
+
+    def test_fails_when_a_unit_is_run_in_another_order(self) -> None:
+        self.repo.replace(CERTIFICATION_TESTS, '                TST_CertRunUnit "SnapshotIdentity"\r\n'
+                          '                TST_CertRunUnit "TitleBarSdiIdentity"\r\n',
+                          '                TST_CertRunUnit "TitleBarSdiIdentity"\r\n'
+                          '                TST_CertRunUnit "SnapshotIdentity"\r\n')
+        self.assertFails("[unit]", "runs the units")
+
+    def test_fails_when_a_required_case_is_dropped_from_the_manifest(self) -> None:
+        manifest = json.loads(self.repo.read_text(self.MANIFEST))
+        for unit in manifest["units"]:
+            unit["cases"] = [case for case in unit["cases"] if case != "TST_Case_TitleBarFrameRefreshDebtRetried"]
+        self.repo.write(self.MANIFEST, json.dumps(manifest, indent=2) + "\n")
+        self.assertFails("TST_Case_TitleBarFrameRefreshDebtRetried is not a mandatory case of any unit")
+
+    def test_fails_when_the_registered_version_differs(self) -> None:
+        self.repo.replace(TESTS, "TEST_CERT_MANIFEST_VERSION As Long = 2", "TEST_CERT_MANIFEST_VERSION As Long = 3")
+        self.assertFails("TEST_CERT_MANIFEST_VERSION is 3, the manifest's manifest_version is 2")
+
+    def test_fails_when_the_policy_names_no_manifest(self) -> None:
+        policy = json.loads(self.repo.read_text(self.POLICY))
+        del policy["case_manifest"]
+        self.repo.write(self.POLICY, json.dumps(policy, indent=2) + "\n")
+        self.assertFails("does not name case_manifest")
+
+    def test_fails_when_the_manifest_is_not_valid(self) -> None:
+        self.repo.write(self.MANIFEST, "{}\n")
+        self.assertFails("[manifest] missing schema_version")
+
+
+class CertificationManifestSelfTest(GateTestCase):
+    check = "certification manifest self-test"
+
+    def test_passes_on_the_current_tree(self) -> None:
+        self.assertPasses()
+
+    def test_fails_when_the_fixtures_stop_detecting_a_defect(self) -> None:
+        with patch("certification_manifest.fixture_findings", return_value=[]):
+            self.assertFails("certification manifest fixture a deleted registry entry")
+
+    def test_fails_when_the_consistent_fixture_is_reported(self) -> None:
+        with patch("certification_manifest.fixture_findings", return_value=["[registry] x"]):
+            self.assertFails("the consistent fixture reports")
+
+
+FACADE = "src/M_EXCEL_UI.bas"
+MANIFEST = "tools/public_api_manifest.txt"
+
+
+def declare_constant(case: GateTestCase, rel: str, literal: str, baseline: str | None = None) -> None:
+    """Add a String constant to a production module and regenerate the manifest.
+
+    The manifest is rendered by the production code from the changed source,
+    exactly as ``python3 tools/vba_api.py --write`` does. ``baseline`` is the
+    literal the frozen [baseline] section records for that constant; without
+    it the section is left as it was.
+    """
+    case.repo.replace(rel, "Option Explicit\r\n",
+                      f'Option Explicit\r\n\r\nPublic Const UI_TestLiteral As String = {literal}\r\n')
+    root = str(case.repo.root)
+    recorded, version = vba_api.parse_manifest(str(case.repo.path(MANIFEST)))
+    sections, findings = vba_api.surface(root)
+    if findings:
+        raise AssertionError(findings)
+    frozen = list(recorded[vba_api.BASELINE_SECTION])
+    if baseline is not None:
+        module = rel.split("/")[-1][:-4]
+        frozen.append(f"{module}\tConst\tUI_TestLiteral As String = {baseline}")
+    case.repo.write(MANIFEST, vba_api.render_manifest(sections, version, sorted(frozen)))
 
 
 class PublicApiManifest(GateTestCase):
@@ -243,6 +644,17 @@ class PublicApiManifest(GateTestCase):
 
     def test_passes_on_the_current_tree(self) -> None:
         self.assertPasses()
+
+    def test_passes_when_a_literal_with_spaces_is_recorded(self) -> None:
+        declare_constant(self, RUNTIME, '"a  b"')
+        self.assertPasses()
+
+    def test_fails_when_a_literal_changes_only_in_its_spaces(self) -> None:
+        declare_constant(self, RUNTIME, '"a b"')
+        self.repo.replace(RUNTIME, '"a b"', '"a  b"')
+        self.assertFails('[project-public] no longer declared', 'UI_TestLiteral As String = "a b"',
+                         '[project-public] declared without a manifest entry',
+                         'UI_TestLiteral As String = "a  b"')
 
     def test_fails_on_an_unrecorded_public_member(self) -> None:
         self.repo.replace(RUNTIME, "Option Private Module\r\n",
@@ -262,6 +674,10 @@ class PublicApiSelfTest(GateTestCase):
         with patch.object(vba_api, "canonical_parameter", lambda text: "x"):
             self.assertFails("produced an identical manifest")
 
+    def test_fails_when_literals_are_normalised_like_code(self) -> None:
+        with patch.object(vba_api, "outside_literals", lambda text, fn: fn(text)):
+            self.assertFails("recorded identically", "should record")
+
 
 class SupportedApiDeclaration(GateTestCase):
     check = "supported API declaration"
@@ -273,6 +689,14 @@ class SupportedApiDeclaration(GateTestCase):
     def test_fails_when_an_unchanged_facade_is_declared_changed(self) -> None:
         self.repo.replace("CHANGELOG.md", self.ROW, "| Supported API contract | Minor: adds a member |")
         self.assertFails("is identical to [baseline")
+
+    def test_fails_when_a_facade_literal_changes_only_in_its_spaces(self) -> None:
+        declare_constant(self, FACADE, '"a  b"', baseline='"a b"')
+        self.assertFails("[supported] differs from [baseline", "still claims")
+
+    def test_passes_when_a_facade_literal_matches_the_baseline_exactly(self) -> None:
+        declare_constant(self, FACADE, '"a  b"', baseline='"a  b"')
+        self.assertPasses()
 
     def test_fails_without_a_declaration_row(self) -> None:
         self.repo.replace("CHANGELOG.md", self.ROW, "")
@@ -306,6 +730,151 @@ class WorkflowPolicySelfTest(GateTestCase):
     def test_fails_when_any_comment_counts_as_audited(self) -> None:
         with patch.object(check_repo, "AUDIT_COMMENT_RE", re.compile(r".*")):
             self.assertFails("a version series is not an audited version")
+
+
+class BranchCoverage(GateTestCase):
+    """The branch coverage check, independent of whether a release is open.
+
+    The tracked configuration has release entries while a release is open and
+    none after it ships. Each test that needs release entries builds them from
+    the tracked default-branch entries, so the tests hold in both states.
+    """
+
+    check = "branch coverage"
+    DEPENDABOT = ".github/dependabot.yml"
+    CODEQL = ".github/workflows/codeql.yml"
+    LABELS_SYNC = ".github/workflows/labels-sync.yml"
+    ENTRY =re.compile(r"^  - package-ecosystem:", re.M)
+
+    def version(self) -> str:
+        return self.repo.read_text("VERSION").strip()
+
+    def next_release(self) -> str:
+        branches = check_repo.open_release_branches(self.version())
+        assert branches is not None, "VERSION does not hold a release number"
+        return branches[0]
+
+    def configuration(self, release: str | None) -> str:
+        """Return the tracked configuration with release entries for one branch.
+
+        Every tracked release entry is dropped. With a release, each default
+        entry is followed by a copy that targets it.
+        """
+        text = self.repo.read_text(self.DEPENDABOT)
+        starts = [m.start() for m in self.ENTRY.finditer(text)]
+        self.assertTrue(starts, "the tracked configuration has no entries")
+        chunks = [text[i:j].rstrip("\n") + "\n"
+                  for i, j in zip(starts, [*starts[1:], len(text)], strict=True)]
+        defaults = [c for c in chunks if "target-branch:" not in c]
+        entries: list[str] = []
+        for chunk in defaults:
+            entries.append(chunk)
+            if release:
+                directory = re.search(r"^    directory: .*\n", chunk, re.M)
+                assert directory is not None
+                entries.append(chunk.replace(
+                    directory[0], directory[0] + f"    target-branch: {release}\n", 1))
+        return text[:starts[0]] + "\n".join(entries)
+
+    def write_configuration(self, release: str | None) -> str:
+        text = self.configuration(release)
+        self.repo.write(self.DEPENDABOT, text)
+        return text
+
+    def test_passes_on_the_current_tree(self) -> None:
+        self.assertPasses()
+
+    def test_passes_without_release_entries(self) -> None:
+        self.write_configuration(None)
+        self.assertPasses()
+
+    def test_passes_with_entries_for_the_next_release(self) -> None:
+        self.write_configuration(self.next_release())
+        self.assertPasses()
+
+    def test_fails_on_a_missing_release_entry(self) -> None:
+        release = self.next_release()
+        text = self.write_configuration(release)
+        head, _, tail = text.rpartition(f"    target-branch: {release}\n")
+        self.repo.write(self.DEPENDABOT, head + tail)
+        self.assertFails(f"pip has no entry for {release}",
+                         "pip has 2 entries without target-branch")
+
+    def test_fails_on_a_stale_release_branch(self) -> None:
+        stale = f"release/v{self.version()}"
+        self.write_configuration(stale)
+        self.assertFails(f"targets {stale}, but VERSION is {self.version()}")
+
+    def test_fails_on_an_extra_branch(self) -> None:
+        self.write_configuration("develop")
+        self.assertFails("(github-actions) targets develop, which is not a release")
+
+    def test_fails_on_a_mismatched_schedule(self) -> None:
+        release = self.next_release()
+        text = self.write_configuration(release)
+        head, _, tail = text.rpartition("interval: monthly")
+        self.repo.write(self.DEPENDABOT, head + "interval: weekly" + tail)
+        self.assertFails(f"pip entry for {release}: schedule differs")
+
+    def test_fails_when_codeql_skips_release_pull_requests(self) -> None:
+        self.repo.replace(self.CODEQL, "      - 'release/**'\n  push:", "  push:")
+        self.assertFails("on.pull_request.branches does not include 'release/**'")
+
+    def test_fails_when_codeql_excludes_main_after_including_it(self) -> None:
+        self.repo.replace(self.CODEQL, "      - 'release/**'\n  push:",
+                          "      - 'release/**'\n      - '!main'\n  push:")
+        self.assertFails("on.pull_request.branches has the negative pattern '!main'")
+
+    def test_fails_when_a_file_is_missing(self) -> None:
+        self.repo.remove(self.CODEQL)
+        self.assertFails(f"{self.CODEQL} is missing")
+
+    def test_fails_when_the_required_check_filters_pull_requests(self) -> None:
+        self.repo.replace(WORKFLOW, "  pull_request:\n  push:",
+                          "  pull_request:\n    branches:\n      - main\n  push:")
+        self.assertFails(f"{WORKFLOW}: on.pull_request filters branches")
+
+    def test_fails_when_a_push_filter_omits_main(self) -> None:
+        self.repo.replace(self.LABELS_SYNC, "  push:\n    branches:\n      - main\n",
+                          "  push:\n    branches:\n")
+        self.assertFails(f"{self.LABELS_SYNC}: on.push.branches does not include 'main'")
+
+    def test_fails_when_the_required_check_push_omits_release_branches(self) -> None:
+        self.repo.replace(WORKFLOW, "      - main\n      - 'release/**'\n    tags:",
+                          "      - main\n    tags:")
+        self.assertFails(f"{WORKFLOW}: on.push.branches does not include 'release/**'")
+
+    def test_fails_when_the_required_check_push_omits_tags(self) -> None:
+        self.repo.replace(WORKFLOW, "    tags:\n      - 'v*'\n", "")
+        self.assertFails(f"{WORKFLOW}: on.push.tags does not include 'v*'")
+
+
+class BranchCoverageSelfTest(GateTestCase):
+    check = "branch coverage self-test"
+
+    def test_passes_on_the_current_tree(self) -> None:
+        self.assertPasses()
+
+    def test_fails_when_the_required_check_push_is_not_read(self) -> None:
+        with patch.object(check_repo, "STATIC_CHECKS_PUSH",
+                          {"branches": ("main",), "tags": ("v*",)}):
+            self.assertFails("a push filter without release/** is rejected")
+
+    def test_fails_when_any_push_filter_is_accepted(self) -> None:
+        with patch.object(check_repo, "push_branch_findings", lambda rel, text: []):
+            self.assertFails("a push filter without main is rejected")
+
+    def test_fails_when_no_setting_is_compared(self) -> None:
+        with patch.object(check_repo, "MIRRORED_KEYS", ()):
+            self.assertFails("a mismatched schedule is rejected: expected 1 finding(s), got 0")
+
+    def test_fails_when_negative_patterns_are_ignored(self) -> None:
+        with patch.object(check_repo, "NEGATIVE_PATTERN_PREFIX", "\0"):
+            self.assertFails("a negative pattern after main is rejected")
+
+    def test_fails_when_codeql_requires_no_branch(self) -> None:
+        with patch.object(check_repo, "CODEQL_BRANCHES", {}):
+            self.assertFails("a missing pull-request trigger is rejected")
 
 
 class WikiBadgeSelfTest(GateTestCase):
@@ -381,6 +950,43 @@ class ReviewFindingCrosswalk(GateTestCase):
     def test_fails_when_a_renumbered_identifier_points_nowhere(self) -> None:
         self.repo.replace("CHANGELOG.md", "| `ICR-UI-112-P3-04` | v1.1.2", "| `ICR-UI-112-P3-44` | v1.1.2")
         self.assertFails("ICR-UI-111-P3-07 points at ICR-UI-112-P3-04, which has no row")
+
+    def row(self, ident: str) -> str:
+        return next(line for line in self.repo.read_text("CHANGELOG.md").splitlines()
+                    if line.startswith(f"| `{ident}` |"))
+
+    def test_fails_when_a_renumbered_row_names_another_issue(self) -> None:
+        row = self.row("ICR-UI-111-P3-07")
+        self.repo.replace("CHANGELOG.md", row, row.replace("/issues/38) |", "/issues/37) |")
+                          .replace("[#38]", "[#37]"))
+        self.assertFails("ICR-UI-111-P3-07 names #37 but its current identifier "
+                         "ICR-UI-112-P3-04 names #38")
+
+    def test_fails_when_a_renumbered_row_disagrees_on_the_state(self) -> None:
+        row = self.row("ICR-UI-111-P2-04")
+        disposition = row.rstrip().rstrip("|").rsplit("|", 1)[1].strip()
+        state = "Open" if disposition.startswith("Open") else "Closed"
+        other = "Closed" if state == "Open" else "Open"
+        self.repo.replace("CHANGELOG.md", row, row.replace(f"| {disposition} |", f"| {other} |"))
+        self.assertFails(f"ICR-UI-111-P2-04 is {other} but its current identifier "
+                         f"ICR-UI-112-P2-05 is {state}")
+
+    def test_fails_on_a_chained_renumbering(self) -> None:
+        row = self.row("ICR-UI-112-P2-05")
+        self.repo.replace("CHANGELOG.md", row, row.replace("| — |", "| `ICR-UI-112-P3-01` |"))
+        self.assertFails("ICR-UI-111-P2-04 points at ICR-UI-112-P2-05, which points on at "
+                         "ICR-UI-112-P3-01")
+
+    def test_fails_on_a_disposition_without_a_state(self) -> None:
+        row = self.row("ICR-UI-112-P3-11")
+        self.repo.replace("CHANGELOG.md", row, row.replace("| Open (v1.1.3) |", "| Fixed |"))
+        self.assertFails("the disposition of ICR-UI-112-P3-11 does not start with Open, "
+                         "Reopened, Closed or Not planned")
+
+    def test_fails_when_the_review_disagrees_with_the_identifier(self) -> None:
+        row = self.row("ICR-UI-112-P3-11")
+        self.repo.replace("CHANGELOG.md", row, row.replace("| v1.1.2 |", "| v1.1.1 |"))
+        self.assertFails("ICR-UI-112-P3-11 names review v1.1.1; its identifier belongs to v1.1.2")
 
     def test_fails_without_the_crosswalk_section(self) -> None:
         self.repo.replace("CHANGELOG.md", "### 🔎 Review finding crosswalk", "### Review findings")
@@ -487,6 +1093,59 @@ class MarkdownEscapeSelfTest(GateTestCase):
             self.assertFails("an escaped underscore is reported")
 
 
+class DocumentedCommands(GateTestCase):
+    check = "documented commands"
+    DOC = "docs/RIBBON_SDI_BEHAVIOR.md"
+
+    def test_passes_on_the_current_tree(self) -> None:
+        self.assertPasses()
+
+    def test_fails_on_a_missing_script(self) -> None:
+        self.repo.append(self.DOC, "\n```text\npython3 tools/no_such_tool.py --check\n```\n")
+        self.assertFails(f"{self.DOC}:", "tools/no_such_tool.py: no such tool is tracked")
+
+    def test_fails_on_an_unknown_option(self) -> None:
+        self.repo.append(self.DOC, "\nRun `python3 tools/render_docs.py --verify` first.\n")
+        self.assertFails("tools/render_docs.py accepts no option --verify")
+
+    def test_fails_on_an_option_the_tool_no_longer_accepts(self) -> None:
+        self.repo.replace("tools/check_issues.py", '"--check-config"', '"--check-forms"')
+        self.assertFails("CONTRIBUTING.md:", "tools/check_issues.py accepts no option --check-config")
+
+    def test_fails_on_an_unknown_powershell_parameter(self) -> None:
+        self.repo.append(self.DOC, "\n```powershell\n"
+                                   ".\\tools\\Sync-EXCEL_UI-VBA.ps1 -workbookpath x -Configuration Demo\n```\n")
+        found = self.assertFails("tools\\Sync-EXCEL_UI-VBA.ps1 declares no parameter -Configuration")
+        self.assertFalse([f for f in found if "-workbookpath" in f], found)
+
+    def test_fails_on_a_parameter_the_script_no_longer_declares(self) -> None:
+        self.repo.replace("tools/Sync-EXCEL_UI-VBA.ps1", "[switch]$NewWorkbook", "[switch]$CreateWorkbook")
+        self.assertFails("docs/WORKBOOK_SYNC.md:", "declares no parameter -NewWorkbook")
+
+    def test_fails_on_a_parameter_given_through_a_cmd_launcher(self) -> None:
+        self.repo.append(self.DOC, "\nRun `tools\\Certify-EXCEL_UI.cmd -AllowDirty -Bundle x`.\n")
+        self.assertFails("tools/Certify-EXCEL_UI.ps1 declares no parameter -Bundle")
+
+    def test_passes_on_a_changelog_entry_that_names_an_old_option(self) -> None:
+        self.repo.append("CHANGELOG.md", "\n`python3 tools/render_docs.py --verify`\n")
+        self.assertPasses()
+
+
+class DocumentedCommandsSelfTest(GateTestCase):
+    check = "documented commands self-test"
+
+    def test_passes_on_the_current_tree(self) -> None:
+        self.assertPasses()
+
+    def test_fails_when_no_tool_path_is_recognised(self) -> None:
+        with patch.object(check_repo, "TOOL_PATH_RE", NEVER):
+            self.assertFails("a missing script is reported", "an inline-code invocation is read")
+
+    def test_fails_when_powershell_parameters_are_not_read(self) -> None:
+        with patch.object(check_repo, "powershell_parameters", lambda source: set()):
+            self.assertFails("a valid PowerShell invocation passes")
+
+
 class LabelCatalogue(GateTestCase):
     check = "label catalogue"
 
@@ -538,6 +1197,73 @@ class HouseStyleFormatter(GateTestCase):
     def test_fails_on_formatting_drift(self) -> None:
         self.repo.append(RUNTIME, "\r\n\r\n")
         self.assertFails(f"{RUNTIME}: not in house-style normal form")
+
+    def test_holds_the_tree_to_the_form_the_switch_names(self) -> None:
+        other = not house_style.HOUSE_STYLE_ACTIVE
+        with patch.object(house_style, "HOUSE_STYLE_ACTIVE", other):
+            self.assertFails(f"{RUNTIME}: not in house-style normal form")
+
+
+class HouseStyleRules(GateTestCase):
+    check = "house-style rules"
+
+    def test_passes_on_the_current_tree(self) -> None:
+        self.assertPasses()
+
+    def test_fails_when_a_rule_stops_detecting_its_defect(self) -> None:
+        with patch.object(vba_house_rules, "COMPARE_CALL_RE", NEVER):
+            self.assertFails("InStr with two arguments")
+
+    def planted(self) -> list[str]:
+        """The findings that name the planted module."""
+        return [f for f in self.findings() if PLANT_PATH in f]
+
+    def test_fails_on_a_finding(self) -> None:
+        self.repo.write(PLANT_PATH, planted_module())
+        self.assertFails(f"{PLANT_PATH}:", "header lacks NOTES")
+
+    def test_passes_on_a_module_that_breaks_no_rule(self) -> None:
+        self.repo.write(PLANT_PATH, planted_module(procedure_notes=True, module_notes=True))
+        self.assertEqual(self.planted(), [])
+
+    def test_fails_on_every_finding_of_a_module(self) -> None:
+        text = planted_module(module_notes=True)
+        text = text.replace("' UPDATED\r\n'   2026-11-02\r\n'---", "' UPDATED\r\n'   2026-11-02 - Added.\r\n'---", 1)
+        self.repo.write(PLANT_PATH, text)
+        found = self.assertFails("Probe_Describe: ", "header lacks NOTES", "UPDATED is not a single")
+        self.assertEqual(len([f for f in found if PLANT_PATH in f]), 2, found)
+
+    def plant_with_constant(self, replacement: str) -> None:
+        text = planted_module(procedure_notes=True, module_notes=True)
+        qualified = house_rules_fixtures.QUALIFIED_CONST.replace("M_PROBE", PLANT)
+        self.assertIn(qualified, text)
+        self.repo.write(PLANT_PATH, text.replace(qualified, replacement, 1))
+
+    def test_passes_on_a_bare_proc_name_under_its_comment(self) -> None:
+        self.plant_with_constant(house_rules_fixtures.DELIBERATE + house_rules_fixtures.BARE_CONST)
+        self.assertEqual(self.planted(), [])
+
+    def test_fails_on_a_bare_proc_name_without_its_comment(self) -> None:
+        self.plant_with_constant(house_rules_fixtures.BARE_CONST)
+        self.assertFails("Probe_Describe: PROC_NAME is the bare name")
+
+    def test_fails_on_the_deliberate_comment_above_another_literal(self) -> None:
+        self.plant_with_constant(house_rules_fixtures.DELIBERATE
+                                 + house_rules_fixtures.QUALIFIED_CONST.replace("M_PROBE", PLANT))
+        self.assertFails("Probe_Describe: the deliberate-value comment stands above")
+
+    def test_does_not_read_the_modules_while_the_style_is_off(self) -> None:
+        self.repo.write(PLANT_PATH, planted_module())
+        with patch.object(house_style, "HOUSE_STYLE_ACTIVE", False):
+            self.assertEqual(self.findings(), [])
+
+    def test_applies_to_an_added_module_only_when_the_style_is_on(self) -> None:
+        extra = 'Attribute VB_Name = "M_EXCEL_UI_EXTRA"\r\nOption Explicit\r\n\r\nPrivate Sub P()\r\nEnd Sub\r\n'
+        self.repo.write("src/M_EXCEL_UI_EXTRA.bas", extra)
+        with patch.object(house_style, "HOUSE_STYLE_ACTIVE", False):
+            self.assertEqual(self.findings(), [])
+        with patch.object(house_style, "HOUSE_STYLE_ACTIVE", True):
+            self.assertFails("src/M_EXCEL_UI_EXTRA.bas:", "no documentation header")
 
 
 class FormatterSelfTest(GateTestCase):

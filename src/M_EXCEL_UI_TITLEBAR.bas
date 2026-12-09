@@ -1,10 +1,12 @@
 Attribute VB_Name = "M_EXCEL_UI_TITLEBAR"
+
 Option Explicit
 Option Private Module
 
+'
 '==============================================================================
-' M_EXCEL_UI_TITLEBAR
-'------------------------------------------------------------------------------
+' MODULE: M_EXCEL_UI_TITLEBAR
+'==============================================================================
 ' PURPOSE
 '   Owns every WinAPI declaration, mutable frame state and style-merging rule
 '   required to show or hide the title bar of a specified top-level Excel
@@ -20,14 +22,80 @@ Option Private Module
 '   behavior change to one module. It also lets the style-merge policy be tested
 '   as pure arithmetic, with no window and no host required.
 '
+' INPUTS
+'   None at module level
+'
+' RETURNS
+'   Nothing at module level
+'
+' BEHAVIOR
+'   - Resolves a top-level window handle, either one the caller supplies or
+'     the active Excel Window paired with its own handle, and refuses an
+'     active pair the host does not agree on.
+'   - Keeps one frame-state entry per handle in a registry that retains the
+'     Excel Window of each entry as its generation token, and reclaims
+'     entries that fail the ownership test before the registry grows.
+'   - Reads GWL_STYLE, merges only the five owned bits into the live style,
+'     writes the result and repaints the frame with SetWindowPos. A repaint
+'     that fails is recorded as a debt and paid first on the next call.
+'   - Confirms every show from a live readback of the complete WS_CAPTION
+'     mask before it reports success.
+'   - Offers regression seams, the UI_Internal procedures, that arm faults
+'     and read or rebind registry state without a window.
+'
+' ERROR POLICY
+'   - Internal entry points return False plus diagnostic text.
+'   - A zero API return is disambiguated from a genuine failure before being
+'     reported.
+'   - No user-interface message is displayed.
+'
+' DEPENDENCIES
+'   None. This module deliberately has no project-module dependency, which is
+'   why it carries its own error-text builder rather than calling the one in
+'   M_EXCEL_UI_RUNTIME.
+'
+' NOTES
+'   - Title-bar behavior can vary with Excel version, window state, Windows
+'     desktop-composition settings and other loaded add-ins. It is documented
+'     as best effort throughout.
+'   - The merge arithmetic relies on GWL_STYLE never setting bit 31 on Excel's
+'     main window, which holds because that window is not WS_POPUP. Were it
+'     set, the Long mask would sign-extend when widened to LongPtr.
+'   - Module state is lost on a VBA project reset while the window style
+'     itself survives, because the style belongs to the running Excel process.
+'   - Windows reissues window handles once the window that held one has
+'     closed, and IsWindow cannot tell a reissued handle from the original: it
+'     answers for whatever window holds the handle now. An entry is therefore
+'     reused only while its retained Window object still reports the stored
+'     handle. An entry that also claims the frame, by having hidden it or by
+'     owing a repaint, must in addition find the live owned bits equal to
+'     LastWrittenBits; that comparison checks state consistency, not
+'     identity. The deliberate cost is that a frame change made by Excel or
+'     another add-in while this component holds the frame hidden also discards
+'     the entry. The baseline is then recaptured from the live bits, which is
+'     the same self-healing rule that already applies while the component
+'     owns nothing. The regression for ICR-UI-112-P2-02 (#32) keeps the
+'     stored handle value unchanged and attributes the entry to another
+'     window generation, with equal-zero and equal-nonzero owned bits.
+'   - The frame-state registry is bounded by compaction, not by growth alone.
+'     Before the registry is extended, every entry that fails the ownership
+'     test in UI_FrameStateEntryHolds is reclaimed, which includes every entry
+'     whose handle no longer passes IsWindow, so a long session that opens and
+'     closes many workbook windows does not accumulate dead entries.
+'   - Conditional compilation appears inside the frame-state Type so that one
+'     declaration serves both handle widths. The alternative, declaring the
+'     whole Type twice, duplicates the member list and lets the two copies
+'     drift apart.
+'
 ' INTERNAL SURFACE
-'   Explicit-target entry points, used by the snapshot engine:
-'   - UI_TryGetActiveTitleBarHwnd
+'   Entry points used by the snapshot engine:
+'   - UI_TryGetActiveFramePair
 '   - UI_TryGetTitleBarVisibleForHwnd
 '   - UI_TrySetTitleBarVisibleForHwndIfNeeded
 '   - UI_InternalIsTitleBarFrameAlive
 '
 '   Active-window wrappers, kept for callers that have no target of their own:
+'   - UI_TryGetActiveTitleBarHwnd
 '   - UI_TryGetTitleBarVisible
 '   - UI_TrySetTitleBarVisibleIfNeeded
 '
@@ -36,17 +104,27 @@ Option Private Module
 '   - UI_InternalResetTitleBarBaseline
 '   - UI_InternalIsFrameRefreshPending
 '   - UI_InternalInjectFrameRefreshFailure
+'   - UI_InternalInjectFramePairFault
+'   - UI_InternalInjectWindowStyleFault
+'   - UI_InternalSimulateFrameGenerationReuse
+'   - UI_InternalTryReadFrameState
 '
 ' OWNERSHIP MODEL
 '   This module claims exactly five GWL_STYLE bits and nothing else:
 '
-'       WS_CAPTION      &HC00000    caption bar
+'       WS_CAPTION      &HC00000    caption bar (WS_BORDER Or WS_DLGFRAME)
 '       WS_SYSMENU      &H80000     system menu
 '       WS_THICKFRAME   &H40000     sizing frame
 '       WS_MINIMIZEBOX  &H20000     minimize box
 '       WS_MAXIMIZEBOX  &H10000     maximize box
 '
 '   Their union is TITLEBAR_OWNED_STYLE_MASK (&HCF0000).
+'
+'   WS_CAPTION is a composite: WS_BORDER (&H800000) Or WS_DLGFRAME (&H400000).
+'   A title bar is visible only when BOTH bits are set. A style carrying just
+'   one of them is a plain border or a dialog frame, not a caption, so every
+'   visibility decision in this module tests the complete mask,
+'   (style And WS_CAPTION) = WS_CAPTION, and never "any caption bit".
 '
 '   Restoring a whole previously captured GWL_STYLE value would overwrite
 '   unrelated style changes made later by Excel, another add-in or caller code.
@@ -67,8 +145,7 @@ Option Private Module
 '   contract this module can actually keep.
 '
 ' FRAME STATE REGISTRY
-'   Frame state is keyed by handle rather than held as one value for the
-'   process:
+'   Frame state is keyed by handle and retains the Excel Window generation:
 '
 '       hWnd            the top-level window the entry belongs to
 '       OwnedStyleBits  the baseline a show will re-apply
@@ -77,6 +154,7 @@ Option Private Module
 '       RefreshPending  whether a style write succeeded but its frame refresh
 '                       did not, and must be retried before anything else
 '       LastWrittenBits the owned bits this component last wrote to that window
+'       Window object    the retained generation identity paired with hWnd
 '
 '   ComponentHidden is what makes the baseline self-healing. While the
 '   component does not own a hidden state, the live owned bits are the truth and
@@ -86,14 +164,17 @@ Option Private Module
 '   own zeros and the stored baseline is the only surviving record of what to
 '   restore, so it is left alone.
 '
-'   LastWrittenBits is what makes an entry provable. A handle is only a name,
-'   and Windows is free to issue that name again once the window holding it has
-'   closed, so a matching handle is not on its own evidence that the entry
-'   describes the window in front of it. An entry that claims the frame,
-'   because this component hid it or still owes it a repaint, is therefore
-'   checked against the live owned bits before it is reused and discarded when
-'   the two disagree. The window is then treated as one this component has
-'   never touched, which is exactly the state a new entry starts in.
+'   The retained Window object is the generation token. Its current Window.hWnd
+'   must still equal the stored native handle before any slot is reused.
+'   LastWrittenBits remains a state-consistency check, never identity proof:
+'   equal zero or equal non-zero style bits can occur on unrelated windows.
+'
+'   v1.1.2 proved an entry by owned-bit equality alone. That proof was
+'   partial: a window that inherited a closed window's handle and carried the
+'   same owned bits passed it, and took over the closed window's baseline,
+'   ownership flag and refresh debt. v1.1.3 adds the retained Window as the
+'   generation identity, so such an entry is discarded before any of that
+'   state is used.
 '
 ' DESIGN PRINCIPLES
 '   - The merge policy is a pure function, deliberately separated from the
@@ -107,16 +188,26 @@ Option Private Module
 '     allowed to conclude that there is nothing to do.
 '   - Entry points are fail-soft and report through a ByRef FailMsg.
 '
-' ERROR POLICY
-'   - Internal entry points return False plus diagnostic text.
-'   - A zero API return is disambiguated from a genuine failure before being
-'     reported.
-'   - No user-interface message is displayed.
+' WINAPI ERROR CAPTURE
+'   Err.LastDllError is the only source of a native error code here. VBA sets
+'   it after every Declare call, the next Declare call replaces it, and
+'   Err.Clear or any On Error statement resets it. Every native call whose
+'   error is reported therefore follows one sequence, with nothing between
+'   its three statements:
 '
-' DEPENDENCIES
-'   None. This module deliberately has no project-module dependency, which is
-'   why it carries its own error-text builder rather than calling the one in
-'   M_EXCEL_UI_RUNTIME.
+'       SetLastError 0                  clear the thread last-error
+'       Result = <API>(...)             call, result copied to a local
+'       DllError = Err.LastDllError     capture, the very next statement
+'
+'   No other call, formatting or logging helper, or On Error statement may sit
+'   inside that sequence. GetWindowLong[Ptr] and SetWindowLong[Ptr] can return
+'   zero legitimately, so a zero result with a captured error of zero is a
+'   valid value and a zero result with a non-zero captured error is a failure.
+'   A non-zero result is success, whatever error the thread still holds. The
+'   failure text names the exported API, the operation, the captured error and
+'   the target hWnd. GetLastError is not declared: a second route to the same
+'   state is a second place for the ordering rule to drift. The static gate
+'   checks the sequence in every compilation.
 '
 ' PLATFORM / COMPATIBILITY
 '   - Windows only.
@@ -125,38 +216,45 @@ Option Private Module
 '       VBA7 + Win32  => GetWindowLong / SetWindowLong with LongPtr handles
 '       pre-VBA7      => GetWindowLong / SetWindowLong with Long handles
 '
-' NOTES
-'   - Title-bar behavior can vary with Excel version, window state, Windows
-'     desktop-composition settings and other loaded add-ins. It is documented
-'     as best effort throughout.
-'   - The merge arithmetic relies on GWL_STYLE never setting bit 31 on Excel's
-'     main window, which holds because that window is not WS_POPUP. Were it
-'     set, the Long mask would sign-extend when widened to LongPtr.
-'   - Module state is lost on a VBA project reset while the window style
-'     itself survives, because the style belongs to the running Excel process.
-'   - Windows reissues window handles once the window that held one has
-'     closed, and IsWindow cannot tell a reissued handle from the original: it
-'     answers for whatever window holds the handle now. That is why an entry
-'     that claims the frame is proved against the live owned bits rather than
-'     trusted on a handle match alone. The deliberate cost is that a frame
-'     change made by Excel or another add-in while this component holds the
-'     frame hidden also discards the entry. The baseline is then recaptured
-'     from the live bits, which is the same self-healing rule that already
-'     applies while the component owns nothing.
-'   - The frame-state registry is bounded by compaction, not by growth alone.
-'     Entries whose handle no longer passes IsWindow are reclaimed before the
-'     registry is extended, so a long session that opens and closes many
-'     workbook windows does not accumulate dead entries.
-'   - Conditional compilation appears inside the frame-state Type so that one
-'     declaration serves both handle widths. The alternative, declaring the
-'     whole Type twice, duplicates the member list and lets the two copies
-'     drift apart.
+' AUTHOR
+'   Daniele Penza
 '
-' UPDATED
+' VERSION
+'   1.1.2
+'
+' HISTORY
+'   2026-11-18 - Every title-bar visibility decision now tests the complete
+'                WS_CAPTION mask, (style And WS_CAPTION) = WS_CAPTION: the
+'                visibility reader, the show fallback condition and both show
+'                readbacks. A baseline or frame that carries only WS_BORDER or
+'                only WS_DLGFRAME is no longer taken for a visible caption
+'                (#6).
+'   2026-11-16 - Replaced the UI_InternalSimulateFrameHandleReuse seam, which
+'                also changed the stored hWnd, with
+'                UI_InternalSimulateFrameGenerationReuse, which keeps the hWnd
+'                and changes only the retained Window, and added the
+'                read-only UI_InternalTryReadFrameState seam (#32).
+'   2026-11-06 - Captured the native error through Err.LastDllError straight
+'                after each WinAPI call and removed the GetLastError
+'                declarations. A failure now names the API, operation, error
+'                and hWnd. Added the UI_InternalInjectWindowStyleFault seam
+'                (#27).
+'   2026-11-06 - Header and comments aligned with the code (#114).
+'   2026-09-03 - Bound each frame-state entry to the retained Excel Window
+'                that owns its handle and applied the full ownership test
+'                during compaction. Added UI_TryGetActiveFramePair, which
+'                refuses an active pair the host does not agree on, and a
+'                WS_CAPTION readback before a show reports success. Added the
+'                UI_InternalInjectFramePairFault and
+'                UI_InternalSimulateFrameHandleReuse seams.
+'                ICR-UI-112-P2-02 (#32) and ICR-UI-112-P2-03 (#6) remain
+'                open.
 '   2026-08-21 - Recorded the owned bits each write leaves behind and made the
 '                registry prove an entry before reusing it, so a reissued
-'                handle can no longer inherit the state of the window that
-'                used to hold it. Fixes ICR-UI-111-P2-01.
+'                handle that carries different owned bits no longer inherits
+'                the state of the window that used to hold it. Addressed
+'                ICR-UI-111-P2-01; the equal-bits case was reopened as
+'                ICR-UI-112-P2-02 (#32).
 '   2026-08-19 - Removed the unused per-handle baseline-reset seam.
 '   2026-08-19 - Replaced the singleton frame baseline with a per-handle
 '                registry, added the explicit-target entry points, and made a
@@ -164,17 +262,13 @@ Option Private Module
 '                one. Fixes ICR-UI-P1-01, ICR-UI-P2-04 and ICR-UI-P2-03.
 '   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
-' AUTHOR
-'   Daniele Penza
-'
-' VERSION
-'   1.1.2
+' UPDATED
+'   2026-11-18
 '==============================================================================
 
-'==============================================================================
+'------------------------------------------------------------------------------
 ' WIN32 / WIN64 API DECLARATIONS
-'==============================================================================
-
+'------------------------------------------------------------------------------
 #If VBA7 Then
 
     #If Win64 Then
@@ -210,10 +304,8 @@ Option Private Module
     Private Declare PtrSafe Function IsWindow Lib "user32" ( _
         ByVal hWnd As LongPtr) As Long
 
-    Private Declare PtrSafe Function GetLastError Lib "kernel32" () As Long
-
-    Private Declare PtrSafe Sub SetLastError Lib "kernel32" ( _
-        ByVal dwErrCode As Long)
+    Private Declare PtrSafe Sub SetLastError Lib "kernel32" Alias _
+        "SetLastError" (ByVal dwErrCode As Long)
 
 #Else
 
@@ -238,57 +330,68 @@ Option Private Module
     Private Declare Function IsWindow Lib "user32" ( _
         ByVal hWnd As Long) As Long
 
-    Private Declare Function GetLastError Lib "kernel32" () As Long
-
-    Private Declare Sub SetLastError Lib "kernel32" ( _
+    Private Declare Sub SetLastError Lib "kernel32" Alias "SetLastError" ( _
         ByVal dwErrCode As Long)
 
 #End If
 
-'==============================================================================
+'------------------------------------------------------------------------------
 ' PRIVATE CONSTANTS
-'==============================================================================
+'------------------------------------------------------------------------------
+    'Window-style index passed to the GetWindowLong / SetWindowLong family.
+    Private Const GWL_STYLE As Long = -16
 
-'Window-style index passed to the GetWindowLong / SetWindowLong family.
-Private Const GWL_STYLE                 As Long = -16
+    'Exported names of the GWL_STYLE read and write in this compilation. Failure
+    'text quotes them, so a report names the function that actually ran.
+#If VBA7 Then
+    #If Win64 Then
+        Private Const API_GET_WINDOW_STYLE  As String = "GetWindowLongPtrA"
+        Private Const API_SET_WINDOW_STYLE  As String = "SetWindowLongPtrA"
+    #Else
+        Private Const API_GET_WINDOW_STYLE  As String = "GetWindowLongA"
+        Private Const API_SET_WINDOW_STYLE  As String = "SetWindowLongA"
+    #End If
+#Else
+    Private Const API_GET_WINDOW_STYLE  As String = "GetWindowLongA"
+    Private Const API_SET_WINDOW_STYLE  As String = "SetWindowLongA"
+#End If
 
-'The five frame bits this module claims. Nothing outside this set is written.
-Private Const WS_CAPTION                As Long = &HC00000
-Private Const WS_SYSMENU                As Long = &H80000
-Private Const WS_THICKFRAME             As Long = &H40000
-Private Const WS_MINIMIZEBOX            As Long = &H20000
-Private Const WS_MAXIMIZEBOX            As Long = &H10000
+    'The five frame bits this module claims. Nothing outside this set is written.
+    Private Const WS_CAPTION        As Long = &HC00000
+    Private Const WS_SYSMENU        As Long = &H80000
+    Private Const WS_THICKFRAME     As Long = &H40000
+    Private Const WS_MINIMIZEBOX    As Long = &H20000
+    Private Const WS_MAXIMIZEBOX    As Long = &H10000
 
-'Union of the five owned bits above, held as a literal so the merge helper
-'needs a single mask rather than five OR-ed constants on every call.
-Private Const TITLEBAR_OWNED_STYLE_MASK As Long = &HCF0000
+    'Union of the five owned bits above, held as a literal so the merge helper
+    'needs a single mask rather than five OR-ed constants on every call.
+    Private Const TITLEBAR_OWNED_STYLE_MASK As Long = &HCF0000
 
-'Owned bits assumed when a show is requested and no baseline was ever captured
-'for the current handle. Restoring the full owned frame is the only safe
-'assumption in that case: the alternative is to re-apply the current hidden
-'bits, which silently leaves the title bar hidden and reports success.
-Private Const TITLEBAR_DEFAULT_STYLE_BITS As Long = &HCF0000
+    'Owned bits assumed when a show is requested and no baseline was ever captured
+    'for the current handle. Restoring the full owned frame is the only safe
+    'assumption in that case: the alternative is to re-apply the current hidden
+    'bits, which silently leaves the title bar hidden and reports success.
+    Private Const TITLEBAR_DEFAULT_STYLE_BITS   As Long = &HCF0000
 
-'SetWindowPos flags. Only the frame is recalculated: position, size, Z-order
-'and owner Z-order are all left untouched.
-Private Const SWP_NOSIZE                As Long = &H1
-Private Const SWP_NOMOVE                As Long = &H2
-Private Const SWP_NOZORDER              As Long = &H4
-Private Const SWP_FRAMECHANGED          As Long = &H20
-Private Const SWP_NOOWNERZORDER         As Long = &H200
+    'SetWindowPos flags. Only the frame is recalculated: position, size, Z-order
+    'and owner Z-order are all left untouched.
+    Private Const SWP_NOSIZE        As Long = &H1
+    Private Const SWP_NOMOVE        As Long = &H2
+    Private Const SWP_NOZORDER      As Long = &H4
+    Private Const SWP_FRAMECHANGED  As Long = &H20
+    Private Const SWP_NOOWNERZORDER As Long = &H200
 
-'Slots added each time the frame-state registry has to grow. Excel sessions
-'rarely hold more than a handful of workbook windows, so a small step keeps the
-'registry compact without reallocating on every new window.
-Private Const FRAME_STATE_GROWTH_SLOTS  As Long = 8
+    'Slots added each time the frame-state registry has to grow. Excel sessions
+    'rarely hold more than a handful of workbook windows, so a small step keeps the
+    'registry compact without reallocating on every new window.
+    Private Const FRAME_STATE_GROWTH_SLOTS  As Long = 8
 
-'==============================================================================
+'------------------------------------------------------------------------------
 ' PRIVATE TYPES
-'==============================================================================
-
-'One registry entry per top-level window this module has operated on. See the
-'FRAME STATE REGISTRY section of the module header for the invariants.
-Private Type tTitleBarFrameState
+'------------------------------------------------------------------------------
+    'One registry entry per top-level window this module has operated on. See the
+    'FRAME STATE REGISTRY section of the module header for the invariants.
+    Private Type tTitleBarFrameState
 #If VBA7 Then
     hWnd                As LongPtr             'Window the entry belongs to
     OwnedStyleBits      As LongPtr             'Baseline a show re-applies
@@ -298,25 +401,309 @@ Private Type tTitleBarFrameState
     OwnedStyleBits      As Long                'Baseline a show re-applies
     LastWrittenBits     As Long                'Owned bits last written here
 #End If
-    HasBaseline         As Boolean             'OwnedStyleBits ever captured
-    ComponentHidden     As Boolean             'This component hid the frame
-    RefreshPending      As Boolean             'Frame refresh still owed
-End Type
+        HasBaseline         As Boolean             'OwnedStyleBits ever captured
+        ComponentHidden     As Boolean             'This component hid the frame
+        RefreshPending      As Boolean             'Frame refresh still owed
+    End Type
 
-'==============================================================================
+'------------------------------------------------------------------------------
 ' PRIVATE MODULE STATE
-'==============================================================================
+'------------------------------------------------------------------------------
+    'Frame state per top-level window. Held only in memory and lost on a VBA
+    'project reset, while the window styles themselves survive in the Excel process.
+    Private m_FrameStates()         As tTitleBarFrameState
+    Private m_FrameStateWindows()   As Object
+    Private m_FrameStateCount       As Long
 
-'Frame state per top-level window. Held only in memory and lost on a VBA
-'project reset, while the window styles themselves survive in the Excel process.
-Private m_FrameStates()                 As tTitleBarFrameState
-Private m_FrameStateCount               As Long
+    'Regression seam. When True the next frame refresh reports failure without
+    'calling SetWindowPos, so the refresh-debt path can be exercised without a
+    'way to make Windows fail on demand.
+    Private m_InjectFrameRefreshFailure As Boolean
 
-'Regression seam. When True the next frame refresh reports failure without
-'calling SetWindowPos, so the refresh-debt path can be exercised without a
-'way to make Windows fail on demand.
-Private m_InjectFrameRefreshFailure     As Boolean
+    'Regression seam for the active-frame pair. The mismatch it stands in for is an
+    'SDI activation transition observed mid-call, which cannot be provoked on
+    'demand, so the fail-closed branch would otherwise never execute. Kinds are
+    'private: the seam takes a Long rather than exporting an enumeration.
+    '
+    '   0  no fault
+    '   1  the sampled Application.hWnd disagrees with the resolved Window.hWnd
+    Private Const FRAME_PAIR_FAULT_NONE     As Long = 0
+    Private Const FRAME_PAIR_FAULT_MISMATCH As Long = 1
 
+    Private m_InjectFramePairFault  As Long
+
+    'Regression seam for the GWL_STYLE read and write. Windows cannot be made to
+    'return a valid zero, fail with a chosen error or leave a stale last-error on
+    'demand, so each of those branches is reached by replacing what the capture
+    'took, after it took it. Operations and kinds are private Longs, mirrored in
+    'M_EXCEL_UI_TEST_TITLEBAR.
+    '
+    '   Operation   0  none   1  GWL_STYLE read   2  GWL_STYLE write
+    '   Kind        0  no fault
+    '               1  valid zero: the captured result becomes zero
+    '               2  DLL error: the captured result becomes zero and the
+    '                  captured error becomes the armed error
+    '               3  stale error: the armed error is left in the thread
+    '                  last-error before the clear, and the captured result
+    '                  becomes zero
+    Private Const WINDOW_STYLE_OP_NONE  As Long = 0
+    Private Const WINDOW_STYLE_OP_READ  As Long = 1
+    Private Const WINDOW_STYLE_OP_WRITE As Long = 2
+
+    Private Const WINDOW_STYLE_FAULT_NONE           As Long = 0
+    Private Const WINDOW_STYLE_FAULT_VALID_ZERO     As Long = 1
+    Private Const WINDOW_STYLE_FAULT_DLL_ERROR      As Long = 2
+    Private Const WINDOW_STYLE_FAULT_STALE_ERROR    As Long = 3
+
+    Private m_InjectWindowStyleOperation    As Long
+    Private m_InjectWindowStyleFault        As Long
+    Private m_InjectWindowStyleError        As Long
+
+
+#If VBA7 Then
+Public Function UI_TryGetActiveFramePair( _
+    ByRef WindowOut As Object, _
+    ByRef HwndOut As LongPtr, _
+    ByRef FailMsg As String) _
+    As Boolean
+#Else
+Public Function UI_TryGetActiveFramePair( _
+    ByRef WindowOut As Object, _
+    ByRef HwndOut As Long, _
+    ByRef FailMsg As String) _
+    As Boolean
+#End If
+'
+'------------------------------------------------------------------------------
+'                          RESOLVE ACTIVE FRAME PAIR
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Resolve the active Excel Window together with the native handle read from
+'   that same object, and refuse the pair when the host does not agree it is
+'   the active frame.
+'
+' WHY THIS EXISTS
+'   Two callers need this pair and were each resolving it themselves:
+'   UI_TryGetActiveTitleBarHwnd here, and the title-bar capture in
+'   M_EXCEL_UI_SNAPSHOT. One of them wanted the handle, the other wanted the
+'   Window as well, so the snapshot could not reuse the handle-only helper and
+'   duplicated the logic instead. A rule expressed twice is a rule that will
+'   diverge.
+'
+'   Reading Window.hWnd from the Window that was just resolved makes the pair
+'   internally consistent. It does not make it current. During an SDI
+'   activation transition Application.ActiveWindow can return a Window that is
+'   no longer the active native frame, and nothing in the pair itself reveals
+'   that. A fire-and-forget title-bar write would then modify the previously
+'   active window, and a snapshot would capture that frame and later restore it
+'   reporting success.
+'
+' INPUTS
+'   WindowOut
+'     ByRef. Receives the resolved Excel Window, or Nothing on failure.
+'
+'   HwndOut
+'     ByRef. Receives the handle read from that same Window, or zero.
+'
+'   FailMsg
+'     ByRef. Receives the reason on failure, or an empty string.
+'
+' RETURNS
+'   TRUE only when a live frame was resolved and the host agreed it is active.
+'
+' BEHAVIOR
+'   no active Window            FALSE, Nothing, zero
+'   sampled handle disagrees    FALSE, Nothing, zero - fail closed
+'   frame is not alive          FALSE, Nothing, zero
+'   otherwise                   TRUE with the paired Window and handle
+'
+' ERROR POLICY
+'   - Never raises. An unexpected runtime error is reported through FailMsg.
+'
+' DEPENDENCIES
+'   - UI_InternalIsTitleBarFrameAlive
+'   - UI_TitleBarBuildRuntimeErrorText
+'
+' NOTES
+'   The comparison narrows the race; it does not close it. Both values can move
+'   during a transition, so no sampling order makes the pair provably current.
+'   What it buys is that a disagreement becomes visible instead of being acted
+'   on, which is the difference between failing and silently changing the wrong
+'   window.
+'
+'   No retry is attempted. A retry would be a second unverified observation,
+'   and the caller is better served by a refusal it can report than by a pair
+'   that happened to agree on the second look.
+'
+' CALLED FROM
+'   - UI_TryGetActiveTitleBarHwnd
+'   - M_EXCEL_UI_SNAPSHOT
+'
+' UPDATED
+'   2026-09-03
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_TryGetActiveFramePair"
+
+    Dim ActiveTargetWindow  As Object   'Window the handle is read from
+
+#If VBA7 Then
+    Dim SampledHwnd As LongPtr  'Application-level active handle
+#Else
+    Dim SampledHwnd As Long 'Application-level active handle
+#End If
+
+    Dim Fault   As Long 'Armed regression fault, if any
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+    'Route unexpected runtime errors to the error handler
+        On Error GoTo ErrorHandler
+
+    'Assume failure until a live, agreed pair has been resolved
+        UI_TryGetActiveFramePair = False
+
+        Set WindowOut = Nothing
+        HwndOut = 0
+        FailMsg = vbNullString
+
+    'One-shot: consumed here whether or not it fires, so a test that forgets to
+    'disarm cannot fault every later resolution in the session
+        Fault = m_InjectFramePairFault
+        m_InjectFramePairFault = FRAME_PAIR_FAULT_NONE
+
+'------------------------------------------------------------------------------
+' RESOLVE THE PAIR
+'------------------------------------------------------------------------------
+    'Resolve one Excel Window first, then read the native handle from that same
+    'object, so the two describe each other rather than being collected
+    'independently
+        Set ActiveTargetWindow = Application.ActiveWindow
+
+        If ActiveTargetWindow Is Nothing Then
+            FailMsg = "no active Excel Window is available"
+            GoTo SafeExit
+        End If
+
+        HwndOut = ActiveTargetWindow.hWnd
+
+'------------------------------------------------------------------------------
+' AGREE WITH THE HOST
+'------------------------------------------------------------------------------
+    'An internally consistent pair can still be stale. Sample the
+    'application-level active handle and refuse when the two disagree.
+        SampledHwnd = Application.hWnd
+
+        If Fault = FRAME_PAIR_FAULT_MISMATCH Then
+            SampledHwnd = HwndOut + 1
+        End If
+
+        If SampledHwnd <> HwndOut Then
+            HwndOut = 0
+            FailMsg = "the active Excel Window is not the active native frame"
+            GoTo SafeExit
+        End If
+
+'------------------------------------------------------------------------------
+' VALIDATE THE FRAME
+'------------------------------------------------------------------------------
+    'Reject a handle that is absent or no longer refers to a window
+        If Not UI_InternalIsTitleBarFrameAlive(HwndOut) Then
+            HwndOut = 0
+            FailMsg = "invalid Excel window handle"
+            GoTo SafeExit
+        End If
+
+'------------------------------------------------------------------------------
+' RETURN SUCCESS
+'------------------------------------------------------------------------------
+        Set WindowOut = ActiveTargetWindow
+        UI_TryGetActiveFramePair = True
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+    'Exit before the error-handler block
+        Exit Function
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+    'Report the unexpected runtime error as the failure reason
+        Set WindowOut = Nothing
+        HwndOut = 0
+        FailMsg = UI_TitleBarBuildRuntimeErrorText
+        Resume SafeExit
+
+End Function
+
+Public Sub UI_InternalInjectFramePairFault( _
+    ByVal FaultKind As Long)
+'
+'------------------------------------------------------------------------------
+'                             ARM FRAME PAIR FAULT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Arm a one-shot fault for the next active-frame pair resolution.
+'
+' WHY THIS EXISTS
+'   UI_TryGetActiveFramePair refuses a pair the host does not agree is active.
+'   That branch is reached only during an SDI activation transition observed
+'   mid-call, which cannot be provoked on demand, so without a seam the
+'   fail-closed path would never execute. An untested fail-closed path is the
+'   defect this pairing exists to prevent.
+'
+' INPUTS
+'   FaultKind
+'     0  no fault
+'     1  force the sampled application handle to disagree with the resolved
+'        Window handle
+'
+'     Values are plain Longs so this seam adds one procedure and no type. The
+'     mapping is mirrored by private constants here and in the regression
+'     module; neither is exported.
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Records the fault for the next resolution to consume.
+'   - The armed value is consumed whether or not it fires, so a test that
+'     forgets to disarm cannot fault every later resolution in the session.
+'   - An unrecognised value is stored and behaves as no fault.
+'
+' ERROR POLICY
+'   - Does not raise.
+'
+' DEPENDENCIES
+'   None.
+'
+' NOTES
+'   - Public only for same-project regression access. Option Private Module
+'     keeps it off the external facade, so this is project-public surface.
+'   - Production code must never call it.
+'
+' CALLED FROM
+'   - M_EXCEL_UI_TEST_TITLEBAR
+'   - M_EXCEL_UI_TEST_CERTIFICATION
+'
+' UPDATED
+'   2026-09-03
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' SET SEAM
+'------------------------------------------------------------------------------
+    'Record the armed state for the next resolution to consume
+        m_InjectFramePairFault = FaultKind
+
+End Sub
 
 #If VBA7 Then
 Public Function UI_TryGetActiveTitleBarHwnd( _
@@ -330,8 +717,8 @@ Public Function UI_TryGetActiveTitleBarHwnd( _
     As Boolean
 #End If
 '
-'==============================================================================
-' UI_TryGetActiveTitleBarHwnd
+'------------------------------------------------------------------------------
+'                       RESOLVE ACTIVE TITLE BAR HANDLE
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Resolves and validates the top-level window handle Excel currently reports
@@ -344,9 +731,11 @@ Public Function UI_TryGetActiveTitleBarHwnd( _
 '   back later has to resolve the handle ONCE and keep it, or the two ends of
 '   the operation can address different windows.
 '
-'   Exposing the resolution step is what lets the snapshot engine do exactly
-'   that. It is deliberately separate from the read and write helpers so that
-'   the caller, not this module, owns the decision about which frame is meant.
+'   The snapshot engine needs the Window as well and calls
+'   UI_TryGetActiveFramePair directly. This wrapper serves the active-window
+'   entry points, which need only the handle. It is deliberately separate from
+'   the read and write helpers so that the caller, not this module, owns the
+'   decision about which frame is meant.
 '
 ' INPUTS
 '   HwndOut
@@ -358,83 +747,59 @@ Public Function UI_TryGetActiveTitleBarHwnd( _
 ' RETURNS
 '   Boolean
 '     True  => HwndOut holds a handle that currently passes IsWindow.
-'     False => Excel reported no usable handle.
+'     False => no usable active handle; see UI_TryGetActiveFramePair.
 '
 ' BEHAVIOR
-'   - Reads Application.Hwnd once.
-'   - Rejects a zero handle and a handle that is not a live window.
+'   - Delegates to UI_TryGetActiveFramePair and releases the Window it
+'     returns.
+'   - Fails when no active Window is available, when Application.Hwnd names
+'     a different frame, or when the handle is not a live window.
 '
 ' ERROR POLICY
 '   - Does not raise.
 '   - Returns False and populates FailMsg on failure.
 '
 ' DEPENDENCIES
-'   - UI_InternalIsTitleBarFrameAlive
-'   - UI_TitleBarBuildRuntimeErrorText
-'
-' CALLED FROM
-'   - M_EXCEL_UI_SNAPSHOT
-'   - This module
+'   - UI_TryGetActiveFramePair
 '
 ' NOTES
 '   The handle is valid only for as long as that window is open. Callers that
 '   retain it must re-probe with UI_InternalIsTitleBarFrameAlive before use.
 '
-' UPDATED
-'   2026-08-19
-'==============================================================================
+' CALLED FROM
+'   - UI_TryGetTitleBarVisible
+'   - UI_TrySetTitleBarVisibleIfNeeded
+'   - M_EXCEL_UI_TEST_TITLEBAR
 '
+' HISTORY
+'   2026-09-03 - Paired the active Excel Window with its own hWnd, then
+'                delegated to UI_TryGetActiveFramePair.
+'   2026-08-19
+'
+' UPDATED
+'   2026-09-03
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
-' INITIALIZE
+' DECLARE
 '------------------------------------------------------------------------------
-    'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_TryGetActiveTitleBarHwnd"
 
-    'Assume failure until a live handle has been resolved
-        UI_TryGetActiveTitleBarHwnd = False
-
-    'Initialize the output and the failure message buffer
-        HwndOut = 0
-        FailMsg = vbNullString
+    Dim ResolvedWindow  As Object   'Discarded; this caller wants the handle
 
 '------------------------------------------------------------------------------
-' RESOLVE HANDLE
+' DELEGATE
 '------------------------------------------------------------------------------
-    'Read the host handle exactly once
-        HwndOut = Application.hWnd
+    'One implementation of the identity rule lives in UI_TryGetActiveFramePair.
+    'This wrapper exists because two of its three callers want only the handle,
+    'and keeping its signature unchanged meant no caller had to move.
+        UI_TryGetActiveTitleBarHwnd = _
+            UI_TryGetActiveFramePair(ResolvedWindow, HwndOut, FailMsg)
 
-'------------------------------------------------------------------------------
-' VALIDATE HANDLE
-'------------------------------------------------------------------------------
-    'Reject a handle that is absent or no longer refers to a window
-        If Not UI_InternalIsTitleBarFrameAlive(HwndOut) Then
-            HwndOut = 0
-            FailMsg = "invalid Excel window handle"
-            GoTo Safe_Exit
-        End If
-
-    'Report success
-        UI_TryGetActiveTitleBarHwnd = True
-
-'------------------------------------------------------------------------------
-' RETURN SUCCESS
-'------------------------------------------------------------------------------
-Safe_Exit:
-    'Exit before the error-handler block
-        Exit Function
-
-'------------------------------------------------------------------------------
-' ERROR HANDLER
-'------------------------------------------------------------------------------
-Err_Handler:
-    'Report the unexpected runtime error as the failure reason
-        HwndOut = 0
-        FailMsg = UI_TitleBarBuildRuntimeErrorText
-        Resume Safe_Exit
+    'Release the Window this caller did not ask for
+        Set ResolvedWindow = Nothing
 
 End Function
-
 
 #If VBA7 Then
 Public Function UI_TryGetTitleBarVisibleForHwnd( _
@@ -450,8 +815,8 @@ Public Function UI_TryGetTitleBarVisibleForHwnd( _
     As Boolean
 #End If
 '
-'==============================================================================
-' UI_TryGetTitleBarVisibleForHwnd
+'------------------------------------------------------------------------------
+'                     READ TITLE BAR VISIBILITY FOR HANDLE
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Reads title-bar visibility from the window style of an explicitly supplied
@@ -467,7 +832,8 @@ Public Function UI_TryGetTitleBarVisibleForHwnd( _
 '     Top-level window to read.
 '
 '   IsVisible
-'     ByRef. Receives True when WS_CAPTION is set.
+'     ByRef. Receives True when the complete WS_CAPTION mask is set, that is
+'     when both WS_BORDER and WS_DLGFRAME are set.
 '
 '   FailMsg
 '     ByRef diagnostic message. Empty on success.
@@ -480,7 +846,9 @@ Public Function UI_TryGetTitleBarVisibleForHwnd( _
 ' BEHAVIOR
 '   - Rejects a handle that no longer refers to a window.
 '   - Reads GWL_STYLE using the API matching the host bitness.
-'   - Reports visibility from the WS_CAPTION bit alone.
+'   - Reports visibility from the complete WS_CAPTION mask:
+'     (style And WS_CAPTION) = WS_CAPTION. A style with only WS_BORDER or only
+'     WS_DLGFRAME reports False.
 '
 ' ERROR POLICY
 '   - Does not raise.
@@ -491,33 +859,38 @@ Public Function UI_TryGetTitleBarVisibleForHwnd( _
 '   - UI_TryGetWindowStyle
 '   - UI_TitleBarBuildRuntimeErrorText
 '
+' NOTES
+'   The complete WS_CAPTION mask is the visibility signal; the other four owned
+'   bits travel with it but do not participate in this decision.
+'
 ' CALLED FROM
 '   - M_EXCEL_UI_SNAPSHOT
 '   - UI_TryGetTitleBarVisible
 '
-' NOTES
-'   WS_CAPTION is the visibility signal; the other four owned bits travel with
-'   it but do not participate in this decision.
+' HISTORY
+'   2026-11-18 - Tests the complete mask instead of any caption bit (#6).
+'   2026-08-19
 '
 ' UPDATED
-'   2026-08-19
-'==============================================================================
-'
+'   2026-11-18
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_TryGetTitleBarVisibleForHwnd"
+
 #If VBA7 Then
-    Dim StyleValue          As LongPtr         'Live GWL_STYLE value
+    Dim StyleValue  As LongPtr  'Live GWL_STYLE value
 #Else
-    Dim StyleValue          As Long            'Live GWL_STYLE value
+    Dim StyleValue  As Long 'Live GWL_STYLE value
 #End If
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Assume failure until the style has been read
         UI_TryGetTitleBarVisibleForHwnd = False
@@ -532,7 +905,7 @@ Public Function UI_TryGetTitleBarVisibleForHwnd( _
     'Reject a handle that is absent or no longer refers to a window
         If Not UI_InternalIsTitleBarFrameAlive(TargetHwnd) Then
             FailMsg = "target window is not available; hWnd=" & CStr(TargetHwnd)
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
 '------------------------------------------------------------------------------
@@ -540,41 +913,41 @@ Public Function UI_TryGetTitleBarVisibleForHwnd( _
 '------------------------------------------------------------------------------
     'Read the live style through the shared bitness-aware helper
         If Not UI_TryGetWindowStyle(TargetHwnd, StyleValue, FailMsg) Then
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
 '------------------------------------------------------------------------------
 ' RETURN RESULT
 '------------------------------------------------------------------------------
-    'Visibility is carried by the caption bit alone
-        IsVisible = ((StyleValue And WS_CAPTION) <> 0)
+    'Visibility requires the complete caption mask. WS_CAPTION is WS_BORDER Or
+    'WS_DLGFRAME, and a style carrying only one of the two is not a caption.
+        IsVisible = ((StyleValue And WS_CAPTION) = WS_CAPTION)
         UI_TryGetTitleBarVisibleForHwnd = True
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Function
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Report the unexpected runtime error as the failure reason
         FailMsg = UI_TitleBarBuildRuntimeErrorText
-        Resume Safe_Exit
+        Resume SafeExit
 
 End Function
-
 
 Public Function UI_TryGetTitleBarVisible( _
     ByRef IsVisible As Boolean, _
     ByRef FailMsg As String) _
     As Boolean
 '
-'==============================================================================
-' UI_TryGetTitleBarVisible
+'------------------------------------------------------------------------------
+'                       READ ACTIVE TITLE BAR VISIBILITY
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Reads title-bar visibility from the top-level window Excel currently
@@ -587,7 +960,8 @@ Public Function UI_TryGetTitleBarVisible( _
 '
 ' INPUTS
 '   IsVisible
-'     ByRef. Receives True when WS_CAPTION is set on the active window.
+'     ByRef. Receives True when the complete WS_CAPTION mask is set on the
+'     active window.
 '
 '   FailMsg
 '     ByRef diagnostic message. Empty on success.
@@ -608,26 +982,27 @@ Public Function UI_TryGetTitleBarVisible( _
 '   - UI_TryGetActiveTitleBarHwnd
 '   - UI_TryGetTitleBarVisibleForHwnd
 '
-' CALLED FROM
-'   - M_EXCEL_UI
-'
 ' NOTES
 '   The value describes the active window at the instant of the call and must
 '   not be stored for later restoration. Use the explicit-target entry points
 '   for anything that spans two operations.
 '
+' CALLED FROM
+'   None. No procedure in this project calls it.
+'
 ' UPDATED
 '   2026-08-19
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_TryGetTitleBarVisible"
+
 #If VBA7 Then
-    Dim TargetHwnd          As LongPtr         'Active top-level window handle
+    Dim TargetHwnd  As LongPtr  'Active top-level window handle
 #Else
-    Dim TargetHwnd          As Long            'Active top-level window handle
+    Dim TargetHwnd  As Long 'Active top-level window handle
 #End If
 
 '------------------------------------------------------------------------------
@@ -659,7 +1034,6 @@ Public Function UI_TryGetTitleBarVisible( _
 
 End Function
 
-
 #If VBA7 Then
 Public Function UI_TrySetTitleBarVisibleForHwndIfNeeded( _
     ByVal TargetHwnd As LongPtr, _
@@ -674,8 +1048,8 @@ Public Function UI_TrySetTitleBarVisibleForHwndIfNeeded( _
     As Boolean
 #End If
 '
-'==============================================================================
-' UI_TrySetTitleBarVisibleForHwndIfNeeded
+'------------------------------------------------------------------------------
+'                     SET TITLE BAR VISIBILITY FOR HANDLE
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Applies the requested title-bar state to an explicitly supplied top-level
@@ -714,24 +1088,28 @@ Public Function UI_TrySetTitleBarVisibleForHwndIfNeeded( _
 '   - UI_TrySetTitleBarVisibleForHwndWorker
 '   - UI_TitleBarBuildRuntimeErrorText
 '
-' CALLED FROM
-'   - M_EXCEL_UI_SNAPSHOT
-'   - UI_TrySetTitleBarVisibleIfNeeded
-'
 ' NOTES
 '   The IfNeeded decision itself lives in the worker; this entry point exists to
 '   present the same naming shape as the M_EXCEL_UI_RUNTIME helpers.
 '
+' CALLED FROM
+'   - M_EXCEL_UI_SNAPSHOT
+'   - UI_TrySetTitleBarVisibleIfNeeded
+'
 ' UPDATED
 '   2026-08-19
-'==============================================================================
-'
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_TrySetTitleBarVisibleForHwndIfNeeded"
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Assume failure until the worker reports otherwise
         UI_TrySetTitleBarVisibleForHwndIfNeeded = False
@@ -750,30 +1128,29 @@ Public Function UI_TrySetTitleBarVisibleForHwndIfNeeded( _
                 FailMsg:=FailMsg)
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Function
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Report the unexpected runtime error as the failure reason
         FailMsg = UI_TitleBarBuildRuntimeErrorText
-        Resume Safe_Exit
+        Resume SafeExit
 
 End Function
-
 
 Public Function UI_TrySetTitleBarVisibleIfNeeded( _
     ByVal IsVisible As Boolean, _
     ByRef FailMsg As String) _
     As Boolean
 '
-'==============================================================================
-' UI_TrySetTitleBarVisibleIfNeeded
+'------------------------------------------------------------------------------
+'                       SET ACTIVE TITLE BAR VISIBILITY
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Applies the requested title-bar state to the top-level window Excel
@@ -809,21 +1186,27 @@ Public Function UI_TrySetTitleBarVisibleIfNeeded( _
 '   - UI_TryGetActiveTitleBarHwnd
 '   - UI_TrySetTitleBarVisibleForHwndIfNeeded
 '
+' NOTES
+'   The result describes the window that was active at the instant of the
+'   call. A caller that must write back to the same window later retains the
+'   handle and uses UI_TrySetTitleBarVisibleForHwndIfNeeded.
+'
 ' CALLED FROM
 '   - M_EXCEL_UI
 '
 ' UPDATED
 '   2026-08-19
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_TrySetTitleBarVisibleIfNeeded"
+
 #If VBA7 Then
-    Dim TargetHwnd          As LongPtr         'Active top-level window handle
+    Dim TargetHwnd  As LongPtr  'Active top-level window handle
 #Else
-    Dim TargetHwnd          As Long            'Active top-level window handle
+    Dim TargetHwnd  As Long 'Active top-level window handle
 #End If
 
 '------------------------------------------------------------------------------
@@ -855,7 +1238,6 @@ Public Function UI_TrySetTitleBarVisibleIfNeeded( _
 
 End Function
 
-
 #If VBA7 Then
 Public Function UI_InternalIsTitleBarFrameAlive( _
     ByVal TargetHwnd As LongPtr) _
@@ -866,8 +1248,8 @@ Public Function UI_InternalIsTitleBarFrameAlive( _
     As Boolean
 #End If
 '
-'==============================================================================
-' UI_InternalIsTitleBarFrameAlive
+'------------------------------------------------------------------------------
+'                         PROBE FRAME HANDLE LIVENESS
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Reports whether a retained handle still refers to a live window.
@@ -897,29 +1279,39 @@ Public Function UI_InternalIsTitleBarFrameAlive( _
 ' DEPENDENCIES
 '   None.
 '
+' NOTES
+'   Handle reuse means a True result proves a window exists, not that it is the
+'   same window. Every caller therefore pairs this probe with something a handle
+'   cannot carry: the snapshot engine and the frame registry each hold a
+'   retained Window object, which cannot be reissued, and require its
+'   Window.hWnd to equal the stored handle. The registry's comparison of the
+'   live owned bits with LastWrittenBits checks state consistency, not
+'   identity.
+'
 ' CALLED FROM
 '   - M_EXCEL_UI_SNAPSHOT
 '   - This module
 '
-' NOTES
-'   Handle reuse means a True result proves a window exists, not that it is the
-'   same window. Every caller therefore pairs this probe with something a handle
-'   cannot carry: the snapshot engine holds a retained Window object, which
-'   cannot be reissued, and the frame registry checks an entry's claim against
-'   the live owned bits before reusing it.
-'
-' UPDATED
+' HISTORY
+'   2026-09-03 - Both pairings now rest on a retained Window object.
 '   2026-08-21 - Recorded the second pairing, added with the frame-registry
 '                proof.
 '   2026-08-19
-'==============================================================================
 '
+' UPDATED
+'   2026-09-03
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_InternalIsTitleBarFrameAlive"
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Assume not alive until the probe says otherwise
         UI_InternalIsTitleBarFrameAlive = False
@@ -929,7 +1321,7 @@ Public Function UI_InternalIsTitleBarFrameAlive( _
 '------------------------------------------------------------------------------
     'A zero handle never refers to a window, so do not call the API for it
         If TargetHwnd = 0 Then
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
 '------------------------------------------------------------------------------
@@ -939,26 +1331,26 @@ Public Function UI_InternalIsTitleBarFrameAlive( _
         UI_InternalIsTitleBarFrameAlive = (IsWindow(TargetHwnd) <> 0)
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Function
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'A probe that cannot complete must never claim the window is usable
         UI_InternalIsTitleBarFrameAlive = False
 
 End Function
 
-
 Public Sub UI_InternalResetTitleBarBaseline()
+
 '
-'==============================================================================
-' UI_InternalResetTitleBarBaseline
+'------------------------------------------------------------------------------
+'                          RESET FRAME STATE REGISTRY
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Discards the entire frame-state registry, returning this module to the
@@ -977,8 +1369,11 @@ Public Sub UI_InternalResetTitleBarBaseline()
 '   guarding case silently exercises the ordinary path and passes whether or
 '   not the defect is present.
 '
+' INPUTS
+'   None
+'
 ' RETURNS
-'   None.
+'   Nothing
 '
 ' BEHAVIOR
 '   - Discards every registry entry, including any outstanding refresh debt.
@@ -990,32 +1385,38 @@ Public Sub UI_InternalResetTitleBarBaseline()
 ' DEPENDENCIES
 '   None.
 '
-' CALLED FROM
-'   - M_EXCEL_UI_REGRESSION_TESTS
-'
 ' NOTES
 '   - Public only for same-project regression access. Option Private Module
 '     prevents exposure to external VBA projects.
 '   - Not part of the supported public API. Production code must never call it:
 '     doing so discards the frame every pending show would restore.
 '
-' UPDATED
-'   2026-08-19
-'==============================================================================
+' CALLED FROM
+'   - M_EXCEL_UI_TEST_TITLEBAR
 '
+' HISTORY
+'   2026-11-06 - Also disarms the window-style seam (#27).
+'   2026-08-19
+'
+' UPDATED
+'   2026-11-06
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' CLEAR REGISTRY
 '------------------------------------------------------------------------------
     'Release every entry and reset the count, leaving live windows untouched
         Erase m_FrameStates
+        Erase m_FrameStateWindows
         m_FrameStateCount = 0
 
     'Drop any armed regression seam so one test cannot leak into the next
         m_InjectFrameRefreshFailure = False
+        m_InjectWindowStyleOperation = WINDOW_STYLE_OP_NONE
+        m_InjectWindowStyleFault = WINDOW_STYLE_FAULT_NONE
+        m_InjectWindowStyleError = 0
 
 End Sub
-
 
 #If VBA7 Then
 Public Function UI_InternalIsFrameRefreshPending( _
@@ -1027,8 +1428,8 @@ Public Function UI_InternalIsFrameRefreshPending( _
     As Boolean
 #End If
 '
-'==============================================================================
-' UI_InternalIsFrameRefreshPending
+'------------------------------------------------------------------------------
+'                           READ FRAME REFRESH DEBT
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Reports whether a style write succeeded for a window while its frame
@@ -1049,34 +1450,43 @@ Public Function UI_InternalIsFrameRefreshPending( _
 '     True  => a frame refresh is owed for this window.
 '     False => no debt is recorded, or the window is unknown.
 '
+' BEHAVIOR
+'   - Looks the handle up with UI_FrameStateIndexForHwnd and creates no
+'     entry.
+'   - Reports False when the lookup finds no entry. The lookup proves an
+'     entry before it returns it, so one that fails the proof is discarded
+'     and reads as unknown.
+'   - Otherwise reports the RefreshPending flag of the entry.
+'
 ' ERROR POLICY
 '   - Does not raise.
 '
 ' DEPENDENCIES
 '   - UI_FrameStateIndexForHwnd
 '
-' CALLED FROM
-'   - M_EXCEL_UI_REGRESSION_TESTS
-'
 ' NOTES
 '   Public only for same-project regression access. Not part of the supported
 '   public API.
 '
+' CALLED FROM
+'   - M_EXCEL_UI_TEST_TITLEBAR
+'
 ' UPDATED
 '   2026-08-19
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim Slot                As Long            'Registry index for TargetHwnd
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_InternalIsFrameRefreshPending"
+
+    Dim Slot    As Long 'Registry index for TargetHwnd
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Assume no debt until an entry says otherwise
         UI_InternalIsFrameRefreshPending = False
@@ -1088,33 +1498,32 @@ Public Function UI_InternalIsFrameRefreshPending( _
         Slot = UI_FrameStateIndexForHwnd(TargetHwnd, False)
 
         If Slot < 1 Then
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
         UI_InternalIsFrameRefreshPending = m_FrameStates(Slot).RefreshPending
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Function
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'A seam must never raise into the harness that called it
         UI_InternalIsFrameRefreshPending = False
 
 End Function
 
-
 Public Sub UI_InternalInjectFrameRefreshFailure( _
     ByVal FailNextRefresh As Boolean)
 '
-'==============================================================================
-' UI_InternalInjectFrameRefreshFailure
+'------------------------------------------------------------------------------
+'                          ARM FRAME REFRESH FAILURE
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Arms or disarms a one-shot failure of the next non-client frame refresh.
@@ -1132,7 +1541,7 @@ Public Sub UI_InternalInjectFrameRefreshFailure( _
 '     True arms the seam; False disarms it.
 '
 ' RETURNS
-'   None.
+'   Nothing
 '
 ' BEHAVIOR
 '   - The armed state is consumed by the next refresh attempt and is not
@@ -1146,18 +1555,17 @@ Public Sub UI_InternalInjectFrameRefreshFailure( _
 ' DEPENDENCIES
 '   None.
 '
-' CALLED FROM
-'   - M_EXCEL_UI_REGRESSION_TESTS
-'
 ' NOTES
 '   - Public only for same-project regression access. Option Private Module
 '     prevents exposure to external VBA projects.
 '   - Production code must never call it.
 '
+' CALLED FROM
+'   - M_EXCEL_UI_TEST_TITLEBAR
+'
 ' UPDATED
 '   2026-08-19
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' SET SEAM
@@ -1167,6 +1575,348 @@ Public Sub UI_InternalInjectFrameRefreshFailure( _
 
 End Sub
 
+Public Sub UI_InternalInjectWindowStyleFault( _
+    ByVal Operation As Long, _
+    ByVal FaultKind As Long, _
+    ByVal DllError As Long)
+'
+'------------------------------------------------------------------------------
+'                            ARM WINDOW STYLE FAULT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Arm a one-shot fault for the next GWL_STYLE read or write.
+'
+' WHY THIS EXISTS
+'   GetWindowLong[Ptr] and SetWindowLong[Ptr] return zero both for a valid
+'   zero and for a failure, and only the captured Err.LastDllError tells them
+'   apart. Windows cannot be asked for a valid zero, a chosen error or a stale
+'   last-error on demand, so without a seam none of the three branches would
+'   ever execute, and a reversed test or a missing clear would ship unseen.
+'
+' INPUTS
+'   Operation
+'     0  none
+'     1  the next GWL_STYLE read
+'     2  the next GWL_STYLE write
+'
+'   FaultKind
+'     0  no fault
+'     1  valid zero: the captured result is replaced with zero and the
+'        captured error is kept
+'     2  DLL error: the captured result is replaced with zero and the
+'        captured error with DllError
+'     3  stale error: DllError is left in the thread last-error before the
+'        clear, and the captured result is replaced with zero
+'
+'   DllError
+'     The error kinds 2 and 3 use. Ignored by kind 1.
+'
+'     Values are plain Longs so this seam adds one procedure and no type. The
+'     mapping is mirrored by private constants here and in the regression
+'     module; neither is exported.
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Records the fault for the next call of the named operation.
+'   - That call consumes it whether or not it fires, so a test that forgets to
+'     disarm cannot fault every later call in the session. A call of the other
+'     operation leaves it armed.
+'   - The real API call still runs. Only the values the capture took are
+'     replaced, and only after it took them, so the capture sequence itself is
+'     never altered. A faulted write has therefore really written the style.
+'   - An unrecognised operation or kind behaves as no fault.
+'
+' ERROR POLICY
+'   - Does not raise.
+'
+' DEPENDENCIES
+'   None.
+'
+' NOTES
+'   - Public only for same-project regression access. Option Private Module
+'     keeps it off the external facade, so this is project-public surface.
+'   - Production code must never call it.
+'
+' CALLED FROM
+'   - M_EXCEL_UI_TEST_TITLEBAR
+'
+' UPDATED
+'   2026-11-06
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' SET SEAM
+'------------------------------------------------------------------------------
+    'Record the armed state for the next call of that operation to consume
+        m_InjectWindowStyleOperation = Operation
+        m_InjectWindowStyleFault = FaultKind
+        m_InjectWindowStyleError = DllError
+
+End Sub
+
+#If VBA7 Then
+Public Function UI_InternalSimulateFrameGenerationReuse( _
+    ByVal TargetHwnd As LongPtr, _
+    ByVal PriorOwner As Object) _
+    As Boolean
+#Else
+Public Function UI_InternalSimulateFrameGenerationReuse( _
+    ByVal TargetHwnd As Long, _
+    ByVal PriorOwner As Object) _
+    As Boolean
+#End If
+'
+'------------------------------------------------------------------------------
+'                        REBIND SLOT TO ANOTHER WINDOW
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Attributes the registry slot that holds TargetHwnd to another window
+'   generation, leaving its numeric hWnd and every state field unchanged.
+'
+' WHY THIS EXISTS
+'   Windows reissues a closed window's handle to a later window, but not on
+'   demand. Once it has, the registry holds a slot whose numeric hWnd equals
+'   the live window's handle, whose baseline, ownership flag and refresh debt
+'   were recorded for the closed window, and whose retained Window object is
+'   the closed window's. This seam produces exactly that slot: the numeric
+'   scan still matches, the recorded owned bits are untouched, and only the
+'   retained generation token differs. A seam that also
+'   changes the stored handle cannot show that generation identity, rather
+'   than a plain numeric mismatch, is what rejects the slot.
+'
+' INPUTS
+'   TargetHwnd
+'     The numeric handle whose slot is rebound. The slot keeps it.
+'
+'   PriorOwner
+'     The Excel Window object the slot retains from now on: the wrapper of a
+'     window that has closed, or the Window of another live window. It is
+'     retained as given and never read here, because a closed window's
+'     wrapper raises when it is read.
+'
+' RETURNS
+'   Boolean
+'     True  => the slot now retains PriorOwner.
+'     False => PriorOwner is Nothing, no slot holds TargetHwnd, or the
+'              rebinding failed.
+'
+' BEHAVIOR
+'   - Finds the slot by numeric handle, as the production scan does, without
+'     proving or discarding it.
+'   - Replaces only the retained Window. hWnd, OwnedStyleBits, HasBaseline,
+'     ComponentHidden, RefreshPending and LastWrittenBits stay as they are.
+'
+' ERROR POLICY
+'   - Does not raise.
+'
+' DEPENDENCIES
+'   - UI_FrameStateSlotForHwnd
+'
+' NOTES
+'   - Public only for same-project regression access. Option Private Module
+'     keeps it off the external facade, so this is project-public surface.
+'   - Production code must never call it.
+'
+' CALLED FROM
+'   - M_EXCEL_UI_TEST_TITLEBAR
+'
+' HISTORY
+'   2026-11-16 - Replaced UI_InternalSimulateFrameHandleReuse, which also
+'                rewrote the stored hWnd and the last-written bits (#32).
+'
+' UPDATED
+'   2026-11-16
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_InternalSimulateFrameGenerationReuse"
+
+    Dim Slot    As Long 'Registry index for TargetHwnd
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+    'Route unexpected runtime errors to the error handler
+        On Error GoTo ErrorHandler
+
+    'Assume nothing was rebound until the slot has changed
+        UI_InternalSimulateFrameGenerationReuse = False
+
+'------------------------------------------------------------------------------
+' VALIDATE INPUTS
+'------------------------------------------------------------------------------
+    'A slot always retains an object, so an absent one is not a generation
+        If PriorOwner Is Nothing Then
+            GoTo SafeExit
+        End If
+
+    'Find the slot by numeric handle alone, as the production scan does
+        Slot = UI_FrameStateSlotForHwnd(TargetHwnd)
+
+        If Slot < 1 Then
+            GoTo SafeExit
+        End If
+
+'------------------------------------------------------------------------------
+' REBIND GENERATION
+'------------------------------------------------------------------------------
+    'Change the generation the slot is attributed to, and nothing else
+        Set m_FrameStateWindows(Slot) = PriorOwner
+
+        UI_InternalSimulateFrameGenerationReuse = True
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+    'Exit before the error-handler block
+        Exit Function
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+    'A seam must never raise into the harness that called it
+        UI_InternalSimulateFrameGenerationReuse = False
+
+End Function
+
+#If VBA7 Then
+Public Function UI_InternalTryReadFrameState( _
+    ByVal TargetHwnd As LongPtr, _
+    ByRef OwnedStyleBits As LongPtr, _
+    ByRef HasBaseline As Boolean, _
+    ByRef ComponentHidden As Boolean, _
+    ByRef RefreshPending As Boolean, _
+    ByRef LastWrittenBits As LongPtr) _
+    As Boolean
+#Else
+Public Function UI_InternalTryReadFrameState( _
+    ByVal TargetHwnd As Long, _
+    ByRef OwnedStyleBits As Long, _
+    ByRef HasBaseline As Boolean, _
+    ByRef ComponentHidden As Boolean, _
+    ByRef RefreshPending As Boolean, _
+    ByRef LastWrittenBits As Long) _
+    As Boolean
+#End If
+'
+'------------------------------------------------------------------------------
+'                          READ REGISTRY SLOT FIELDS
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Reports the fields of the registry slot that holds a numeric handle,
+'   without proving the slot, discarding it or creating one.
+'
+' WHY THIS EXISTS
+'   A window generation that inherits a handle must not inherit the slot's
+'   baseline, ownership flag or refresh debt. The production lookup proves a
+'   slot before it returns one, so it can only answer for a slot that passed.
+'   A regression has to ask the opposite question, whether a slot that should
+'   have failed is still there, and this read answers it field by field so a
+'   failure names each piece of state that crossed.
+'
+' INPUTS
+'   TargetHwnd
+'     The numeric handle to look up.
+'
+'   OwnedStyleBits, HasBaseline, ComponentHidden, RefreshPending,
+'   LastWrittenBits
+'     ByRef. Receive the slot's fields; zero and False when no slot holds
+'     TargetHwnd.
+'
+' RETURNS
+'   Boolean
+'     True  => a slot holds TargetHwnd and its fields were copied.
+'     False => no slot holds TargetHwnd, or the read failed.
+'
+' BEHAVIOR
+'   - Scans by numeric handle alone and never reads the retained Window.
+'   - Never mutates the registry.
+'
+' ERROR POLICY
+'   - Does not raise.
+'
+' DEPENDENCIES
+'   - UI_FrameStateSlotForHwnd
+'
+' NOTES
+'   - Public only for same-project regression access. Option Private Module
+'     keeps it off the external facade, so this is project-public surface.
+'   - Production code must never call it.
+'
+' CALLED FROM
+'   - M_EXCEL_UI_TEST_TITLEBAR
+'
+' HISTORY
+'   2026-11-16 (#32)
+'
+' UPDATED
+'   2026-11-16
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_InternalTryReadFrameState"
+
+    Dim Slot    As Long 'Registry index for TargetHwnd
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+    'Route unexpected runtime errors to the error handler
+        On Error GoTo ErrorHandler
+
+    'Report an empty slot until one is found
+        UI_InternalTryReadFrameState = False
+        OwnedStyleBits = 0
+        HasBaseline = False
+        ComponentHidden = False
+        RefreshPending = False
+        LastWrittenBits = 0
+
+'------------------------------------------------------------------------------
+' FIND SLOT
+'------------------------------------------------------------------------------
+    'Find the slot by numeric handle alone, as the production scan does
+        Slot = UI_FrameStateSlotForHwnd(TargetHwnd)
+
+        If Slot < 1 Then
+            GoTo SafeExit
+        End If
+
+'------------------------------------------------------------------------------
+' COPY FIELDS
+'------------------------------------------------------------------------------
+    'Copy every field a later generation must not inherit
+        OwnedStyleBits = m_FrameStates(Slot).OwnedStyleBits
+        HasBaseline = m_FrameStates(Slot).HasBaseline
+        ComponentHidden = m_FrameStates(Slot).ComponentHidden
+        RefreshPending = m_FrameStates(Slot).RefreshPending
+        LastWrittenBits = m_FrameStates(Slot).LastWrittenBits
+
+        UI_InternalTryReadFrameState = True
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+    'Exit before the error-handler block
+        Exit Function
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+    'A seam must never raise into the harness that called it
+        UI_InternalTryReadFrameState = False
+
+End Function
 
 #If VBA7 Then
 Public Function UI_InternalMergeTitleBarStyleBits( _
@@ -1180,8 +1930,8 @@ Public Function UI_InternalMergeTitleBarStyleBits( _
     As Long
 #End If
 '
-'==============================================================================
-' UI_InternalMergeTitleBarStyleBits
+'------------------------------------------------------------------------------
+'                            MERGE OWNED STYLE BITS
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Merges the title-bar style bits owned by this module into a current
@@ -1217,20 +1967,19 @@ Public Function UI_InternalMergeTitleBarStyleBits( _
 ' DEPENDENCIES
 '   None.
 '
-' CALLED FROM
-'   - UI_TrySetTitleBarVisibleForHwndWorker
-'   - M_EXCEL_UI_REGRESSION_TESTS
-'
 ' NOTES
 '   - Public only for same-project regression access. Option Private Module
 '     keeps it out of the cross-project automation namespace.
 '   - Passing zero owned bits is the hide case; passing captured bits is the
 '     show case. The helper itself has no notion of show or hide.
 '
+' CALLED FROM
+'   - UI_TrySetTitleBarVisibleForHwndWorker
+'   - M_EXCEL_UI_TEST_TITLEBAR
+'
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' MERGE OWNED BITS
@@ -1241,7 +1990,6 @@ Public Function UI_InternalMergeTitleBarStyleBits( _
             (OwnedStyleBits And TITLEBAR_OWNED_STYLE_MASK)
 
 End Function
-
 
 #If VBA7 Then
 Private Function UI_TrySetTitleBarVisibleForHwndWorker( _
@@ -1257,8 +2005,8 @@ Private Function UI_TrySetTitleBarVisibleForHwndWorker( _
     As Boolean
 #End If
 '
-'==============================================================================
-' UI_TrySetTitleBarVisibleForHwndWorker
+'------------------------------------------------------------------------------
+'                          APPLY TITLE BAR VISIBILITY
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Shows or hides the title bar of one explicitly supplied top-level window.
@@ -1291,7 +2039,16 @@ Private Function UI_TrySetTitleBarVisibleForHwndWorker( _
 '   - Refreshes the baseline from the live style while this component does not
 '     own a hidden state for the window.
 '   - Hiding supplies zero owned bits; showing supplies the stored baseline.
+'   - A show uses the stored baseline only when one was captured and it
+'     carries the complete WS_CAPTION mask. A missing baseline, an all-zero
+'     one, a non-zero one without a caption and one with only WS_BORDER or only
+'     WS_DLGFRAME all fall back to the full owned frame, merged into the live
+'     style so every unrelated bit is preserved.
 '   - Short-circuits when no owned bit would change and nothing is owed.
+'   - Confirms every show, including the short circuit, from a live style
+'     readback that carries the complete WS_CAPTION mask. A show whose
+'     readback lacks it returns False with a TitleBar diagnostic, whatever the
+'     merge computed.
 '   - Records the owned bits left behind wherever it adopts ownership, whether
 '     it wrote them or found them already in place, so the registry can later
 '     prove the entry against the window.
@@ -1311,41 +2068,49 @@ Private Function UI_TrySetTitleBarVisibleForHwndWorker( _
 '   - UI_TryRefreshWindowFrame
 '   - UI_TitleBarBuildRuntimeErrorText
 '
-' CALLED FROM
-'   - UI_TrySetTitleBarVisibleForHwndIfNeeded
-'
 ' NOTES
 '   Registry state lives only in module memory. A VBA project reset discards it
 '   while the window styles themselves survive in the running Excel process, so
-'   the two can disagree after a reset. The zero-baseline fallback below is what
-'   keeps a show a real recovery path in that situation.
+'   the two can disagree after a reset. The visible-baseline fallback below is
+'   what keeps a show a real recovery path in that situation.
 '
-' UPDATED
+' CALLED FROM
+'   - UI_TrySetTitleBarVisibleForHwndIfNeeded
+'
+' HISTORY
+'   2026-11-18 - The fallback condition and both readbacks test the complete
+'                WS_CAPTION mask instead of any caption bit (#6).
 '   2026-08-21 - Recorded the owned bits behind every adoption of ownership.
 '   2026-08-19
-'==============================================================================
 '
+' UPDATED
+'   2026-11-18
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_TrySetTitleBarVisibleForHwndWorker"
+
 #If VBA7 Then
-    Dim CurrentStyle        As LongPtr         'Live GWL_STYLE value
-    Dim NewStyle            As LongPtr         'Merged GWL_STYLE value to write
-    Dim RestoreBits         As LongPtr         'Owned bits a show will re-apply
+    Dim CurrentStyle    As LongPtr  'Live GWL_STYLE value
+    Dim NewStyle        As LongPtr  'Merged GWL_STYLE value to write
+    Dim RestoreBits     As LongPtr  'Owned bits a show will re-apply
+    Dim VerifiedStyle   As LongPtr  'Post-operation visibility readback
 #Else
-    Dim CurrentStyle        As Long            'Live GWL_STYLE value
-    Dim NewStyle            As Long            'Merged GWL_STYLE value to write
-    Dim RestoreBits         As Long            'Owned bits a show will re-apply
+    Dim CurrentStyle    As Long 'Live GWL_STYLE value
+    Dim NewStyle        As Long 'Merged GWL_STYLE value to write
+    Dim RestoreBits     As Long 'Owned bits a show will re-apply
+    Dim VerifiedStyle   As Long 'Post-operation visibility readback
 #End If
 
-    Dim Slot                As Long            'Registry index for TargetHwnd
+    Dim Slot    As Long 'Registry index for TargetHwnd
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Assume failure until every step has completed
         UI_TrySetTitleBarVisibleForHwndWorker = False
@@ -1361,7 +2126,7 @@ Private Function UI_TrySetTitleBarVisibleForHwndWorker( _
     'hand is the failure mode this module was reworked to remove.
         If Not UI_InternalIsTitleBarFrameAlive(TargetHwnd) Then
             FailMsg = "target window is not available; hWnd=" & CStr(TargetHwnd)
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
 '------------------------------------------------------------------------------
@@ -1372,7 +2137,7 @@ Private Function UI_TrySetTitleBarVisibleForHwndWorker( _
 
         If Slot < 1 Then
             FailMsg = "unable to allocate title-bar frame state"
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
 '------------------------------------------------------------------------------
@@ -1380,7 +2145,7 @@ Private Function UI_TrySetTitleBarVisibleForHwndWorker( _
 '------------------------------------------------------------------------------
     'Read the live style; unrelated bits will be preserved from this value
         If Not UI_TryGetWindowStyle(TargetHwnd, CurrentStyle, FailMsg) Then
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
 '------------------------------------------------------------------------------
@@ -1393,7 +2158,7 @@ Private Function UI_TrySetTitleBarVisibleForHwndWorker( _
         If m_FrameStates(Slot).RefreshPending Then
 
             If Not UI_TryRefreshWindowFrame(TargetHwnd, FailMsg) Then
-                GoTo Safe_Exit
+                GoTo SafeExit
             End If
 
             m_FrameStates(Slot).RefreshPending = False
@@ -1425,15 +2190,20 @@ Private Function UI_TrySetTitleBarVisibleForHwndWorker( _
     'the helper preserves every unrelated bit from CurrentStyle.
         If IsVisible Then
 
-            'A show must never re-apply an all-zero baseline. That happens when
-            'the first title-bar call after a VBA project reset is a show while
-            'the frame is already hidden: the capture above then records zero
-            'owned bits, the merge becomes a no-op, and the short circuit below
-            'reports success while the title bar stays hidden. Falling back to
-            'the full owned frame keeps UI_ShowExcelUI a real recovery path.
-                If RestoreBits = 0 Then
-                    RestoreBits = TITLEBAR_DEFAULT_STYLE_BITS
-                End If
+        'A show must never re-apply a baseline that is not a visible frame.
+        'That happens when the first title-bar call after a VBA project
+        'reset is a show while the frame is already hidden: the capture
+        'above then records zero owned bits, the merge becomes a no-op,
+        'and the short circuit below would report success while the title
+        'bar stays hidden. A non-zero baseline without the caption, and
+        'one with only WS_BORDER or only WS_DLGFRAME, fail the same way.
+        'WS_CAPTION is a composite, so the baseline is usable only when
+        'the complete mask is present. Falling back to the full owned
+        'frame keeps UI_ShowExcelUI a real recovery path.
+            If Not m_FrameStates(Slot).HasBaseline _
+               Or (RestoreBits And WS_CAPTION) <> WS_CAPTION Then
+                RestoreBits = TITLEBAR_DEFAULT_STYLE_BITS
+            End If
 
             NewStyle = UI_InternalMergeTitleBarStyleBits( _
                 CurrentStyle:=CurrentStyle, _
@@ -1451,17 +2221,34 @@ Private Function UI_TrySetTitleBarVisibleForHwndWorker( _
     'refresh debt was already settled above, so this really is a no-op.
         If NewStyle = CurrentStyle Then
 
-            'Nothing is written here, but the component still adopts the state
-            'as its own. Record the owned bits the entry now claims, so a later
-            'call can tell this window from one that has merely inherited its
-            'handle.
-                m_FrameStates(Slot).LastWrittenBits = _
-                    NewStyle And TITLEBAR_OWNED_STYLE_MASK
+        'Nothing is written here, but the component still adopts the state
+        'as its own. Record the owned bits the entry now claims, so a later
+        'call can tell this window from one that has merely inherited its
+        'handle.
+            m_FrameStates(Slot).LastWrittenBits = _
+                NewStyle And TITLEBAR_OWNED_STYLE_MASK
 
-                m_FrameStates(Slot).ComponentHidden = Not IsVisible
+            m_FrameStates(Slot).ComponentHidden = Not IsVisible
+
+        'A style-equality no-op is not proof that a show achieved a visible
+        'caption. Read the live frame again and require the complete
+        'WS_CAPTION mask before reporting success.
+            If IsVisible Then
+                If Not UI_TryGetWindowStyle( _
+                    TargetHwnd, VerifiedStyle, FailMsg) Then
+
+                    GoTo SafeExit
+                End If
+
+                If (VerifiedStyle And WS_CAPTION) <> WS_CAPTION Then
+                    FailMsg = _
+                        "title-bar show completed without a visible caption"
+                    GoTo SafeExit
+                End If
+            End If
 
             UI_TrySetTitleBarVisibleForHwndWorker = True
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
 '------------------------------------------------------------------------------
@@ -1469,7 +2256,7 @@ Private Function UI_TrySetTitleBarVisibleForHwndWorker( _
 '------------------------------------------------------------------------------
     'Write the merged style
         If Not UI_TrySetWindowStyle(TargetHwnd, NewStyle, FailMsg) Then
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
     'The style is committed, so this component now owns the resulting state
@@ -1489,29 +2276,123 @@ Private Function UI_TrySetTitleBarVisibleForHwndWorker( _
     'from the matching style bits that there is nothing left to do.
         If Not UI_TryRefreshWindowFrame(TargetHwnd, FailMsg) Then
             m_FrameStates(Slot).RefreshPending = True
-            GoTo Safe_Exit
+            GoTo SafeExit
+        End If
+
+'------------------------------------------------------------------------------
+' VERIFY SHOW RESULT
+'------------------------------------------------------------------------------
+    'A successful API write and repaint still do not prove the requested state.
+    'Confirm the complete WS_CAPTION mask from the live frame before
+    'publishing success.
+        If IsVisible Then
+            If Not UI_TryGetWindowStyle( _
+                TargetHwnd, VerifiedStyle, FailMsg) Then
+
+                GoTo SafeExit
+            End If
+
+            If (VerifiedStyle And WS_CAPTION) <> WS_CAPTION Then
+                FailMsg = "title-bar show did not produce a visible caption"
+                GoTo SafeExit
+            End If
         End If
 
     'Report success
         UI_TrySetTitleBarVisibleForHwndWorker = True
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Function
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Report the unexpected runtime error as the failure reason
         FailMsg = UI_TitleBarBuildRuntimeErrorText
-        Resume Safe_Exit
+        Resume SafeExit
 
 End Function
 
+#If VBA7 Then
+Private Function UI_TryResolveWindowForHwnd( _
+    ByVal TargetHwnd As LongPtr, _
+    ByRef WindowOut As Object) _
+    As Boolean
+#Else
+Private Function UI_TryResolveWindowForHwnd( _
+    ByVal TargetHwnd As Long, _
+    ByRef WindowOut As Object) _
+    As Boolean
+#End If
+'
+'------------------------------------------------------------------------------
+'                          RESOLVE WINDOW FOR HANDLE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Resolves the live Excel Window that currently owns TargetHwnd.
+'
+' ERROR POLICY
+'   Fails closed. A handle without a provable Excel Window is never given a
+'   persistent frame-state slot.
+'
+' DEPENDENCIES
+'   None.
+'
+' CALLED FROM
+'   - UI_FrameStateIndexForHwnd
+'
+' UPDATED
+'   2026-09-03
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_TryResolveWindowForHwnd"
+
+    Dim Candidate   As Object   'Window under test
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+    'Route unexpected runtime errors to the error handler
+        On Error GoTo ErrorHandler
+
+    'Assume no window until one reports the handle
+        Set WindowOut = Nothing
+
+'------------------------------------------------------------------------------
+' SCAN OPEN WINDOWS
+'------------------------------------------------------------------------------
+    'Return the first open Window whose handle matches
+        For Each Candidate In Application.Windows
+            If Candidate.hWnd = TargetHwnd Then
+                Set WindowOut = Candidate
+                UI_TryResolveWindowForHwnd = True
+                Exit Function
+            End If
+        Next Candidate
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+    'Exit before the error-handler block
+        Exit Function
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+    'Report no window when the scan cannot complete
+        Set WindowOut = Nothing
+        UI_TryResolveWindowForHwnd = False
+
+End Function
 
 #If VBA7 Then
 Private Function UI_FrameStateIndexForHwnd( _
@@ -1525,8 +2406,8 @@ Private Function UI_FrameStateIndexForHwnd( _
     As Long
 #End If
 '
-'==============================================================================
-' UI_FrameStateIndexForHwnd
+'------------------------------------------------------------------------------
+'                       FIND OR CREATE FRAME STATE ENTRY
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Returns the registry index holding the frame state for one window,
@@ -1554,16 +2435,20 @@ Private Function UI_FrameStateIndexForHwnd( _
 '
 ' RETURNS
 '   Long
-'     1-based registry index, or -1 when the handle is unknown and was not
-'     created, or when allocation failed.
+'     1-based registry index, or -1 when the handle is zero, when no Excel
+'     Window in Application.Windows reports the handle, when the handle is
+'     unknown and was not created, or when allocation failed.
 '
 ' BEHAVIOR
+'   - Returns -1 without touching the registry for a zero handle, and for a
+'     handle that no Excel Window reports.
 '   - Scans the live entries for a matching handle.
 '   - Discards a matched entry that can no longer be proved to describe the
 '     window its handle names, and reports the handle as unknown instead.
 '   - Reclaims entries whose window no longer exists before extending the
 '     registry, so a long session cannot accumulate dead slots.
-'   - Initializes a new entry with no baseline, no ownership and no debt.
+'   - Initializes a new entry with no baseline, no ownership and no debt, and
+'     retains the Excel Window that owns the handle.
 '
 ' ERROR POLICY
 '   - Does not raise. Any unexpected error is reported as -1.
@@ -1573,27 +2458,40 @@ Private Function UI_FrameStateIndexForHwnd( _
 '   - UI_DiscardFrameStateEntry
 '   - UI_FrameStateEntryHolds
 '   - UI_FrameStateSlotForHwnd
+'   - UI_TryResolveWindowForHwnd
+'
+' NOTES
+'   - UI_TrySetTitleBarVisibleForHwndWorker reports every -1 as "unable to
+'     allocate title-bar frame state", so its message does not distinguish a
+'     handle no Excel Window reports from an allocation failure (#114).
 '
 ' CALLED FROM
 '   - UI_TrySetTitleBarVisibleForHwndWorker
 '   - UI_InternalIsFrameRefreshPending
 '
-' UPDATED
+' HISTORY
+'   2026-09-03 - Returns -1 when no Excel Window reports the handle, and
+'                retains that Window with each new entry.
 '   2026-08-21
-'==============================================================================
 '
+' UPDATED
+'   2026-09-03
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim Slot                As Long            'Entry already held, if any
-    Dim Capacity            As Long            'Slots currently allocated
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_FrameStateIndexForHwnd"
+
+    Dim Slot            As Long     'Entry already held, if any
+    Dim Capacity        As Long     'Slots currently allocated
+    Dim TargetWindow    As Object   'Excel Window owning TargetHwnd
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Assume the handle is unknown until the scan or the append says otherwise
         UI_FrameStateIndexForHwnd = -1
@@ -1603,7 +2501,13 @@ Private Function UI_FrameStateIndexForHwnd( _
 '------------------------------------------------------------------------------
     'A zero handle never names a window and must never be given an entry
         If TargetHwnd = 0 Then
-            GoTo Safe_Exit
+            GoTo SafeExit
+        End If
+
+    'A numeric handle alone has no generation identity. Resolve the owning
+    'Excel Window now and retain that object with any new slot.
+        If Not UI_TryResolveWindowForHwnd(TargetHwnd, TargetWindow) Then
+            GoTo SafeExit
         End If
 
 '------------------------------------------------------------------------------
@@ -1614,18 +2518,18 @@ Private Function UI_FrameStateIndexForHwnd( _
 
         If Slot >= 1 Then
 
-            'Hand it back only while it can still be proved to describe the
-            'window the handle names now
-                If UI_FrameStateEntryHolds(Slot) Then
-                    UI_FrameStateIndexForHwnd = Slot
-                    GoTo Safe_Exit
-                End If
+        'Hand it back only while it can still be proved to describe the
+        'window the handle names now
+            If UI_FrameStateEntryHolds(Slot) Then
+                UI_FrameStateIndexForHwnd = Slot
+                GoTo SafeExit
+            End If
 
-            'It cannot. Either Windows has issued this handle to a different
-            'window or the frame has moved out from under the claim; in both
-            'cases the entry is evidence about a window that is not this one,
-            'so it is dropped rather than applied to whatever answers now.
-                UI_DiscardFrameStateEntry Slot
+        'It cannot. Either Windows has issued this handle to a different
+        'window or the frame has moved out from under the claim; in both
+        'cases the entry is evidence about a window that is not this one,
+        'so it is dropped rather than applied to whatever answers now.
+            UI_DiscardFrameStateEntry Slot
         End If
 
 '------------------------------------------------------------------------------
@@ -1633,7 +2537,7 @@ Private Function UI_FrameStateIndexForHwnd( _
 '------------------------------------------------------------------------------
     'A pure lookup reports the miss and leaves the registry untouched
         If Not CreateIfMissing Then
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
 '------------------------------------------------------------------------------
@@ -1648,11 +2552,14 @@ Private Function UI_FrameStateIndexForHwnd( _
     'Allocate on first use, then grow in fixed steps as windows are added
         If m_FrameStateCount = 0 Then
             ReDim m_FrameStates(1 To FRAME_STATE_GROWTH_SLOTS)
+            ReDim m_FrameStateWindows(1 To FRAME_STATE_GROWTH_SLOTS)
         Else
             Capacity = UBound(m_FrameStates)
 
             If m_FrameStateCount >= Capacity Then
                 ReDim Preserve m_FrameStates( _
+                    1 To Capacity + FRAME_STATE_GROWTH_SLOTS)
+                ReDim Preserve m_FrameStateWindows( _
                     1 To Capacity + FRAME_STATE_GROWTH_SLOTS)
             End If
         End If
@@ -1669,25 +2576,25 @@ Private Function UI_FrameStateIndexForHwnd( _
         m_FrameStates(m_FrameStateCount).ComponentHidden = False
         m_FrameStates(m_FrameStateCount).RefreshPending = False
         m_FrameStates(m_FrameStateCount).LastWrittenBits = 0
+        Set m_FrameStateWindows(m_FrameStateCount) = TargetWindow
 
         UI_FrameStateIndexForHwnd = m_FrameStateCount
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Function
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'A registry that cannot be extended must report the miss, not a bad index
         UI_FrameStateIndexForHwnd = -1
 
 End Function
-
 
 #If VBA7 Then
 Private Function UI_FrameStateSlotForHwnd( _
@@ -1699,8 +2606,8 @@ Private Function UI_FrameStateSlotForHwnd( _
     As Long
 #End If
 '
-'==============================================================================
-' UI_FrameStateSlotForHwnd
+'------------------------------------------------------------------------------
+'                         FIND REGISTRY SLOT BY HANDLE
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Returns the registry index whose stored handle matches, saying nothing
@@ -1732,22 +2639,30 @@ Private Function UI_FrameStateSlotForHwnd( _
 '
 ' CALLED FROM
 '   - UI_FrameStateIndexForHwnd
+'   - UI_InternalSimulateFrameGenerationReuse
+'   - UI_InternalTryReadFrameState
+'
+' HISTORY
+'   2026-11-16 - Called by the two registry seams (#32).
+'   2026-09-03
+'   2026-08-21
 '
 ' UPDATED
-'   2026-08-21
-'==============================================================================
-'
+'   2026-11-16
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim ScanIdx             As Long            'Cursor over the live entries
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_FrameStateSlotForHwnd"
+
+    Dim ScanIdx As Long 'Cursor over the live entries
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Assume the handle is unknown until the scan says otherwise
         UI_FrameStateSlotForHwnd = -1
@@ -1760,34 +2675,33 @@ Private Function UI_FrameStateSlotForHwnd( _
 
             If m_FrameStates(ScanIdx).hWnd = TargetHwnd Then
                 UI_FrameStateSlotForHwnd = ScanIdx
-                GoTo Safe_Exit
+                GoTo SafeExit
             End If
 
         Next ScanIdx
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Function
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'A scan that cannot complete must report a miss, not a doubtful index
         UI_FrameStateSlotForHwnd = -1
 
 End Function
 
-
 Private Function UI_FrameStateEntryHolds( _
     ByVal Slot As Long) _
     As Boolean
 '
-'==============================================================================
-' UI_FrameStateEntryHolds
+'------------------------------------------------------------------------------
+'                           PROVE FRAME STATE ENTRY
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Reports whether a registry entry can still be proved to describe the
@@ -1800,11 +2714,9 @@ Private Function UI_FrameStateEntryHolds( _
 '   to restore a closed window's captured frame onto an unrelated window that
 '   happened to inherit its handle.
 '
-'   There is no free identity token for a top-level window, so this proves the
-'   entry the only way it can be proved from the window itself: an entry that
-'   claims the frame must still find the owned bits it last wrote. An entry
-'   that claims nothing needs no proof, because its baseline is recaptured
-'   from the live bits before anything is ever restored from it.
+'   The retained Excel Window object is the generation token. It must still
+'   report the stored hWnd. Owned bits are checked separately as state
+'   consistency when the component claims a hidden frame or refresh debt.
 '
 ' INPUTS
 '   Slot
@@ -1816,7 +2728,8 @@ Private Function UI_FrameStateEntryHolds( _
 '     False => the entry cannot be shown to belong here and must be dropped.
 '
 ' BEHAVIOR
-'   - Fails an entry whose window has closed.
+'   - Fails an entry whose retained Window is absent, closed or reports another
+'     hWnd.
 '   - Passes an entry that neither hid the frame nor owes a repaint.
 '   - Otherwise compares the live owned bits with LastWrittenBits.
 '   - Fails when the style cannot be read, since nothing is then proved.
@@ -1829,9 +2742,6 @@ Private Function UI_FrameStateEntryHolds( _
 '   - UI_InternalIsTitleBarFrameAlive
 '   - UI_TryGetWindowStyle
 '
-' CALLED FROM
-'   - UI_FrameStateIndexForHwnd
-'
 ' NOTES
 '   - A frame change made by Excel or another add-in while this component
 '     holds the frame hidden also fails the check. Discarding the entry is
@@ -1839,27 +2749,39 @@ Private Function UI_FrameStateEntryHolds( _
 '     the window this component can defend, and adopting them is the same
 '     self-healing rule that applies while it owns nothing.
 '
-' UPDATED
-'   2026-08-21
-'==============================================================================
+' CALLED FROM
+'   - UI_FrameStateIndexForHwnd
+'   - UI_CompactFrameStates
 '
+' HISTORY
+'   2026-09-03 - Required retained Window/hWnd generation identity; also
+'                applied by UI_CompactFrameStates.
+'   2026-08-21
+'
+' UPDATED
+'   2026-09-03
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_FrameStateEntryHolds"
+
 #If VBA7 Then
-    Dim CurrentStyle        As LongPtr         'Live GWL_STYLE value
+    Dim CurrentStyle    As LongPtr  'Live GWL_STYLE value
+    Dim RetainedHwnd    As LongPtr  'Handle read from retained Window
 #Else
-    Dim CurrentStyle        As Long            'Live GWL_STYLE value
+    Dim CurrentStyle    As Long 'Live GWL_STYLE value
+    Dim RetainedHwnd    As Long 'Handle read from retained Window
 #End If
 
-    Dim ProbeMsg            As String          'Style-read diagnostic, unused
+    Dim ProbeMsg    As String   'Style-read diagnostic, unused
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Assume the entry cannot be proved until a check says it can
         UI_FrameStateEntryHolds = False
@@ -1869,7 +2791,23 @@ Private Function UI_FrameStateEntryHolds( _
 '------------------------------------------------------------------------------
     'A slot outside the live range names no entry at all
         If Slot < 1 Or Slot > m_FrameStateCount Then
-            GoTo Safe_Exit
+            GoTo SafeExit
+        End If
+
+'------------------------------------------------------------------------------
+' PROVE RETAINED WINDOW GENERATION
+'------------------------------------------------------------------------------
+    'The retained COM object is the generation token. A closed object raises or
+    'returns a different handle; either result discards the slot before any
+    'baseline, ownership flag or refresh debt can cross generations.
+        If m_FrameStateWindows(Slot) Is Nothing Then
+            GoTo SafeExit
+        End If
+
+        RetainedHwnd = m_FrameStateWindows(Slot).hWnd
+
+        If RetainedHwnd <> m_FrameStates(Slot).hWnd Then
+            GoTo SafeExit
         End If
 
 '------------------------------------------------------------------------------
@@ -1878,7 +2816,7 @@ Private Function UI_FrameStateEntryHolds( _
     'An entry whose window has closed describes nothing, whoever holds the
     'handle next
         If Not UI_InternalIsTitleBarFrameAlive(m_FrameStates(Slot).hWnd) Then
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
 '------------------------------------------------------------------------------
@@ -1891,7 +2829,7 @@ Private Function UI_FrameStateEntryHolds( _
 
             If Not m_FrameStates(Slot).RefreshPending Then
                 UI_FrameStateEntryHolds = True
-                GoTo Safe_Exit
+                GoTo SafeExit
             End If
 
         End If
@@ -1903,7 +2841,7 @@ Private Function UI_FrameStateEntryHolds( _
         If Not UI_TryGetWindowStyle( _
             m_FrameStates(Slot).hWnd, CurrentStyle, ProbeMsg) Then
 
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
     'The claim holds only while the window still carries the owned bits this
@@ -1915,36 +2853,35 @@ Private Function UI_FrameStateEntryHolds( _
         End If
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Function
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Fail closed: an unproved entry is discarded, never applied
         UI_FrameStateEntryHolds = False
 
 End Function
 
-
 Private Sub UI_DiscardFrameStateEntry( _
     ByVal Slot As Long)
 '
-'==============================================================================
-' UI_DiscardFrameStateEntry
+'------------------------------------------------------------------------------
+'                          DISCARD FRAME STATE ENTRY
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Removes one registry entry and closes the gap it leaves behind.
 '
 ' WHY THIS EXISTS
-'   Compaction reclaims entries whose window has closed, which is a liveness
-'   test and cannot recognise a handle that now names a different window. An
-'   entry disproved by UI_FrameStateEntryHolds has to go immediately: leaving
-'   it in place would let the very next call match it again.
+'   Compaction runs only when a new entry is about to be appended, so it
+'   cannot be relied on to remove a disproved entry in time. An entry
+'   disproved by UI_FrameStateEntryHolds has to go immediately: leaving it in
+'   place would let the very next call match it again.
 '
 ' INPUTS
 '   Slot
@@ -1952,7 +2889,7 @@ Private Sub UI_DiscardFrameStateEntry( _
 '     ignored rather than treated as an error.
 '
 ' RETURNS
-'   None.
+'   Nothing
 '
 ' BEHAVIOR
 '   - Moves every later entry down one slot, preserving order.
@@ -1964,31 +2901,42 @@ Private Sub UI_DiscardFrameStateEntry( _
 ' DEPENDENCIES
 '   None.
 '
+' NOTES
+'   Only the trailing retained Window is released explicitly. The Type
+'   element above the live count keeps its old values, and
+'   UI_FrameStateIndexForHwnd overwrites every field of it when it reuses
+'   the slot.
+'
 ' CALLED FROM
 '   - UI_FrameStateIndexForHwnd
 '
-' UPDATED
+' HISTORY
+'   2026-09-03
 '   2026-08-21
-'==============================================================================
 '
+' UPDATED
+'   2026-09-03
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim MoveIdx             As Long            'Cursor over the entries above
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_DiscardFrameStateEntry"
+
+    Dim MoveIdx As Long 'Cursor over the entries above
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
 '------------------------------------------------------------------------------
 ' VALIDATE INPUTS
 '------------------------------------------------------------------------------
     'A slot outside the live range names no entry to remove
         If Slot < 1 Or Slot > m_FrameStateCount Then
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
 '------------------------------------------------------------------------------
@@ -1997,35 +2945,42 @@ Private Sub UI_DiscardFrameStateEntry( _
     'Move every entry above the removed one down a slot
         For MoveIdx = Slot To m_FrameStateCount - 1
             m_FrameStates(MoveIdx) = m_FrameStates(MoveIdx + 1)
+            Set m_FrameStateWindows(MoveIdx) = _
+                m_FrameStateWindows(MoveIdx + 1)
         Next MoveIdx
+
+    'Release the trailing retained object before reducing the live count
+        Set m_FrameStateWindows(m_FrameStateCount) = Nothing
 
     'Adopt the reduced count; capacity above it is left allocated for reuse
         m_FrameStateCount = m_FrameStateCount - 1
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Sub
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Leave the registry exactly as it was rather than truncating it on error
-        Resume Safe_Exit
+        Resume SafeExit
 
 End Sub
 
-
 Private Sub UI_CompactFrameStates()
+
 '
-'==============================================================================
-' UI_CompactFrameStates
+'------------------------------------------------------------------------------
+'                         COMPACT FRAME STATE REGISTRY
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Removes registry entries whose window no longer exists.
+'   Removes registry entries that fail the ownership test in
+'   UI_FrameStateEntryHolds, which includes every entry whose window no longer
+'   exists.
 '
 ' WHY THIS EXISTS
 '   Keying state by handle trades one stale singleton for a collection that
@@ -2034,45 +2989,64 @@ Private Sub UI_CompactFrameStates()
 '   registry would have to grow bounds it by the number of windows actually
 '   open rather than by the number ever opened.
 '
+' INPUTS
+'   None
+'
 ' RETURNS
-'   None.
+'   Nothing
 '
 ' BEHAVIOR
+'   - Keeps only entries that pass UI_FrameStateEntryHolds: the retained
+'     Window still reports the stored handle, the handle names a live window,
+'     and an entry that claims the frame still finds its LastWrittenBits.
 '   - Compacts survivors toward the front of the array, preserving order.
 '   - Reduces the live count; the allocated capacity is deliberately kept, so
 '     a session that repeatedly opens and closes windows does not reallocate.
-'   - Discards any refresh debt held for a window that has closed, which is
-'     correct: there is no longer a frame to repaint.
+'   - Discards any refresh debt held by a removed entry, which is correct:
+'     its window has closed or can no longer be shown to be the same window.
 '
 ' ERROR POLICY
 '   - Does not raise.
 '
 ' DEPENDENCIES
-'   - UI_InternalIsTitleBarFrameAlive
+'   - UI_FrameStateEntryHolds
+'
+' NOTES
+'   - UI_FrameStateIndexForHwnd calls it only when a new entry is about to
+'     be appended, that is when CreateIfMissing is True and no entry holds
+'     the handle.
+'   - An entry is tested before any survivor is moved onto or past its slot,
+'     so every test reads the entry in its original position.
 '
 ' CALLED FROM
 '   - UI_FrameStateIndexForHwnd
 '
-' UPDATED
+' HISTORY
+'   2026-09-03 - Applies the full ownership test in UI_FrameStateEntryHolds
+'                instead of a liveness probe.
 '   2026-08-19
-'==============================================================================
 '
+' UPDATED
+'   2026-09-03
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim ReadIdx             As Long            'Cursor over existing entries
-    Dim KeepCount           As Long            'Entries retained so far
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_CompactFrameStates"
+
+    Dim ReadIdx     As Long 'Cursor over existing entries
+    Dim KeepCount   As Long 'Entries retained so far
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Nothing to compact before the registry has been allocated
         If m_FrameStateCount = 0 Then
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
         KeepCount = 0
@@ -2080,40 +3054,46 @@ Private Sub UI_CompactFrameStates()
 '------------------------------------------------------------------------------
 ' COMPACT SURVIVORS
 '------------------------------------------------------------------------------
-    'Copy every entry whose window still exists toward the front of the array
+    'Copy every entry that still passes the ownership test toward the front
         For ReadIdx = 1 To m_FrameStateCount
 
-            If UI_InternalIsTitleBarFrameAlive(m_FrameStates(ReadIdx).hWnd) Then
+            If UI_FrameStateEntryHolds(ReadIdx) Then
 
                 KeepCount = KeepCount + 1
 
                 If KeepCount <> ReadIdx Then
                     m_FrameStates(KeepCount) = m_FrameStates(ReadIdx)
+                    Set m_FrameStateWindows(KeepCount) = _
+                        m_FrameStateWindows(ReadIdx)
                 End If
 
             End If
 
         Next ReadIdx
 
+    'Release retained objects outside the compacted live range
+        For ReadIdx = KeepCount + 1 To m_FrameStateCount
+            Set m_FrameStateWindows(ReadIdx) = Nothing
+        Next ReadIdx
+
     'Adopt the retained count; capacity above it is left allocated for reuse
         m_FrameStateCount = KeepCount
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Sub
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Leave the registry exactly as it was rather than truncating it on error
-        Resume Safe_Exit
+        Resume SafeExit
 
 End Sub
-
 
 #If VBA7 Then
 Private Function UI_TryGetWindowStyle( _
@@ -2129,8 +3109,8 @@ Private Function UI_TryGetWindowStyle( _
     As Boolean
 #End If
 '
-'==============================================================================
-' UI_TryGetWindowStyle
+'------------------------------------------------------------------------------
+'                              READ WINDOW STYLE
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Reads GWL_STYLE using the API matching the host bitness.
@@ -2156,37 +3136,67 @@ Private Function UI_TryGetWindowStyle( _
 '
 ' BEHAVIOR
 '   - Rejects a zero handle explicitly.
-'   - Clears the thread last-error before the call so that a zero return can be
-'     told apart from a genuine failure.
+'   - Clears the thread last-error immediately before the call, copies the
+'     result and Err.LastDllError to locals immediately after it, and runs
+'     nothing in between.
+'   - A zero result with a captured error of zero is a valid style.
+'   - A zero result with a non-zero captured error is a failure.
+'   - StyleOut receives the value only once it is known to be valid.
 '
 ' ERROR POLICY
 '   - Does not raise.
-'   - Uses GetLastError to distinguish a valid zero from a failure.
+'   - Reports a native failure as the exported API name, the operation, the
+'     captured Err.LastDllError and the target hWnd.
 '
 ' DEPENDENCIES
+'   - UI_TakeWindowStyleFault
+'   - UI_TitleBarBuildApiFailureText
 '   - UI_TitleBarBuildRuntimeErrorText
+'
+' NOTES
+'   - UI_TakeWindowStyleFault consumes any armed read fault before the
+'     capture sequence, so the seam never runs between the call and its
+'     capture. An armed fault then replaces only values the capture already
+'     took.
+'   - The failure text quotes API_GET_WINDOW_STYLE, the exported name of the
+'     function this compilation calls.
 '
 ' CALLED FROM
 '   - UI_TryGetTitleBarVisibleForHwnd
 '   - UI_TrySetTitleBarVisibleForHwndWorker
 '   - UI_FrameStateEntryHolds
 '
-' UPDATED
+' HISTORY
+'   2026-11-06 - Captured Err.LastDllError immediately after the call in
+'                place of GetLastError, and named the API, operation, error
+'                and hWnd in the failure text (#27).
 '   2026-08-21 - Recorded the two callers the list had never named.
 '   2026-08-18
-'==============================================================================
 '
+' UPDATED
+'   2026-11-06
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim LastErr             As Long            'Win32 last-error after the read
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_TryGetWindowStyle"
+
+#If VBA7 Then
+    Dim ApiResult   As LongPtr  'Value the read API returned
+#Else
+    Dim ApiResult   As Long 'Value the read API returned
+#End If
+
+    Dim DllError    As Long 'Err.LastDllError after the read
+    Dim Fault       As Long 'Armed regression fault, if any
+    Dim FaultError  As Long 'Error the armed fault supplies
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Assume failure until the style has been read
         UI_TryGetWindowStyle = False
@@ -2201,57 +3211,80 @@ Private Function UI_TryGetWindowStyle( _
     'Validate the window handle
         If hWnd = 0 Then
             FailMsg = "invalid window handle"
-            GoTo Safe_Exit
+            GoTo SafeExit
+        End If
+
+'------------------------------------------------------------------------------
+' CONSUME REGRESSION SEAM
+'------------------------------------------------------------------------------
+    'Take any armed fault now, before the capture sequence, so the seam never
+    'runs between the call and its capture
+        Fault = UI_TakeWindowStyleFault(WINDOW_STYLE_OP_READ, FaultError)
+
+    'A stale-error fault leaves an error behind that the clear must remove
+        If Fault = WINDOW_STYLE_FAULT_STALE_ERROR Then
+            SetLastError FaultError
         End If
 
 '------------------------------------------------------------------------------
 ' READ STYLE
 '------------------------------------------------------------------------------
-    'Clear the thread last-error so a zero return can be disambiguated
+    'Clear, call the API matching the host bitness and capture, with nothing
+    'in between. The next Declare call or On Error would replace the error.
         SetLastError 0
-
-    'Read GWL_STYLE using the API matching the host bitness
 #If VBA7 Then
     #If Win64 Then
-        StyleOut = GetWindowLongPtr(hWnd, GWL_STYLE)
+        ApiResult = GetWindowLongPtr(hWnd, GWL_STYLE)
     #Else
-        StyleOut = GetWindowLong(hWnd, GWL_STYLE)
+        ApiResult = GetWindowLong(hWnd, GWL_STYLE)
     #End If
 #Else
-        StyleOut = GetWindowLong(hWnd, GWL_STYLE)
+        ApiResult = GetWindowLong(hWnd, GWL_STYLE)
 #End If
+        DllError = Err.LastDllError
 
-    'Capture the last-error immediately after the call
-        LastErr = GetLastError
-
-    'A zero return is only a failure when the last-error also reports one
-        If StyleOut = 0 And LastErr <> 0 Then
-            FailMsg = _
-                "GetWindowLong/GetWindowLongPtr failed; GetLastError=" & _
-                CStr(LastErr)
-
-            GoTo Safe_Exit
+    'An armed fault replaces only what the capture already took
+        If Fault <> WINDOW_STYLE_FAULT_NONE Then
+            ApiResult = 0
         End If
 
-    'Report success
+        If Fault = WINDOW_STYLE_FAULT_DLL_ERROR Then
+            DllError = FaultError
+        End If
+
+'------------------------------------------------------------------------------
+' INTERPRET RESULT
+'------------------------------------------------------------------------------
+    'A zero style is valid unless the captured error says the call failed
+        If ApiResult = 0 And DllError <> 0 Then
+            FailMsg = UI_TitleBarBuildApiFailureText( _
+                ApiName:=API_GET_WINDOW_STYLE, _
+                Operation:="read GWL_STYLE", _
+                DllError:=DllError, _
+                TargetHwnd:=hWnd)
+
+            GoTo SafeExit
+        End If
+
+    'Publish the value only once it is known to be valid
+        StyleOut = ApiResult
         UI_TryGetWindowStyle = True
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Function
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Report the unexpected runtime error as the failure reason
         FailMsg = UI_TitleBarBuildRuntimeErrorText
 
 End Function
-
 
 #If VBA7 Then
 Private Function UI_TrySetWindowStyle( _
@@ -2267,8 +3300,8 @@ Private Function UI_TrySetWindowStyle( _
     As Boolean
 #End If
 '
-'==============================================================================
-' UI_TrySetWindowStyle
+'------------------------------------------------------------------------------
+'                              WRITE WINDOW STYLE
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Writes GWL_STYLE using the API matching the host bitness.
@@ -2276,7 +3309,8 @@ Private Function UI_TrySetWindowStyle( _
 ' WHY THIS EXISTS
 '   SetWindowLong returns the PREVIOUS style, so zero is an ambiguous result:
 '   it means either "the previous style was zero" or "the call failed". The
-'   last-error is cleared beforehand so the two can be told apart.
+'   last-error is cleared beforehand and Err.LastDllError captured afterwards
+'   so the two can be told apart.
 '
 ' INPUTS
 '   hWnd
@@ -2295,40 +3329,62 @@ Private Function UI_TrySetWindowStyle( _
 '
 ' BEHAVIOR
 '   - Rejects a zero handle explicitly.
-'   - Clears the thread last-error before the call.
-'   - Treats a zero return as a failure only when the last-error agrees.
+'   - Clears the thread last-error immediately before the call, copies the
+'     result and Err.LastDllError to locals immediately after it, and runs
+'     nothing in between.
+'   - Treats a zero return as a failure only when the captured error agrees.
 '
 ' ERROR POLICY
 '   - Does not raise.
-'   - Uses GetLastError to distinguish a valid zero from a failure.
+'   - Reports a native failure as the exported API name, the operation, the
+'     captured Err.LastDllError and the target hWnd.
 '
 ' DEPENDENCIES
+'   - UI_TakeWindowStyleFault
+'   - UI_TitleBarBuildApiFailureText
 '   - UI_TitleBarBuildRuntimeErrorText
+'
+' NOTES
+'   - UI_TakeWindowStyleFault consumes any armed write fault before the
+'     capture sequence, so the seam never runs between the call and its
+'     capture. An armed fault then replaces only values the capture already
+'     took, and the style has really been written.
+'   - The failure text quotes API_SET_WINDOW_STYLE, the exported name of the
+'     function this compilation calls.
 '
 ' CALLED FROM
 '   - UI_TrySetTitleBarVisibleForHwndWorker
 '
-' UPDATED
+' HISTORY
+'   2026-11-06 - Captured Err.LastDllError immediately after the call in
+'                place of GetLastError, and named the API, operation, error
+'                and hWnd in the failure text (#27).
 '   2026-08-18
-'==============================================================================
 '
+' UPDATED
+'   2026-11-06
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_TrySetWindowStyle"
+
 #If VBA7 Then
-    Dim PrevStyle           As LongPtr         'Style value replaced by the write
+    Dim ApiResult   As LongPtr  'Style value replaced by the write
 #Else
-    Dim PrevStyle           As Long            'Style value replaced by the write
+    Dim ApiResult   As Long 'Style value replaced by the write
 #End If
 
-    Dim LastErr             As Long            'Win32 last-error after the write
+    Dim DllError    As Long 'Err.LastDllError after the write
+    Dim Fault       As Long 'Armed regression fault, if any
+    Dim FaultError  As Long 'Error the armed fault supplies
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Assume failure until the style has been written
         UI_TrySetWindowStyle = False
@@ -2342,57 +3398,80 @@ Private Function UI_TrySetWindowStyle( _
     'Validate the window handle
         If hWnd = 0 Then
             FailMsg = "invalid window handle"
-            GoTo Safe_Exit
+            GoTo SafeExit
+        End If
+
+'------------------------------------------------------------------------------
+' CONSUME REGRESSION SEAM
+'------------------------------------------------------------------------------
+    'Take any armed fault now, before the capture sequence, so the seam never
+    'runs between the call and its capture
+        Fault = UI_TakeWindowStyleFault(WINDOW_STYLE_OP_WRITE, FaultError)
+
+    'A stale-error fault leaves an error behind that the clear must remove
+        If Fault = WINDOW_STYLE_FAULT_STALE_ERROR Then
+            SetLastError FaultError
         End If
 
 '------------------------------------------------------------------------------
 ' WRITE STYLE
 '------------------------------------------------------------------------------
-    'Clear the thread last-error so a zero return can be disambiguated
+    'Clear, call the API matching the host bitness and capture, with nothing
+    'in between. The next Declare call or On Error would replace the error.
         SetLastError 0
-
-    'Write GWL_STYLE using the API matching the host bitness
 #If VBA7 Then
     #If Win64 Then
-        PrevStyle = SetWindowLongPtr(hWnd, GWL_STYLE, NewStyle)
+        ApiResult = SetWindowLongPtr(hWnd, GWL_STYLE, NewStyle)
     #Else
-        PrevStyle = SetWindowLong(hWnd, GWL_STYLE, NewStyle)
+        ApiResult = SetWindowLong(hWnd, GWL_STYLE, NewStyle)
     #End If
 #Else
-        PrevStyle = SetWindowLong(hWnd, GWL_STYLE, NewStyle)
+        ApiResult = SetWindowLong(hWnd, GWL_STYLE, NewStyle)
 #End If
+        DllError = Err.LastDllError
 
-    'Capture the last-error immediately after the call
-        LastErr = GetLastError
+    'An armed fault replaces only what the capture already took
+        If Fault <> WINDOW_STYLE_FAULT_NONE Then
+            ApiResult = 0
+        End If
 
-    'A zero previous style is only a failure when the last-error agrees
-        If PrevStyle = 0 And LastErr <> 0 Then
-            FailMsg = _
-                "SetWindowLong/SetWindowLongPtr failed; GetLastError=" & _
-                CStr(LastErr)
+        If Fault = WINDOW_STYLE_FAULT_DLL_ERROR Then
+            DllError = FaultError
+        End If
 
-            GoTo Safe_Exit
+'------------------------------------------------------------------------------
+' INTERPRET RESULT
+'------------------------------------------------------------------------------
+    'A zero previous style is valid unless the captured error says the call
+    'failed
+        If ApiResult = 0 And DllError <> 0 Then
+            FailMsg = UI_TitleBarBuildApiFailureText( _
+                ApiName:=API_SET_WINDOW_STYLE, _
+                Operation:="write GWL_STYLE", _
+                DllError:=DllError, _
+                TargetHwnd:=hWnd)
+
+            GoTo SafeExit
         End If
 
     'Report success
         UI_TrySetWindowStyle = True
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Function
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Report the unexpected runtime error as the failure reason
         FailMsg = UI_TitleBarBuildRuntimeErrorText
 
 End Function
-
 
 #If VBA7 Then
 Private Function UI_TryRefreshWindowFrame( _
@@ -2406,8 +3485,8 @@ Private Function UI_TryRefreshWindowFrame( _
     As Boolean
 #End If
 '
-'==============================================================================
-' UI_TryRefreshWindowFrame
+'------------------------------------------------------------------------------
+'                             REFRESH WINDOW FRAME
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Recalculates and repaints the non-client frame after a style change.
@@ -2441,29 +3520,37 @@ Private Function UI_TryRefreshWindowFrame( _
 ' DEPENDENCIES
 '   - UI_TitleBarBuildRuntimeErrorText
 '
+' NOTES
+'   SetWindowPos returns a BOOL, so zero is unambiguously a failure here and no
+'   zero disambiguation is required. The capture sequence still applies: the
+'   error the failure text reports must be the one this call left.
+'
 ' CALLED FROM
 '   - UI_TrySetTitleBarVisibleForHwndWorker
 '
-' NOTES
-'   SetWindowPos returns a BOOL, so zero is unambiguously a failure here and no
-'   last-error disambiguation is required.
+' HISTORY
+'   2026-11-06 - Captured Err.LastDllError immediately after the call in
+'                place of GetLastError, and named the API, operation, error
+'                and hWnd in the failure text (#27).
+'   2026-08-18
 '
 ' UPDATED
-'   2026-08-18
-'==============================================================================
-'
+'   2026-11-06
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim ApiOK               As Long            'SetWindowPos BOOL result
-    Dim LastErr             As Long            'Win32 last-error after the call
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_TryRefreshWindowFrame"
+
+    Dim ApiOK       As Long 'SetWindowPos BOOL result
+    Dim DllError    As Long 'Err.LastDllError after the call
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Route unexpected runtime errors to the error handler
-        On Error GoTo Err_Handler
+        On Error GoTo ErrorHandler
 
     'Assume failure until the frame has been recalculated
         UI_TryRefreshWindowFrame = False
@@ -2477,7 +3564,7 @@ Private Function UI_TryRefreshWindowFrame( _
     'Validate the window handle
         If hWnd = 0 Then
             FailMsg = "invalid window handle"
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
 '------------------------------------------------------------------------------
@@ -2489,16 +3576,15 @@ Private Function UI_TryRefreshWindowFrame( _
         If m_InjectFrameRefreshFailure Then
             m_InjectFrameRefreshFailure = False
             FailMsg = "SetWindowPos failure injected by the regression harness"
-            GoTo Safe_Exit
+            GoTo SafeExit
         End If
 
 '------------------------------------------------------------------------------
 ' REFRESH FRAME
 '------------------------------------------------------------------------------
-    'Clear the thread last-error so the diagnostic reports this call
+    'Clear, request a frame change only and capture, with nothing in between.
+    'Position, size and Z-order are untouched.
         SetLastError 0
-
-    'Request a frame change only; position, size and Z-order are untouched
         ApiOK = SetWindowPos( _
             hWnd, _
             0, _
@@ -2508,41 +3594,194 @@ Private Function UI_TryRefreshWindowFrame( _
             0, _
             SWP_NOMOVE Or SWP_NOSIZE Or SWP_NOZORDER Or _
                 SWP_NOOWNERZORDER Or SWP_FRAMECHANGED)
-
-    'Capture the last-error immediately after the call
-        LastErr = GetLastError
+        DllError = Err.LastDllError
 
     'SetWindowPos returns a BOOL, so zero is unambiguously a failure
         If ApiOK = 0 Then
-            FailMsg = "SetWindowPos failed; GetLastError=" & CStr(LastErr)
-            GoTo Safe_Exit
+            FailMsg = UI_TitleBarBuildApiFailureText( _
+                ApiName:="SetWindowPos", _
+                Operation:="refresh the non-client frame", _
+                DllError:=DllError, _
+                TargetHwnd:=hWnd)
+
+            GoTo SafeExit
         End If
 
     'Report success
         UI_TryRefreshWindowFrame = True
 
 '------------------------------------------------------------------------------
-' RETURN SUCCESS
+' EXIT PROCEDURE
 '------------------------------------------------------------------------------
-Safe_Exit:
+SafeExit:
     'Exit before the error-handler block
         Exit Function
 
 '------------------------------------------------------------------------------
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
-Err_Handler:
+ErrorHandler:
     'Report the unexpected runtime error as the failure reason
         FailMsg = UI_TitleBarBuildRuntimeErrorText
 
 End Function
 
+Private Function UI_TakeWindowStyleFault( _
+    ByVal Operation As Long, _
+    ByRef FaultErrorOut As Long) _
+    As Long
+'
+'------------------------------------------------------------------------------
+'                        TAKE ARMED WINDOW STYLE FAULT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Consumes the window-style fault armed for one operation.
+'
+' WHY THIS EXISTS
+'   The two style wrappers must take the armed fault before their capture
+'   sequence starts. Reading and clearing the seam in one place keeps that
+'   step to a single call ahead of SetLastError 0.
+'
+' INPUTS
+'   Operation
+'     The operation about to run: 1 read, 2 write.
+'
+'   FaultErrorOut
+'     ByRef. Receives the armed error, or zero when no fault applies.
+'
+' RETURNS
+'   Long
+'     The armed fault kind when it targets Operation and is recognised;
+'     otherwise zero.
+'
+' BEHAVIOR
+'   - A fault armed for the other operation is left in place.
+'   - A fault armed for this operation is cleared whether or not its kind is
+'     recognised, so it fires at most once.
+'
+' ERROR POLICY
+'   - Does not raise.
+'
+' DEPENDENCIES
+'   None.
+'
+' CALLED FROM
+'   - UI_TryGetWindowStyle
+'   - UI_TrySetWindowStyle
+'
+' UPDATED
+'   2026-11-06
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+    'Assume no fault applies
+        UI_TakeWindowStyleFault = WINDOW_STYLE_FAULT_NONE
+        FaultErrorOut = 0
+
+'------------------------------------------------------------------------------
+' CONSUME SEAM
+'------------------------------------------------------------------------------
+    'Only the operation the fault was armed for may consume it
+        If m_InjectWindowStyleOperation = Operation _
+           And Operation <> WINDOW_STYLE_OP_NONE Then
+
+            If m_InjectWindowStyleFault = WINDOW_STYLE_FAULT_VALID_ZERO _
+               Or m_InjectWindowStyleFault = WINDOW_STYLE_FAULT_DLL_ERROR _
+               Or m_InjectWindowStyleFault = WINDOW_STYLE_FAULT_STALE_ERROR Then
+
+                UI_TakeWindowStyleFault = m_InjectWindowStyleFault
+                FaultErrorOut = m_InjectWindowStyleError
+            End If
+
+            m_InjectWindowStyleOperation = WINDOW_STYLE_OP_NONE
+            m_InjectWindowStyleFault = WINDOW_STYLE_FAULT_NONE
+            m_InjectWindowStyleError = 0
+        End If
+
+End Function
+
+#If VBA7 Then
+Private Function UI_TitleBarBuildApiFailureText( _
+    ByVal ApiName As String, _
+    ByVal Operation As String, _
+    ByVal DllError As Long, _
+    ByVal TargetHwnd As LongPtr) _
+    As String
+#Else
+Private Function UI_TitleBarBuildApiFailureText( _
+    ByVal ApiName As String, _
+    ByVal Operation As String, _
+    ByVal DllError As Long, _
+    ByVal TargetHwnd As Long) _
+    As String
+#End If
+'
+'------------------------------------------------------------------------------
+'                            BUILD API FAILURE TEXT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Builds the failure text for a native call that reported an error.
+'
+' WHY THIS EXISTS
+'   A report that says only "failed" cannot be acted on. Every native failure
+'   is described by the same four facts, so one builder keeps them in the
+'   same order and wording wherever they are reported.
+'
+' INPUTS
+'   ApiName
+'     Exported name of the function that ran.
+'
+'   Operation
+'     What the call was doing, for example "read GWL_STYLE".
+'
+'   DllError
+'     The Err.LastDllError value the caller captured immediately after the
+'     call. This builder never reads Err itself: by the time it runs, the
+'     value would no longer belong to that call.
+'
+'   TargetHwnd
+'     The window handle the call addressed.
+'
+' RETURNS
+'   String
+'     "<API> failed; operation=<operation>; LastDllError=<n>; hWnd=<h>"
+'
+' ERROR POLICY
+'   - Suppresses formatting errors locally.
+'
+' DEPENDENCIES
+'   None.
+'
+' CALLED FROM
+'   - UI_TryGetWindowStyle
+'   - UI_TrySetWindowStyle
+'   - UI_TryRefreshWindowFrame
+'
+' UPDATED
+'   2026-11-06
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' BUILD DIAGNOSTIC TEXT
+'------------------------------------------------------------------------------
+    'Never let diagnostic formatting raise into a failure path
+        On Error Resume Next
+
+    'Compose the API, operation, captured error and handle
+        UI_TitleBarBuildApiFailureText = _
+            ApiName & " failed; operation=" & Operation & _
+            "; LastDllError=" & CStr(DllError) & _
+            "; hWnd=" & CStr(TargetHwnd)
+
+End Function
 
 Private Function UI_TitleBarBuildRuntimeErrorText() _
     As String
 '
-'==============================================================================
-' UI_TitleBarBuildRuntimeErrorText
+'------------------------------------------------------------------------------
+'                           BUILD RUNTIME ERROR TEXT
 '------------------------------------------------------------------------------
 ' PURPOSE
 '   Builds a consistent diagnostic string from the active Err object.
@@ -2553,9 +3792,19 @@ Private Function UI_TitleBarBuildRuntimeErrorText() _
 '   dependency, so the WinAPI subsystem can be reasoned about and tested on its
 '   own. The duplication is the price of that isolation and is intentional.
 '
+' INPUTS
+'   None
+'
 ' RETURNS
 '   String
 '     Best-effort error number, description, source and Erl text.
+'
+' BEHAVIOR
+'   - Copies Err.Number, Err.Description, Err.Source and Erl into locals
+'     before any On Error statement runs.
+'   - Then suppresses formatting errors with On Error Resume Next.
+'   - Joins "<number>: <description>" with " | Source: <source>" when the
+'     source is not empty and " | Line: <line>" when Erl is not zero.
 '
 ' ERROR POLICY
 '   - Suppresses formatting errors locally.
@@ -2563,21 +3812,27 @@ Private Function UI_TitleBarBuildRuntimeErrorText() _
 ' DEPENDENCIES
 '   None.
 '
+' NOTES
+'   Every caller is the error handler of a procedure in this module and calls
+'   it before any statement that resets Err, such as an On Error statement,
+'   Err.Clear or Resume.
+'
 ' CALLED FROM
 '   - This module
 '
 ' UPDATED
 '   2026-08-18
-'==============================================================================
-'
+'------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Dim ErrNumber           As Long            'Err.Number captured on entry
-    Dim ErrDescription      As String          'Err.Description captured on entry
-    Dim ErrSource           As String          'Err.Source captured on entry
-    Dim ErrLine             As Long            'Erl captured on entry
+    Const PROC_NAME As String = "M_EXCEL_UI_TITLEBAR.UI_TitleBarBuildRuntimeErrorText"
+
+    Dim ErrNumber       As Long     'Err.Number captured on entry
+    Dim ErrDescription  As String   'Err.Description captured on entry
+    Dim ErrSource       As String   'Err.Source captured on entry
+    Dim ErrLine         As Long     'Erl captured on entry
 
 '------------------------------------------------------------------------------
 ' CAPTURE ERR STATE
