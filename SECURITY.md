@@ -370,10 +370,9 @@ as [docs/GOVERNANCE.md](docs/GOVERNANCE.md#repository-settings) describes.
 
 **OpenSSF Scorecard** is configured to score `main` weekly, on pushes to
 `main`, when branch protection changes and on demand, and only while the
-repository is public. It runs from `main` only, so it does not run until the
-v1.1.3 release merge brings it there. It publishes its SARIF to code scanning
-and signs the published results, so its one job holds `security-events: write`
-and `id-token: write`.
+repository is public. It runs from `main` only. It publishes its SARIF to code
+scanning and signs the published results, so its one job holds
+`security-events: write` and `id-token: write`.
 
 **Release** runs when a `v*` tag is pushed, and by hand for an existing tag.
 Its verify job checks the tag, `VERSION`, `CHANGELOG.md`, reachability from

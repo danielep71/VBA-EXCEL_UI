@@ -141,8 +141,9 @@ I certify releases on 64-bit Office only; 32-bit Office is not certified ([#51](
    removes the entries. The gate's **branch coverage** check fails on a
    missing, stale or extra entry, as
    [docs/GOVERNANCE.md](docs/GOVERNANCE.md#dependabot) describes.
-2. While the release branch is open, every change targets it and reaches
-   `main` with the release, as [docs/GOVERNANCE.md](docs/GOVERNANCE.md#base-branch)
+2. While the release branch is open, every change targets it, and I merge the
+   release branch into `main` whenever it moves, without waiting for the
+   release, as [docs/GOVERNANCE.md](docs/GOVERNANCE.md#base-branch)
    describes. A CI, security or dependency fix that cannot wait goes to `main`
    directly; merge `main` into the release branch afterwards.
 3. Record the base and candidate full commit SHAs.

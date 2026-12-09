@@ -344,6 +344,11 @@ measured against that baseline.
 
 ### 🔧 Changed
 
+- `main` now follows the open release branch before the release: whenever
+  `release/vX.Y.Z` moves, I merge it into `main` in a pull request, so `main`
+  runs the current workflows and tooling. A release is its `v*` tag, not the
+  head of `main`. [docs/GOVERNANCE.md](docs/GOVERNANCE.md#base-branch) and
+  [RELEASING.md](RELEASING.md) state the rule.
 - **Certified on Excel 16.0 build 20527, 64-bit (2026-12-07).** Moved the
   twelve VBA modules to the house style
   ([#210](https://github.com/danielep71/VBA-EXCEL_UI/issues/210)) with
