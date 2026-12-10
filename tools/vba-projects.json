@@ -8,7 +8,9 @@
     "^Test_EXCEL_UI_",
     "^Demo_"
   ],
-  "macro_name_functions": [],
+  "macro_name_functions": [
+  "DEMO_Btn_Macro"
+ ],
   "document_modules": [],
   "module_descriptions": {
     "src/M_EXCEL_UI_RUNTIME.bas": "Host operations, diagnostics, result buffers, and quiet-update scope",
