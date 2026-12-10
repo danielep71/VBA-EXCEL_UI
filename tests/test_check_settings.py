@@ -24,7 +24,7 @@ ADMIN: dict[str, dict[str, Any]] = {
     "repository": {"status": 200, "body": {
         "id": 1, "full_name": "example-org/sample-project", "visibility": "public",
         "permissions": {"admin": True, "push": True, "pull": True},
-        "has_issues": True, "has_projects": False, "has_wiki": True, "has_discussions": False,
+        "has_issues": True, "has_projects": False, "has_wiki": True, "has_discussions": True,
         "allow_merge_commit": True, "allow_squash_merge": True, "allow_rebase_merge": True,
         "allow_auto_merge": False, "delete_branch_on_merge": True, "allow_update_branch": True,
         "allow_forking": True, "web_commit_signoff_required": False,

@@ -11,6 +11,7 @@ rule of the style, which house_rules_fixtures relies on.
 import contextlib
 import io
 import os
+import stat
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -890,7 +891,7 @@ def cli_failures() -> list[str]:
                 failures.append("cli: --check --style house must pass on its own output")
         if "for a person to settle" in out.getvalue():
             failures.append("cli: a conforming module needs nothing from a person")
-        os.chmod(path, 0o644)
+        os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
     return failures
 
 
