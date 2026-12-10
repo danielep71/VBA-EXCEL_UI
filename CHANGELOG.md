@@ -348,6 +348,14 @@ measured against that baseline.
   branch, so the alignment pull request is up to date.
   [docs/GOVERNANCE.md](docs/GOVERNANCE.md#base-branch) and
   [RELEASING.md](RELEASING.md) state the rule.
+- [RELEASING.md](RELEASING.md) now asks for a documentation-diff checklist in
+  the release pull request: each behavior change of the release, with the
+  README, INSTALLATION, Wiki page, module header and changelog text that
+  describes it ([#48](https://github.com/danielep71/VBA-EXCEL_UI/issues/48)).
+  The changelog step also forbids calling a P1 or P2 issue fixed before its
+  acceptance criteria, regressions, exact-head review and Excel certification
+  are complete. The review finding crosswalk states were checked against the
+  issues on 2026-12-10 and are unchanged.
 - **Certified on Excel 16.0 build 20527, 64-bit (2026-12-07).** Moved the
   twelve VBA modules to the house style
   ([#210](https://github.com/danielep71/VBA-EXCEL_UI/issues/210)) with
@@ -819,7 +827,7 @@ The v1.1.2 and v1.1.1 entries below still name the withdrawn review documents
 (`docs/INDEPENDENT_CODE_REVIEW_V1.1.*.md`) as published. Those paths no longer
 exist in the tree; use this table instead.
 
-Dispositions are as of 2026-12-07 and are updated with the issues.
+Dispositions are as of 2026-12-10 and are updated with the issues.
 
 | Cited identifier | Review | Current issue | Current v1.1.2 identifier | Disposition |
 |---|---|---|---|---|
