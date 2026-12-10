@@ -450,6 +450,10 @@ measured against that baseline.
 
 ### 🐛 Fixed
 
+- Closed the two CodeQL alerts open on `main`
+  ([#246](https://github.com/danielep71/VBA-EXCEL_UI/issues/246)): the gate's
+  heading-anchor rule now removes an HTML comment that spans lines or ends with
+  `--!>`, and a formatter fixture gives its temporary file owner-only access.
 - **Checked on Excel 16.0 build 20527, 64-bit (2026-12-08).** `M_DEMO_BUILDER`
   no longer carries code that nothing runs: `DEMO_Format_OutputCell`, `DEMO_Apply_BoolValidation`,
   `DEMO_Create_Table`, `DEMO_Clear_TableBody`, `DEMO_Append_TableRow`,
