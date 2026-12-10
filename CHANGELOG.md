@@ -450,8 +450,8 @@ measured against that baseline.
 
 ### 🐛 Fixed
 
-- **Not yet checked on Excel.** Every button of the demo sheet now has its
-  macro checked statically
+- **Checked on Excel 16.0 build 20527, 64-bit (2026-12-10).** Every button of
+  the demo sheet now has its macro checked statically
   ([#227](https://github.com/danielep71/VBA-EXCEL_UI/issues/227)). The nine
   macros of the `DEMO_Btn_AddGrid` specifications were plain strings that no
   tool read; `Demo_CreateDemoSheet` now names them through the new
@@ -460,7 +460,9 @@ measured against that baseline.
   reports a new `VBA-CALL-032` when a target of `OnAction`, `OnTime`, `OnKey`
   or a macro-name function has a required parameter, and a test requires all
   eleven demo buttons to resolve to a `Public` procedure that needs no
-  argument. Demo only; no production module changed.
+  argument. Demo only; no production module changed. The run on `77b4eee`
+  passed certification, the eight runners, both workbook compiles, the demo
+  cleanup checks, two demo builds and the demo title-bar check.
 - **Checked on Excel 16.0 build 20527, 64-bit (2026-12-08).** `M_DEMO_BUILDER`
   no longer carries code that nothing runs: `DEMO_Format_OutputCell`, `DEMO_Apply_BoolValidation`,
   `DEMO_Create_Table`, `DEMO_Clear_TableBody`, `DEMO_Append_TableRow`,
