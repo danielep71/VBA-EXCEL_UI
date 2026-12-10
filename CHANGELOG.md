@@ -356,6 +356,11 @@ measured against that baseline.
   acceptance criteria, regressions, exact-head review and Excel certification
   are complete. The review finding crosswalk states were checked against the
   issues on 2026-12-10 and are unchanged.
+- The call checker's repository test now fails on any defect. It used to
+  accept the unassigned demo button of
+  [#129](https://github.com/danielep71/VBA-EXCEL_UI/issues/129) while `main`
+  still held the old demo; `main` now follows the release branch, which
+  fixed it.
 - **Certified on Excel 16.0 build 20527, 64-bit (2026-12-07).** Moved the
   twelve VBA modules to the house style
   ([#210](https://github.com/danielep71/VBA-EXCEL_UI/issues/210)) with
