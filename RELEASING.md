@@ -182,6 +182,9 @@ Move relevant entries from **Unreleased** into a dated `[MAJOR.MINOR.PATCH] - YY
 - Use Added, Changed, Deprecated, Removed, Fixed, and Security where applicable.
 - Link issues or pull requests when they improve traceability.
 - Do not claim an artifact, platform, or guarantee that was not certified.
+- Do not call a P1 or P2 issue fixed until its acceptance criteria, its
+  regressions, the review of the exact head and the Excel certification are all
+  complete; until then, say what is implemented and what remains.
 - Keep an empty Unreleased section for future work.
 - Add or verify the comparison link for the new version.
 
@@ -192,6 +195,21 @@ Move relevant entries from **Unreleased** into a dated `[MAJOR.MINOR.PATCH] - YY
 - Confirm README examples use the supported API and current version.
 - Check [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and license links.
 - Remove stale commands and promises beyond the tested support matrix.
+
+Then fill in the documentation-diff checklist for the release pull request
+(section 8): one row for each behavior change in the release's changelog
+section, with every place that has to describe it. Write the file, page or
+module that now states it, or `NOT APPLICABLE` with the reason; an empty cell
+blocks the release.
+
+```text
+| Change (changelog entry, issue) | README.md | INSTALLATION.md | Wiki page | Module header | CHANGELOG.md |
+|---|---|---|---|---|---|
+```
+
+The Wiki column names the page and the Wiki revision that carries the change,
+so the README, INSTALLATION and the Wiki state the same limitations and
+recovery behavior.
 
 ## 5. Run static gates
 
@@ -281,6 +299,7 @@ Where policy requires a pull request, make these items easy to verify:
 
 - intended version, previous tag, and candidate SHA;
 - changelog and version synchronization;
+- the documentation-diff checklist from section 4;
 - static and Excel results;
 - artifact manifest and hashes;
 - compatibility, migration, and security notes;
@@ -453,7 +472,7 @@ Do not silently replace assets or move the tag.
 | 1 | Scope frozen and diff reviewed | ☐ |
 | 2 | Version surfaces synchronized | ☐ |
 | 3 | Changelog finalized | ☐ |
-| 4 | Installation verified cleanly | ☐ |
+| 4 | Installation verified cleanly; documentation-diff checklist complete | ☐ |
 | 5 | Static checks pass | ☐ |
 | 6 | Excel certification passes | ☐ |
 | 7 | Artifacts built and packaged-tested | ☐ |
