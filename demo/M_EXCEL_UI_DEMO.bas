@@ -124,6 +124,9 @@ Option Explicit
 '   1.1.2
 '
 ' HISTORY
+'   2026-12-10 - Demo_CreateDemoSheet names its button-grid macros through
+'                DEMO_Btn_Macro, so every button target is checked statically
+'                (#227).
 '   2026-12-07 - Demo_CreateDemoSheet plays its click feedback through
 '                DEMO_Btn_PlayFeedback, so a failed effect cannot stop the
 '                build (#224).
@@ -142,7 +145,7 @@ Option Explicit
 '   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
 ' UPDATED
-'   2026-12-07
+'   2026-12-10
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -265,7 +268,7 @@ Public Sub Demo_CreateDemoSheet()
 '   - DEMO_Prepare_LabeledInputSection
 '   - DEMO_Write_NamedInputRow
 '   - DEMO_Write_BandHeader
-'   - DEMO_Btn_AddGrid
+'   - DEMO_Btn_AddGrid and DEMO_Btn_Macro
 '   - DEMO_Btn_Add
 '   - DEMO_Set_RangeBorder
 '   - DEMO_CB_AddForms
@@ -278,6 +281,8 @@ Public Sub Demo_CreateDemoSheet()
 '     apply and selection-profile procedures read back
 '
 ' HISTORY
+'   2026-12-10 - Names each button-grid macro through DEMO_Btn_Macro, so the
+'                static call checker resolves it (#227).
 '   2026-12-07 - Plays the click feedback through DEMO_Btn_PlayFeedback, which
 '                absorbs a failed effect, like every other demo action (#224).
 '   2026-12-07 - Calls DEMO_Prepare_LabeledInputSection without the worksheet
@@ -287,7 +292,7 @@ Public Sub Demo_CreateDemoSheet()
 '   2026-07-25
 '
 ' UPDATED
-'   2026-12-07
+'   2026-12-10
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -371,9 +376,9 @@ Public Sub Demo_CreateDemoSheet()
 '------------------------------------------------------------------------------
         DEMO_Write_BandHeader WS.Range("C4:E4"), "ACTIONS"
     'Define the action button grid
-        ButtonSpecs = Array(Array("btn_UI_Show", "SHOW SELECTED UI", _
-            "Demo_ShowSelectedUI"), Array("btn_UI_Hide", "HIDE SELECTED UI", _
-            "Demo_HideSelectedUI"))
+        ButtonSpecs = Array( _
+            Array("btn_UI_Show", "SHOW SELECTED UI", DEMO_Btn_Macro("Demo_ShowSelectedUI")), _
+            Array("btn_UI_Hide", "HIDE SELECTED UI", DEMO_Btn_Macro("Demo_HideSelectedUI")))
         DEMO_Btn_AddGrid WS, WS.Range("C5"), ButtonSpecs, 2, 150, 25
         DEMO_Set_RangeBorder WS.Range("C4:E6")
 
@@ -382,9 +387,9 @@ Public Sub Demo_CreateDemoSheet()
 '------------------------------------------------------------------------------
         DEMO_Write_BandHeader WS.Range("C8:E8"), "SELECT / CLEAR"
     'Define the select / clear button grid
-        ButtonSpecs = Array(Array("btn_UI_SelectAll", "SELECT ALL", _
-            "Demo_SelectAllUI"), Array("btn_UI_ClearAll", "CLEAR ALL", _
-            "Demo_ClearAllUI"))
+        ButtonSpecs = Array( _
+            Array("btn_UI_SelectAll", "SELECT ALL", DEMO_Btn_Macro("Demo_SelectAllUI")), _
+            Array("btn_UI_ClearAll", "CLEAR ALL", DEMO_Btn_Macro("Demo_ClearAllUI")))
         DEMO_Btn_AddGrid WS, WS.Range("C9"), ButtonSpecs, 2, 150, 25
         DEMO_Set_RangeBorder WS.Range("C8:E10")
 
@@ -393,9 +398,10 @@ Public Sub Demo_CreateDemoSheet()
 '------------------------------------------------------------------------------
         DEMO_Write_BandHeader WS.Range("C12:E12"), "PRESET SELECTION"
     'Define the preset / utility button grid
-        ButtonSpecs = Array(Array("btn_UI_Kiosk", "KIOSK", "Demo_PresetKiosk"), _
-            Array("btn_UI_Analyst", "ANALYST", "Demo_PresetAnalyst"), _
-            Array("btn_UI_Minimal", "MINIMAL", "Demo_PresetMinimal"))
+        ButtonSpecs = Array( _
+            Array("btn_UI_Kiosk", "KIOSK", DEMO_Btn_Macro("Demo_PresetKiosk")), _
+            Array("btn_UI_Analyst", "ANALYST", DEMO_Btn_Macro("Demo_PresetAnalyst")), _
+            Array("btn_UI_Minimal", "MINIMAL", DEMO_Btn_Macro("Demo_PresetMinimal")))
         DEMO_Btn_AddGrid WS, WS.Range("C13"), ButtonSpecs, 2, 150, 25, , 13, , _
             8
         DEMO_Set_RangeBorder WS.Range("C12:E16")
@@ -405,9 +411,9 @@ Public Sub Demo_CreateDemoSheet()
 '------------------------------------------------------------------------------
         DEMO_Write_BandHeader WS.Range("C18:E18"), "CAPTURE / RESET STATE"
     'Define the capture / reset button grid
-        ButtonSpecs = Array(Array("btn_UI_CaptureState", "CAPTURE STATE", _
-            "Demo_CaptureUIState"), Array("btn_UI_ResetState", "RESET STATE", _
-            "Demo_ResetUIToCapturedState"))
+        ButtonSpecs = Array( _
+            Array("btn_UI_CaptureState", "CAPTURE STATE", DEMO_Btn_Macro("Demo_CaptureUIState")), _
+            Array("btn_UI_ResetState", "RESET STATE", DEMO_Btn_Macro("Demo_ResetUIToCapturedState")))
         DEMO_Btn_AddGrid WS, WS.Range("C19"), ButtonSpecs, 2, 150, 25, , 13, , _
             8
         DEMO_Set_RangeBorder WS.Range("C18:E20")

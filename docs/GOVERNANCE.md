@@ -19,6 +19,10 @@ the release: whenever the release branch has moved, I merge it into `main` in
 a pull request, so `main` runs the current workflows and tooling. The merge
 before the tag ([RELEASING.md](../RELEASING.md) section 8) is the last of these.
 The head of `main` is therefore not a release; a release is its `v*` tag.
+Each merge leaves on `main` a merge commit that the release branch lacks, and
+the `main` ruleset requires a pull request branch to be up to date, so before
+the next alignment I merge `main` back into the release branch in a pull
+request of its own.
 
 The one exception is a Dependabot update. While a release branch is open,
 Dependabot opens each update against both `main` and the release branch, as
