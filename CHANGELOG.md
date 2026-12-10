@@ -104,12 +104,9 @@ Use only the categories needed by a release.
 > 🩹 **Planned patch** · v1.1.3 correctness and hardening · not yet certified
 
 > [!NOTE]
-> This section describes the work merged into `release/v1.1.3`. All of it
-> reaches `main` when v1.1.3 is certified and released. Tooling and
-> documentation merged before #155 were also copied to `main`; later work, such
-> as `tools/verify.py`, `tools/release.py`, the Scorecard and Release workflows,
-> `docs/GOVERNANCE.md` and `docs/VBA_HOUSE_STYLE.md`, is on the release branch
-> only.
+> This section describes the work merged into `release/v1.1.3`. I merge the
+> release branch into `main` whenever it moves, so `main` already holds this
+> work; it becomes v1.1.3 only when the version is certified and tagged.
 
 ### 🧭 Release intent
 
@@ -347,7 +344,9 @@ measured against that baseline.
 - `main` now follows the open release branch before the release: whenever
   `release/vX.Y.Z` moves, I merge it into `main` in a pull request, so `main`
   runs the current workflows and tooling. A release is its `v*` tag, not the
-  head of `main`. [docs/GOVERNANCE.md](docs/GOVERNANCE.md#base-branch) and
+  head of `main`. Before each alignment I merge `main` back into the release
+  branch, so the alignment pull request is up to date.
+  [docs/GOVERNANCE.md](docs/GOVERNANCE.md#base-branch) and
   [RELEASING.md](RELEASING.md) state the rule.
 - **Certified on Excel 16.0 build 20527, 64-bit (2026-12-07).** Moved the
   twelve VBA modules to the house style
@@ -463,6 +462,10 @@ measured against that baseline.
   argument. Demo only; no production module changed. The run on `77b4eee`
   passed certification, the eight runners, both workbook compiles, the demo
   cleanup checks, two demo builds and the demo title-bar check.
+- Closed the two CodeQL alerts open on `main`
+  ([#246](https://github.com/danielep71/VBA-EXCEL_UI/issues/246)): the gate's
+  heading-anchor rule now removes an HTML comment that spans lines or ends with
+  `--!>`, and a formatter fixture gives its temporary file owner-only access.
 - **Checked on Excel 16.0 build 20527, 64-bit (2026-12-08).** `M_DEMO_BUILDER`
   no longer carries code that nothing runs: `DEMO_Format_OutputCell`, `DEMO_Apply_BoolValidation`,
   `DEMO_Create_Table`, `DEMO_Clear_TableBody`, `DEMO_Append_TableRow`,
