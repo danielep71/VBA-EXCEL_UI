@@ -706,7 +706,7 @@ MacroParameters = dict[tuple[str, str], dict[str, str]]
 
 # Macro channels that run their target with no argument: a target with a required parameter
 # cannot run from them. Application.Run, CallByName and AddressOf can pass arguments.
-ARGUMENTLESS_CHANNELS = frozenset({"OnAction", "Application.OnTime", "Application.OnKey", "macro name"})
+ARGUMENTLESS_CHANNELS = frozenset({"onaction", "application.ontime", "application.onkey", "macro name"})
 
 # Stands for ThisWorkbook.Name while a concatenated macro name is evaluated.
 THIS_WORKBOOK = "\0"
@@ -1107,7 +1107,7 @@ class Analyzer:
             status = "private"
             self.report("VBA-CALL-031", module, proc, line, value,
                         f"{channel} target {value!r}{via} is Private in {candidates[0][0].name}.", channel=channel)
-        elif channel in ARGUMENTLESS_CHANNELS:
+        elif channel.casefold() in ARGUMENTLESS_CHANNELS:
             public = [(owner, member) for owner, member in candidates if member.visibility != "private"]
             required = [next((p.name for p in procedure.params if not p.optional and not p.paramarray), None)
                         for _, member in public
