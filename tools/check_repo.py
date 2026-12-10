@@ -3256,7 +3256,7 @@ def github_anchor(heading: str) -> str:
 
 HTML_COMMENT_BLOCK_START_RE = re.compile(r"^ {0,3}<!--")
 
-INLINE_HTML_COMMENT_RE = re.compile(r"<!--.*?-->")
+INLINE_HTML_COMMENT_RE = re.compile(r"<!--.*?--!?>", re.S)
 
 
 # A list item's marker: a bullet, or up to nine digits and "." or ")",
