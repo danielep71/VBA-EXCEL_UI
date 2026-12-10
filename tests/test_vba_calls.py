@@ -339,6 +339,8 @@ class DynamicTargetTests(unittest.TestCase):
 
         bad = run('    s.OnAction = "UI_Needs"\n    Application.OnTime Now, "UI_Needs"\n'
                   '    Application.OnKey "^d", "M_A.UI_Needs"\n    v = M_Qualify("UI_Needs")\n')
+        alternate = run('    Application.ontime Now, "UI_Needs"\n    Application.ONKEY "^d", "UI_Needs"\n')
+        self.assertEqual(codes(alternate), ["VBA-CALL-032"] * 2)
         self.assertEqual(codes(bad), ["VBA-CALL-032"] * 4)
         self.assertEqual({status for _, status in entries(bad)}, {"needs-arguments"})
         messages = [f["message"] for f in bad["configurations"]["fixture"]["findings"]]
