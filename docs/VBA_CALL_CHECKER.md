@@ -43,6 +43,7 @@ resolve is counted as unknown, never reported as a defect.
 | `VBA-CALL-020` | error | One name declared twice in a module |
 | `VBA-CALL-030` | error | A literal macro or member target that names no procedure of the project |
 | `VBA-CALL-031` | warning | A literal macro target that resolves only to a Private procedure |
+| `VBA-CALL-032` | error | A literal target of `OnAction`, `OnTime`, `OnKey` or a macro-name function that has a required parameter, although that channel runs it with no argument |
 | `VBA-CALL-040` | warning | A Public name exported by more than one standard module |
 | `VBA-CALL-090` | failure | A module the checker could not read or parse |
 | `VBA-CALL-091` | failure | Coverage is incomplete: a tracked module belongs to no project, or a listed module is missing |
@@ -95,7 +96,15 @@ The checker resolves a macro name when it is fixed in the source:
 - the value assigned to an `OnAction` property, with or without a `With` block;
 - the member name of `CallByName` when the object is a variable of a project
   class;
-- the procedure after `AddressOf`.
+- the procedure after `AddressOf`;
+- the first argument of a call to a macro-name function, a function listed in
+  `macro_name_functions` of `tools/vba-projects.json`.
+
+`OnAction`, `OnTime`, `OnKey` and a macro-name function run their target with
+no argument, so a target of theirs with a required parameter is a defect
+(`VBA-CALL-032`); `Optional` and `ParamArray` parameters are allowed.
+`Application.Run`, `CallByName` and `AddressOf` can pass arguments, so their
+targets are not checked for this.
 
 A macro name may be a string literal, a constant, or a concatenation of them. A
 leading `"'" & ThisWorkbook.Name & "'!"` or `ThisWorkbook.Name & "!"` names the
@@ -117,6 +126,13 @@ checked instead. This is how the checker follows the demo builder:
 to the button's `OnAction`, so each literal macro name passed to `DEMO_Btn_Add`
 must name a procedure of the `demo` configuration.
 
+A macro name that only travels as data, such as an element of an array, needs a
+macro-name function at the place it is written. The specifications that
+`Demo_CreateDemoSheet` gives `DEMO_Btn_AddGrid` name each button's macro
+through `DEMO_Btn_Macro`, which returns its argument unchanged and is listed in
+`macro_name_functions`. A test in `tests/test_vba_calls.py` requires every
+button of the demo sheet to resolve this way.
+
 ## What it leaves unknown
 
 These are counted, by reason, in the report and the job summary, and never
@@ -126,8 +142,8 @@ reported as defects:
 - members of objects whose type is not a project module or class, including
   `Object`, `Variant` and Excel types, and members of an unresolved `With`;
 - macro names computed at run time, read from arrays or cells, or held in a
-  variable that is assigned more than once (the button grids of
-  `DEMO_Btn_AddGrid` are of this kind);
+  variable that is assigned more than once, unless a macro-name function names
+  them where they are written;
 - `ByRef` parameters, whose value the called code may change;
 - the types of arguments, and the signatures of callbacks and event handlers;
 - whether a procedure is ever called.

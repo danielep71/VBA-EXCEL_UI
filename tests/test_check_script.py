@@ -156,7 +156,7 @@ class ContractTests(unittest.TestCase):
         for caption, variable in (("CLEAR ALL", "DemoClearMacro"), ("HIDE SELECTED UI", "DemoHideMacro"),
                                   ("SHOW SELECTED UI", "DemoShowMacro")):
             with self.subTest(caption):
-                self.assertIn(f'"{caption}", "{script_value(variable)}")', flat)
+                self.assertIn(f'"{caption}", DEMO_Btn_Macro("{script_value(variable)}"))', flat)
         self.assertIn("TitleBarVis = Demo_CheckBoxToUIVisibility(WS, CB_TITLEBAR,", demo)
 
     def test_every_shared_name_is_defined_by_the_certification_script(self) -> None:

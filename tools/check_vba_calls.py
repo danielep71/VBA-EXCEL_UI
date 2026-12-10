@@ -12,7 +12,9 @@ and checks only what it can resolve with certainty:
 - argument counts and named arguments, including Optional and ParamArray;
 - literal targets of ``Application.Run``, ``OnTime``, ``OnKey``, ``OnAction``,
   ``CallByName`` and ``AddressOf``, including a literal passed to a parameter
-  that the called procedure hands to one of those sinks.
+  that the called procedure hands to one of those sinks, and the argument of a
+  macro-name function listed in the manifest;
+- that a target run with no argument needs none.
 
 It is not a VBA compiler. What it cannot resolve is reported as unknown, never
 as a defect, and an empty defect list is a clean verdict only when every module
@@ -64,6 +66,7 @@ CODES = {
     "VBA-CALL-020": ("error", "Conflicting declarations of one name in a module"),
     "VBA-CALL-030": ("error", "Literal macro or member target does not exist in the project"),
     "VBA-CALL-031": ("warning", "Literal macro target resolves only to a Private procedure"),
+    "VBA-CALL-032": ("error", "Literal macro target has a required parameter, but its channel passes no argument"),
     "VBA-CALL-040": ("warning", "Same public name exported by more than one standard module"),
     "VBA-CALL-090": ("failure", "Module could not be analyzed"),
     "VBA-CALL-091": ("failure", "Project coverage is incomplete"),
@@ -701,6 +704,10 @@ class Project:
 # (module, procedure), both casefolded -> {parameter (casefolded): the sink its value reaches}
 MacroParameters = dict[tuple[str, str], dict[str, str]]
 
+# Macro channels that run their target with no argument: a target with a required parameter
+# cannot run from them. Application.Run, CallByName and AddressOf can pass arguments.
+ARGUMENTLESS_CHANNELS = frozenset({"OnAction", "Application.OnTime", "Application.OnKey", "macro name"})
+
 # Stands for ThisWorkbook.Name while a concatenated macro name is evaluated.
 THIS_WORKBOOK = "\0"
 
@@ -1100,6 +1107,17 @@ class Analyzer:
             status = "private"
             self.report("VBA-CALL-031", module, proc, line, value,
                         f"{channel} target {value!r}{via} is Private in {candidates[0][0].name}.", channel=channel)
+        elif channel in ARGUMENTLESS_CHANNELS:
+            public = [(owner, member) for owner, member in candidates if member.visibility != "private"]
+            required = [next((p.name for p in procedure.params if not p.optional and not p.paramarray), None)
+                        for _, member in public
+                        for procedure in (member.accessors.get("sub") or member.accessors.get("function"),)
+                        if procedure is not None]
+            if required and all(required):
+                status = "needs-arguments"
+                self.report("VBA-CALL-032", module, proc, line, value,
+                            f"{channel} target {value!r}{via} requires parameter {required[0]} in "
+                            f"{public[0][0].name}, but {channel} runs it with no argument.", channel=channel)
         self.stats["dynamic-literal"] += 1
         self.entry_points.append({"channel": channel + via, "module": module.name, "line": line, "target": value,
                                   "status": status})

@@ -106,6 +106,8 @@ Option Private Module
 '   1.1.0
 '
 ' HISTORY
+'   2026-12-10 - DEMO_Btn_Macro names a button-grid action macro, so the
+'                static call checker resolves it (#227).
 '   2026-12-08 - Removed DEMO_Format_OutputCell, DEMO_Apply_BoolValidation,
 '                DEMO_Create_Table, DEMO_Clear_TableBody,
 '                DEMO_Append_TableRow, DEMO_Create_TableSection,
@@ -135,7 +137,7 @@ Option Private Module
 '   2026-09-10 - Single-pass demo cleanup and owned protection restoration.
 '
 ' UPDATED
-'   2026-12-08
+'   2026-12-10
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -4706,6 +4708,60 @@ Public Sub DEMO_Write_NamedInputRow( _
         End If
 
 End Sub
+
+Public Function DEMO_Btn_Macro(ByVal MacroName As String) As String
+
+'
+'------------------------------------------------------------------------------
+'                          NAME A BUTTON ACTION MACRO
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Returns the macro name it is given, marking it as a button action
+'
+' WHY THIS EXISTS
+'   A macro name inside a DEMO_Btn_AddGrid specification is only data: no
+'   compiler and no call site checks it, so a renamed, Private or
+'   parameterized target would leave a button that does nothing. The static
+'   call checker treats the argument of every DEMO_Btn_Macro call as a macro
+'   that runs with no argument and resolves it against the demo project.
+'
+' INPUTS
+'   MacroName
+'     Name of a Public, parameterless procedure of the demo project
+'
+' RETURNS
+'   MacroName, unchanged
+'
+' BEHAVIOR
+'   - Returns MacroName without reading or changing anything else
+'
+' ERROR POLICY
+'   None
+'
+' DEPENDENCIES
+'   None
+'
+' NOTES
+'   - tools/vba-projects.json lists DEMO_Btn_Macro in macro_name_functions;
+'     docs/VBA_CALL_CHECKER.md describes the check
+'   - Example:
+'       ButtonSpecs = Array(Array("btn_Run", "RUN", DEMO_Btn_Macro("Demo_Run")))
+'
+' HISTORY
+'   2026-12-10 - Added so the button grid targets are checked statically
+'                (#227).
+'
+' UPDATED
+'   2026-12-10
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Return the macro name unchanged
+        DEMO_Btn_Macro = MacroName
+
+End Function
 
 Public Sub DEMO_Btn_AddGrid( _
     ByVal WS As Worksheet, _

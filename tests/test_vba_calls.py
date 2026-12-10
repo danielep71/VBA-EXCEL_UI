@@ -325,6 +325,29 @@ class DynamicTargetTests(unittest.TestCase):
         self.assertEqual(codes(private), [])
         self.assertEqual(codes(private, "warning"), ["VBA-CALL-031"])
 
+    def test_argumentless_channels_need_a_target_without_required_parameters(self) -> None:
+        # OnAction, OnTime, OnKey and a macro-name function run their target with
+        # no argument; Application.Run can pass arguments, so it is not checked.
+        procs = ("Public Sub UI_Needs(ByVal n As Long)\nEnd Sub\n"
+                 "Public Sub UI_Optional(Optional ByVal n As Long = 1)\nEnd Sub\n"
+                 "Public Sub UI_Rest(ParamArray n() As Variant)\nEnd Sub\n"
+                 "Public Function M_Qualify(ByVal n As String) As String\nEnd Function\n")
+
+        def run(body: str) -> dict[str, Any]:
+            return analyze({"a.bas": mod("M_A", procs + "Public Sub UI_Run()\n    Dim s As Object\n"
+                                                        "    Dim v As String\n" + body + "End Sub\n")})
+
+        bad = run('    s.OnAction = "UI_Needs"\n    Application.OnTime Now, "UI_Needs"\n'
+                  '    Application.OnKey "^d", "M_A.UI_Needs"\n    v = M_Qualify("UI_Needs")\n')
+        self.assertEqual(codes(bad), ["VBA-CALL-032"] * 4)
+        self.assertEqual({status for _, status in entries(bad)}, {"needs-arguments"})
+        messages = [f["message"] for f in bad["configurations"]["fixture"]["findings"]]
+        self.assertTrue(all("requires parameter n" in m for m in messages))
+        good = run('    s.OnAction = "UI_Optional"\n    s.OnAction = "UI_Rest"\n'
+                   '    Application.Run "UI_Needs", 1\n')
+        self.assertEqual(codes(good), [])
+        self.assertEqual({status for _, status in entries(good)}, {"resolved"})
+
     def test_dynamic_or_foreign_targets_are_unknown_not_defects(self) -> None:
         report = self.report('    Application.Run v\n    CallByName o, "Anything", VbMethod\n    s.OnAction = v\n'
                              '    s.OnAction = ActiveWorkbook.Name & "!UI_Gone"\n'
@@ -615,12 +638,30 @@ class RepositoryTests(unittest.TestCase):
                 self.assertGreater(result["stats"].get("resolved-calls", 0), 0)
         self.assertEqual(set(report["configurations"]), {"production", "development", "demo"})
 
-    def test_demo_buttons_are_checked_in_the_demo_configuration(self) -> None:
+    # Every button of the demo sheet: two through DEMO_Btn_Add, nine through the
+    # DEMO_Btn_Macro names of the DEMO_Btn_AddGrid specifications (#227).
+    DEMO_BUTTON_TARGETS = {
+        "Demo_CreateDemoSheet", "Demo_SyncCheckBoxesToUI",
+        "Demo_ShowSelectedUI", "Demo_HideSelectedUI", "Demo_SelectAllUI", "Demo_ClearAllUI",
+        "Demo_PresetKiosk", "Demo_PresetAnalyst", "Demo_PresetMinimal",
+        "Demo_CaptureUIState", "Demo_ResetUIToCapturedState",
+    }
+
+    def test_every_demo_button_target_is_checked_in_the_demo_configuration(self) -> None:
+        # Resolved means a Public procedure of the demo project that needs no argument:
+        # a missing, Private or parameterized target is a finding, which the test above rejects.
+        # Two OnAction values stay unknown, and neither names a macro: DEMO_Btn_Add clears
+        # OnAction with vbNullString for a button without one, and DEMO_Btn_AddGrid forwards
+        # each specification's name, already checked where DEMO_Btn_Macro names it.
         report = calls.run_check(REPO)
-        resolved = {e["target"] for e in report["configurations"]["demo"]["entry_points"]
-                    if e["channel"].startswith("OnAction") and e["status"] == "resolved"}
-        self.assertIn("Demo_CreateDemoSheet", resolved)
-        self.assertIn("Demo_SyncCheckBoxesToUI", resolved)
+        points = [e for e in report["configurations"]["demo"]["entry_points"]
+                  if e["channel"].startswith(("OnAction", "macro name")) and e["status"] != "parameter"]
+        literal = [e for e in points if e["status"] != "unknown-dynamic"]
+        self.assertEqual({e["target"] for e in literal}, self.DEMO_BUTTON_TARGETS)
+        self.assertEqual({e["status"] for e in literal}, {"resolved"})
+        unknown = [(e["module"], e["channel"]) for e in points if e["status"] == "unknown-dynamic"]
+        self.assertEqual(unknown, [("M_DEMO_BUILDER", "OnAction"),
+                                   ("M_DEMO_BUILDER", "OnAction (through DEMO_Btn_Add argument ActionMacro)")])
 
 
 if __name__ == "__main__":
