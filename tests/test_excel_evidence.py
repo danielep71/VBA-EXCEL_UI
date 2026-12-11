@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -189,13 +190,36 @@ def report_text(result: dict[str, Any]) -> str:
     return "\r\n".join(lines) + "\r\n"
 
 
+SCHEMA = evidence.default_policy().schema
+RUN_ID = "0b6f1f3e-2c1d-4a5b-9e8f-7a6b5c4d3e2f"
+WORKBOOK = "EXCEL_UI-development.xlsm"
+EXPORT = "export"
+
+
+def workbook_bytes() -> bytes:
+    """A macro-enabled workbook as far as the export binding reads one: a zip with a VBA project."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("xl/vbaProject.bin", b"vba project")
+    return buffer.getvalue()
+
+
+def export_files(root: Path, sha: str) -> dict[str, bytes]:
+    """What the export step writes for a workbook built from ``sha``: each module, as checked out."""
+    files = {}
+    for module in evidence.source_inventory(root, sha)["modules"]:
+        files[module["name"] + ".bas"] = evidence.checked_out(evidence.committed(root, sha, module["path"]))
+    return files
+
+
 def documents(root: Path, sha: str) -> dict[str, Any]:
     """The documents of a passing bundle for ``sha``."""
     inventory = evidence.source_inventory(root, sha)
     for module in inventory["modules"]:
         module["checked_out_sha256"] = hashlib.sha256((root / module["path"]).read_bytes()).hexdigest()
     certification = {
-        "component": "VBA Excel UI", "schema": 1, "timestampLocal": "2026-11-06 10:03:00",
+        "component": "VBA Excel UI", "schema": SCHEMA, "runId": RUN_ID,
+        "timestamp": "2026-11-06T10:03:00+01:00", "timestampLocal": "2026-11-06 10:03:00",
         "excelVersion": "16.0", "excelBuild": "17928", "operatingSystem": "Windows (64-bit) NT 10.00",
         "bitness": "x64", "vbaGeneration": "VBA7", "units": len(UNITS), "unitsFailed": 0, "skipped": 0,
         "cleanup": "OK", "cleanupDetail": "", "cleanupFindings": [], "cleanupUnverified": copy.deepcopy(UNVERIFIED),
@@ -212,7 +236,7 @@ def documents(root: Path, sha: str) -> dict[str, Any]:
     }
     refresh_achieved(certification)
     host = {
-        "schema": 1,
+        "schema": SCHEMA,
         "windows": {"caption": "Microsoft Windows 11 Pro", "version": "10.0.22631", "build": "22631.4460",
                     "display_version": "23H2", "architecture": "64-bit"},
         "excel": {"version": "16.0", "build": "17928", "operating_system": "Windows (64-bit) NT 10.00",
@@ -222,19 +246,20 @@ def documents(root: Path, sha: str) -> dict[str, Any]:
                          "automation_security": "msoAutomationSecurityByUI"},
     }
     session = {
-        "schema": 1, "tool": "tools/Certify-EXCEL_UI.ps1", "commit": sha, "dirty": False,
+        "schema": SCHEMA, "tool": "tools/Certify-EXCEL_UI.ps1", "run_id": RUN_ID, "commit": sha,
+        "tree": git(root, "rev-parse", f"{sha}^{{tree}}"), "dirty": False,
         "allow_dirty": False, "dirty_paths": [],
         "started_utc": "2026-11-06T09:00:00Z", "started_local": "2026-11-06T10:00:00+01:00",
         "finished_utc": "2026-11-06T09:05:00Z", "finished_local": "2026-11-06T10:05:00+01:00",
         "steps": [{"name": name, "status": "PASS", "detail": "", "at_utc": "2026-11-06T09:01:00Z"}
                   for name in evidence.default_policy().steps],
-        "workbook": {"file": "EXCEL_UI-development.xlsm", "sha256": "0" * 64},
+        "workbook": {"file": WORKBOOK, "sha256": hashlib.sha256(workbook_bytes()).hexdigest()},
         "components": [{"name": "ThisWorkbook", "type": 100}, {"name": "Sheet1", "type": 100}]
         + [{"name": module["name"], "type": 1} for module in inventory["modules"]],
         "evidence": [], "result": "PASS", "exit_code": 0, "message": "",
     }
     return {"session.json": session, "host.json": host, "source-digests.json": inventory,
-            "certification.json": certification}
+            "certification.json": certification, EXPORT: export_files(root, sha)}
 
 
 def write_bundle(folder: Path, docs: dict[str, Any], report: str | None = None) -> None:
@@ -254,6 +279,19 @@ def write_bundle(folder: Path, docs: dict[str, Any], report: str | None = None) 
         (folder / name).write_bytes(data)
     for name in ("session.json", "host.json", "source-digests.json"):
         (folder / name).write_text(json.dumps(docs[name], indent=2) + "\n", encoding="utf-8")
+    workbook = workbook_bytes()
+    (folder / WORKBOOK).write_bytes(workbook)
+    export = folder / EXPORT
+    export.mkdir(exist_ok=True)
+    components = []
+    for name, data in docs[EXPORT].items():
+        (export / name).write_bytes(data)
+        components.append({"name": name.rsplit(".", 1)[0], "type": "standard", "file": name,
+                           "sha256": hashlib.sha256(data).hexdigest()})
+    record = {"format": "excel-ui-vba-export-1",
+              "workbook": {"file": WORKBOOK, "sha256": hashlib.sha256(workbook).hexdigest()},
+              "components": components}
+    (export / "export-manifest.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
 
 
 class Fixture(unittest.TestCase):
@@ -421,7 +459,7 @@ class PolicyDrivenTests(Fixture):
         code, out, _ = self.run_main(str(self.bundle), "--commit", self.sha, "--policy", str(self.policy_file()))
         self.assertEqual(code, 0, out)
         self.assertEqual(out.count("  PASS  "), len(evidence.CHECKS))
-        self.assertEqual(len(evidence.CHECKS), 11)
+        self.assertEqual(len(evidence.CHECKS), 13)
 
     def test_a_bundle_follows_renamed_files_steps_schema_and_component(self) -> None:
         def contract(document: dict[str, Any]) -> None:
@@ -1214,6 +1252,146 @@ class EarlierContractTests(Fixture):
         self.bundle_with()
         outcomes = self.outcomes_under(self.earlier_policy())
         self.assertEqual({name for name, (passed, _) in outcomes.items() if not passed}, set())
+
+
+class RunIdentityTests(Fixture):
+    """Evidence schema 2: the bundle names its run and the commit's tree (#46)."""
+
+    def assert_fails(self, check: str, fragment: str) -> None:
+        failed = self.failed()
+        self.assertIn(check, failed)
+        self.assertIn(fragment, failed[check])
+
+    def test_a_complete_bundle_names_its_run_and_tree(self) -> None:
+        outcomes = self.outcomes(self.bundle_with())
+        self.assertIn(RUN_ID, outcomes["run"][1])
+        tree = git(self.root, "rev-parse", f"{self.sha}^{{tree}}")
+        self.assertIn(f"tree {tree[:12]}", outcomes["session"][1])
+
+    def test_a_session_without_a_run_id_fails(self) -> None:
+        self.bundle_with(lambda docs: docs["session.json"].pop("run_id"))
+        self.assert_fails("session", "run_id")
+
+    def test_a_run_id_that_is_not_a_guid_fails(self) -> None:
+        self.bundle_with(lambda docs: docs["session.json"].update(run_id="run-1"))
+        self.assert_fails("session", "is not a lower-case GUID")
+
+    def test_a_tree_that_is_not_the_commit_tree_fails(self) -> None:
+        self.bundle_with(lambda docs: docs["session.json"].update(tree="a" * 40))
+        self.assert_fails("session", "not the commit's tree")
+
+    def test_a_document_of_another_run_fails(self) -> None:
+        self.bundle_with(lambda docs: docs["certification.json"].update(runId="1" * 8 + RUN_ID[8:]))
+        self.assert_fails("run", "not the session's run")
+
+    def test_a_document_without_a_run_id_fails(self) -> None:
+        self.bundle_with(lambda docs: docs["certification.json"].pop("runId"))
+        self.assert_fails("run", "runId")
+
+    def test_a_timestamp_without_an_offset_fails(self) -> None:
+        self.bundle_with(lambda docs: docs["certification.json"].update(timestamp="2026-11-06T10:03:00"))
+        self.assert_fails("run", "has no UTC offset")
+
+    def test_a_timestamp_that_is_not_the_local_time_fails(self) -> None:
+        self.bundle_with(lambda docs: docs["certification.json"].update(timestamp="2026-11-06T10:04:00+01:00"))
+        self.assert_fails("run", "are not the same local time")
+
+    def test_a_timestamp_outside_the_session_fails(self) -> None:
+        # The same wall-clock time in another zone is an hour outside the session.
+        self.bundle_with(lambda docs: docs["certification.json"].update(timestamp="2026-11-06T10:03:00+02:00"))
+        self.assert_fails("run", "outside the session")
+
+    def test_a_schema_1_policy_does_not_require_the_run(self) -> None:
+        def earlier(docs: dict[str, Any]) -> None:
+            for name in ("session.json", "host.json", "source-digests.json", "certification.json"):
+                docs[name]["schema"] = 1
+            for key in ("run_id", "tree"):
+                del docs["session.json"][key]
+            for key in ("runId", "timestamp"):
+                del docs["certification.json"][key]
+        self.bundle_with(earlier)
+        policy = dataclasses.replace(evidence.default_policy(), schema=1)
+        found = evidence.evaluate(self.bundle, self.sha, self.root, policy)
+        self.assertEqual([name for name, passed, _ in found if not passed], [])
+        self.assertIn("not recorded under evidence schema 1", dict((n, d) for n, _, d in found)["run"])
+
+
+class WorkbookExportTests(Fixture):
+    """The export of the workbook that ran is the commit's source (#46)."""
+
+    def assert_fails(self, fragment: str) -> None:
+        failed = self.failed()
+        self.assertEqual(set(failed), {"workbook export"}, failed)
+        self.assertIn(fragment, failed["workbook export"])
+
+    def test_a_complete_bundle_passes_the_export_check(self) -> None:
+        passed, detail = self.outcomes(self.bundle_with())["workbook export"]
+        self.assertTrue(passed, detail)
+        self.assertIn("export bound to the workbook", detail)
+
+    def test_a_missing_workbook_fails(self) -> None:
+        self.bundle_with()
+        (self.bundle / WORKBOOK).unlink()
+        self.assert_fails(f"the workbook {WORKBOOK} that ran is missing")
+
+    def test_a_workbook_changed_after_the_build_fails(self) -> None:
+        self.bundle_with(lambda docs: docs["session.json"]["workbook"].update(sha256="1" * 64))
+        self.assert_fails("differs from the workbook the build step recorded")
+
+    def test_a_missing_export_fails(self) -> None:
+        self.bundle_with(lambda docs: docs[EXPORT].clear())
+        for item in (self.bundle / EXPORT).iterdir():
+            item.unlink()
+        (self.bundle / EXPORT).rmdir()
+        self.assert_fails(f"the export folder {EXPORT} is missing")
+
+    def test_a_changed_module_fails(self) -> None:
+        def changed(docs: dict[str, Any]) -> None:
+            docs[EXPORT]["M_EXCEL_UI.bas"] += b"'added after the commit\r\n"
+        self.bundle_with(changed)
+        self.assert_fails("src/M_EXCEL_UI.bas: code differs")
+
+    def test_a_module_that_differs_only_in_letter_case_passes(self) -> None:
+        def recased(docs: dict[str, Any]) -> None:
+            docs[EXPORT]["M_EXCEL_UI.bas"] = docs[EXPORT]["M_EXCEL_UI.bas"].replace(b"Option Explicit",
+                                                                                     b"OPTION EXPLICIT")
+        self.bundle_with(recased)
+        self.assertNotIn("workbook export", self.failed())
+
+    def test_a_missing_module_fails(self) -> None:
+        self.bundle_with(lambda docs: docs[EXPORT].pop("M_EXCEL_UI.bas"))
+        self.assert_fails("missing from the export: M_EXCEL_UI")
+
+    def test_an_export_without_its_manifest_fails(self) -> None:
+        self.bundle_with()
+        (self.bundle / EXPORT / "export-manifest.json").unlink()
+        self.assert_fails("has no export-manifest.json binding it")
+
+    def test_an_export_of_another_workbook_fails(self) -> None:
+        self.bundle_with()
+        path = self.bundle / EXPORT / "export-manifest.json"
+        record = json.loads(path.read_text(encoding="utf-8"))
+        record["workbook"]["sha256"] = "2" * 64
+        path.write_text(json.dumps(record), encoding="utf-8")
+        self.assert_fails("is not the workbook the export was made from")
+
+    def test_a_file_changed_after_the_export_fails(self) -> None:
+        self.bundle_with()
+        path = self.bundle / EXPORT / "M_EXCEL_UI.bas"
+        path.write_bytes(path.read_bytes() + b"\r\n")
+        self.assert_fails("changed after the export")
+
+    def test_a_policy_without_an_export_does_not_require_one(self) -> None:
+        self.bundle_with()
+        policy = dataclasses.replace(evidence.default_policy(), workbook_export=None)
+        found = {name: detail for name, _, detail in evidence.evaluate(self.bundle, self.sha, self.root, policy)}
+        self.assertEqual(found["workbook export"], "not required by the policy")
+
+    def test_an_export_folder_named_like_a_required_file_is_an_unusable_policy(self) -> None:
+        document = json.loads(evidence.POLICY.read_text(encoding="utf-8"))
+        document["workbook_export"] = "Session.json"
+        with self.assertRaisesRegex(evidence.PolicyError, "also the name of a required file"):
+            evidence.parse_policy(document, Path("policy.json"))
 
 
 @unittest.skipUnless((ROOT / ".git").exists(), "needs a Git checkout of this repository")

@@ -134,6 +134,8 @@ Option Private Module
 '   1.1.2
 '
 ' HISTORY
+'   2026-12-11 - Certification names its run in the JSON evidence with the
+'                identifier tools\Certify-EXCEL_UI.ps1 hands over (#46).
 '   2026-11-28 - Certification runs the AchievedStateVerification unit, and the
 '                error it raises names every achieved-state observation that
 '                failed (#28).
@@ -166,7 +168,7 @@ Option Private Module
 '   2026-08-19 - Added the certification runner.
 '
 ' UPDATED
-'   2026-11-28
+'   2026-12-11
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -562,7 +564,8 @@ Public Sub Test_EXCEL_UI_RunReleaseCertification()
 '     is an inventory finding, and gives FAIL | INCOMPLETE even when every
 '     assertion passed.
 '   - Emits a JSON evidence document and a text summary, and writes both to the
-'     temporary folder on a best-effort basis.
+'     temporary folder on a best-effort basis. The JSON names the run with the
+'     identifier TST_CertSetRunId handed over, or with a local one.
 '   - Reports FAIL | INCOMPLETE, and names the failure in both documents,
 '     when a unit or skip could not be recorded.
 '   - Raises when the verdict is anything other than a complete pass, with the
@@ -574,6 +577,7 @@ Public Sub Test_EXCEL_UI_RunReleaseCertification()
 '   - Raises once at the end when the verdict is not PASS/COMPLETE.
 '
 ' DEPENDENCIES
+'   - TST_CertTakeRunId
 '   - TST_CertResetCounters
 '   - TST_CertRunIsolatedUnit
 '   - TST_CertRecordIsolatedUnit
@@ -602,6 +606,8 @@ Public Sub Test_EXCEL_UI_RunReleaseCertification()
 '   that nested call clears the record.
 '
 ' HISTORY
+'   2026-12-11 - Takes the run identifier on entry and names the run with it
+'                in the evidence (#46).
 '   2026-11-28 - Runs the AchievedStateVerification unit and names the failed
 '                achieved-state observations in the error it raises (#28).
 '   2026-11-27 - Runs the isolated units, records and compares the case
@@ -617,7 +623,7 @@ Public Sub Test_EXCEL_UI_RunReleaseCertification()
 '   2026-08-19
 '
 ' UPDATED
-'   2026-11-27
+'   2026-12-11
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -631,6 +637,7 @@ Public Sub Test_EXCEL_UI_RunReleaseCertification()
     Dim IsolatedRec         As tCertRecord      'What the isolated units left behind
     Dim RunIsolated         As Boolean          'TRUE when the isolated units run
     Dim FaultKind           As Long             'Run fault taken for this call
+    Dim RunId               As String           'Identifier of this run, written into its evidence
     Dim IsolatedSelfTest    As tCertIsolated    'Outcome of the self-test unit, held outside the record
     Dim IsolatedOwnership   As tCertIsolated    'Outcome of the ownership unit, held outside the record
     Dim InventoryOK         As Boolean          'TRUE when the expected and observed cases agree
@@ -676,6 +683,9 @@ Public Sub Test_EXCEL_UI_RunReleaseCertification()
     'Take the run fault here, so that a fault armed for this call is consumed by
     'it, however the call ends
         FaultKind = TST_CertTakeRunFault()
+
+    'Take the run identifier the same way: the script hands one to this call
+        RunId = TST_CertTakeRunId()
 
         On Error GoTo ErrorHandler
 
@@ -859,6 +869,11 @@ Public Sub Test_EXCEL_UI_RunReleaseCertification()
     'cleanup FAILED whatever CleanupOK says. Passed and Complete are
     'authoritative; both forms are built before either is written, so a
     'file-system failure cannot cost the Immediate Window record as well.
+    '
+    'The run is named here, not on entry, because the isolated units call
+    'certification themselves and each names its own run.
+        m_CertRunId = RunId
+
         TST_CertComposeEvidence _
             Rec:=m_CertRecord, _
             CleanupOK:=CleanupOK, _

@@ -53,17 +53,20 @@ Option Private Module
 ' PUBLIC SURFACE
 '   None of its own. Members that a suite module calls are Public so that the
 '   other modules of the same VBA project can reach them; Option Private
-'   Module keeps them out of other projects
+'   Module keeps them out of other projects. tools\Certify-EXCEL_UI.ps1 calls
+'   TST_CertSetRunId with Application.Run, which reaches it all the same
 '
 ' CONTENTS
 '   - Fault injection: the one-shot post-capture fault that
 '     Test_EXCEL_UI_RunOwnershipCleanupChecks arms and the runner it checks
-'     takes, and the one-shot certification record fault
+'     takes, the one-shot certification record fault, and the identifier
+'     the script hands to the next certification run
 '   - Certification records and evidence: one record of unit outcomes,
 '     skips, cleanup findings, unverifiable surfaces, expected cases, case
 '     starts, case results, inventory findings and achieved-state observations
 '     that publishes an entry only once it is complete, snapshots a unit left
-'     behind, the verdict, and the JSON and text evidence files
+'     behind, the verdict, and the JSON and text evidence files, the JSON
+'     with the run identifier and a timestamp with its UTC offset
 '   - Cleanup helpers: entry title-bar style restoration, cleanup-failure
 '     reporting, and best-effort window and workbook closing
 '   - Snapshot / restore helpers: the harness's own capture and restore of the
@@ -117,6 +120,9 @@ Option Private Module
 '   1.1.2
 '
 ' HISTORY
+'   2026-12-11 - The certification document carries evidence schema 2: the run
+'                identifier that TST_CertSetRunId hands over and a timestamp
+'                with its UTC offset, read with GetSystemTime (#46).
 '   2026-11-28 - Certification records one achieved-state observation per write
 '                it reads back, with its requested and observed state and its
 '                outcome, and lists them in both evidence documents. The record
@@ -159,7 +165,7 @@ Option Private Module
 '   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
 ' UPDATED
-'   2026-11-28
+'   2026-12-11
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -348,6 +354,29 @@ Option Private Module
     #End If
 
 '------------------------------------------------------------------------------
+' WIN32 API FOR CERTIFICATION TIMESTAMPS
+'------------------------------------------------------------------------------
+    'SYSTEMTIME as GetSystemTime fills it: the current time in UTC
+    Private Type TST_SYSTEMTIME
+        wYear           As Integer  'Year
+        wMonth          As Integer  'Month, 1 to 12
+        wDayOfWeek      As Integer  'Day of the week, 0 for Sunday
+        wDay            As Integer  'Day of the month
+        wHour           As Integer  'Hour
+        wMinute         As Integer  'Minute
+        wSecond         As Integer  'Second
+        wMilliseconds   As Integer  'Millisecond
+    End Type
+
+    #If VBA7 Then
+        Private Declare PtrSafe Sub TST_GetSystemTime Lib "kernel32" Alias "GetSystemTime" ( _
+            ByRef lpSystemTime As TST_SYSTEMTIME)
+    #Else
+        Private Declare Sub TST_GetSystemTime Lib "kernel32" Alias "GetSystemTime" ( _
+            ByRef lpSystemTime As TST_SYSTEMTIME)
+    #End If
+
+'------------------------------------------------------------------------------
 ' RELEASE-CERTIFICATION STATE
 '------------------------------------------------------------------------------
     'One certification record: every stored entry and the counts that publish
@@ -439,6 +468,17 @@ Option Private Module
     'that. It exists so that a cleanup failure can be forced and the outer call
     'seen to fail with it (#35).
     Private m_CertRunFault  As Long
+
+    'The run identifier tools\Certify-EXCEL_UI.ps1 hands to the next call of
+    'Test_EXCEL_UI_RunReleaseCertification through TST_CertSetRunId. That call
+    'takes it on entry, whether or not it completes, so it cannot reach a later
+    'run (#46).
+    Private m_CertPendingRunId  As String
+
+    'The identifier of the run whose evidence is being composed. The runner sets
+    'it just before it composes, so a run nested inside it cannot leave its own
+    'identifier behind.
+    Public m_CertRunId  As String
 
     'Post-capture fault injection, consumed by the first runner that reaches its
     'injection point. One-shot on purpose: a flag that stayed set would fault every
@@ -841,6 +881,125 @@ Public Function TST_CertTakeRunFault() As Long
 
         TST_CertTakeRunFault = m_CertRunFault
         m_CertRunFault = TEST_CERT_RUN_FAULT_NONE
+
+End Function
+
+Public Sub TST_CertSetRunId( _
+    ByVal RunId As String)
+'
+'------------------------------------------------------------------------------
+'                       NAME THE NEXT CERTIFICATION RUN
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Hand the identifier of a certification run to the next call of
+'   Test_EXCEL_UI_RunReleaseCertification.
+'
+' WHY THIS EXISTS
+'   The evidence bundle must show that its certification document comes from
+'   the run it records (#46). tools\Certify-EXCEL_UI.ps1 generates the
+'   identifier, records it in session.json and passes it here with
+'   Application.Run; the runner writes it into its JSON document as runId.
+'   The runner keeps its own signature, so it stays in the Macros dialog.
+'
+' INPUTS
+'   RunId
+'     The identifier to record, a GUID when the script supplies it.
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Stores RunId in the module-level m_CertPendingRunId.
+'
+' ERROR POLICY
+'   - Cannot raise.
+'
+' DEPENDENCIES
+'   None beyond the module-level m_CertPendingRunId, which TST_CertTakeRunId
+'   reads.
+'
+' NOTES
+'   The next certification call takes the identifier whether or not it
+'   completes. A run started without one names itself with a local
+'   identifier, which no bundle accepts.
+'
+' CALLED FROM
+'   - tools\Certify-EXCEL_UI.ps1, through Application.Run
+'
+' HISTORY
+'   2026-12-11 - Added (#46).
+'
+' UPDATED
+'   2026-12-11
+'------------------------------------------------------------------------------
+
+        m_CertPendingRunId = RunId
+
+End Sub
+
+Public Function TST_CertTakeRunId() As String
+
+'
+'------------------------------------------------------------------------------
+'                      TAKE CERTIFICATION RUN IDENTIFIER
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Return the identifier handed to this certification run, or a new local
+'   one, and clear the handed identifier in the same step.
+'
+' WHY THIS EXISTS
+'   An identifier must name exactly one run. Clearing it as it is read means
+'   that a later run, started by hand, cannot report the identifier the script
+'   gave an earlier one.
+'
+' INPUTS
+'   None
+'
+' RETURNS
+'   The identifier TST_CertSetRunId stored, or, when none was stored,
+'   "local-" followed by the local date and time and a random hexadecimal
+'   number.
+'
+' BEHAVIOR
+'   - Returns m_CertPendingRunId when it is not empty.
+'   - Otherwise builds a local identifier.
+'   - Sets m_CertPendingRunId back to an empty string.
+'
+' ERROR POLICY
+'   - Cannot raise.
+'
+' DEPENDENCIES
+'   None beyond the module-level m_CertPendingRunId.
+'
+' NOTES
+'   A local identifier names a run in the Immediate window and in the files
+'   the run writes. It is not a GUID, so the bundle validator rejects it.
+'
+' CALLED FROM
+'   - Test_EXCEL_UI_RunReleaseCertification
+'
+' HISTORY
+'   2026-12-11 - Added (#46).
+'
+' UPDATED
+'   2026-12-11
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Prefer the identifier the script handed over
+        If Len(m_CertPendingRunId) > 0 Then
+            TST_CertTakeRunId = m_CertPendingRunId
+        Else
+            Randomize
+            TST_CertTakeRunId = "local-" & Format$(Now, "yyyymmdd") & "T" & _
+                Format$(Hour(Now), "00") & Format$(Minute(Now), "00") & Format$(Second(Now), "00") & _
+                "-" & Hex$(Int(Rnd * 2147483647#))
+        End If
+
+    'Clear it, so that it names one run only
+        m_CertPendingRunId = vbNullString
 
 End Function
 
@@ -5281,8 +5440,9 @@ Public Function TST_CertBuildJsonEvidence( _
 ' BEHAVIOR
 '   - Takes the VBA generation and the Office bitness from conditional
 '     compilation.
-'   - Writes the environment members: component, schema, local timestamp, Excel
-'     version and build, operating system, bitness and VBA generation.
+'   - Writes the environment members: component, schema, run identifier,
+'     timestamp with its UTC offset, local timestamp, Excel version and
+'     build, operating system, bitness and VBA generation.
 '   - Writes the counters and verdict members, including the cleanup and case
 '     inventory arrays and the recording status.
 '   - Adds the unitResults and skipDetail arrays and returns the document as
@@ -5296,6 +5456,8 @@ Public Function TST_CertBuildJsonEvidence( _
 '
 ' DEPENDENCIES
 '   - TST_CertJsonEscape
+'   - TST_CertTimestamp
+'   - m_CertRunId, which the runner sets before it composes
 '
 ' NOTES
 '   Bitness and VBA generation come from conditional compilation, so they
@@ -5305,6 +5467,8 @@ Public Function TST_CertBuildJsonEvidence( _
 '   - TST_CertComposeEvidence
 '
 ' HISTORY
+'   2026-12-11 - Schema 2: reports runId and timestamp, a local time with its
+'                UTC offset (#46).
 '   2026-11-28 - Reports the achieved-state observations (#28).
 '   2026-11-27 - Reports the case inventory (#42).
 '   2026-11-18 - Reports "cleanupFindings", "cleanupUnverified" and
@@ -5314,7 +5478,7 @@ Public Function TST_CertBuildJsonEvidence( _
 '   2026-08-19
 '
 ' UPDATED
-'   2026-11-27
+'   2026-12-11
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -5323,6 +5487,7 @@ Public Function TST_CertBuildJsonEvidence( _
     Const PROC_NAME As String = "M_EXCEL_UI_TEST_HARNESS.TST_CertBuildJsonEvidence"
 
     Dim Json            As String   'Document under construction
+    Dim LocalTime       As Date     'When the document is written, local time
     Dim Bitness         As String   'Office bitness of this build
     Dim VbaGeneration   As String   'VBA generation of this build
     Dim Recorded        As Boolean  'TRUE when every entry was stored
@@ -5350,10 +5515,14 @@ Public Function TST_CertBuildJsonEvidence( _
 '------------------------------------------------------------------------------
 ' BUILD ENVIRONMENT
 '------------------------------------------------------------------------------
-    'Name the exact host this verdict describes
+    'Name the run, when it wrote this document and the exact host this verdict
+    'describes; both times come from one reading of the clock
+        LocalTime = Now
         Json = "{""component"":""VBA Excel UI""" & _
-            ",""schema"":1" & _
-            ",""timestampLocal"":""" & Format$(Now, "yyyy-mm-dd hh:nn:ss") & """" & _
+            ",""schema"":2" & _
+            ",""runId"":""" & TST_CertJsonEscape(m_CertRunId) & """" & _
+            ",""timestamp"":""" & TST_CertTimestamp(LocalTime) & """" & _
+            ",""timestampLocal"":""" & Format$(LocalTime, "yyyy-mm-dd hh:nn:ss") & """" & _
             ",""excelVersion"":""" & TST_CertJsonEscape(Application.Version) & """" & _
             ",""excelBuild"":""" & TST_CertJsonEscape(CStr(Application.Build)) & """" & _
             ",""operatingSystem"":""" & TST_CertJsonEscape(Application.OperatingSystem) & """" & _
@@ -5406,6 +5575,98 @@ Public Function TST_CertBuildJsonEvidence( _
 '------------------------------------------------------------------------------
     'Publish the assembled document
         TST_CertBuildJsonEvidence = Json
+
+End Function
+
+Private Function TST_CertTimestamp( _
+    ByVal LocalTime As Date) _
+    As String
+'
+'------------------------------------------------------------------------------
+'                      FORMAT A TIME WITH ITS UTC OFFSET
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Write LocalTime as ISO 8601 with the offset of local time from UTC, such
+'   as 2026-12-11T10:03:00+01:00.
+'
+' WHY THIS EXISTS
+'   VBA's Now has no time zone. A timestamp without one cannot be compared
+'   with the UTC times the certification script records (#46).
+'
+' INPUTS
+'   LocalTime
+'     The current local time, as Now returned it.
+'
+' RETURNS
+'   The text, or an empty string when the UTC time cannot be read.
+'
+' BEHAVIOR
+'   - Reads the current UTC time with GetSystemTime and rounds the difference
+'     from LocalTime to whole quarter hours, the granularity of time zones.
+'   - Writes the separators itself, so the regional time separator cannot
+'     change the text.
+'
+' ERROR POLICY
+'   - Does not raise. A failure returns an empty string, which the bundle
+'     validator rejects.
+'
+' DEPENDENCIES
+'   - GetSystemTime (kernel32), declared as TST_GetSystemTime
+'
+' NOTES
+'   LocalTime must be the current local time: the offset is measured against
+'   the clock now.
+'
+' UPDATED
+'   2026-12-11
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_TEST_HARNESS.TST_CertTimestamp"
+
+    Dim Utc             As TST_SYSTEMTIME   'Current time in UTC
+    Dim UtcTime         As Date             'That time as a Date
+    Dim OffsetMinutes   As Long             'Local time minus UTC, in minutes
+    Dim Sign            As String           'Sign of the offset
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+    'An unreadable clock leaves the text empty, which the validator rejects
+        On Error GoTo ErrorHandler
+
+'------------------------------------------------------------------------------
+' MEASURE THE OFFSET
+'------------------------------------------------------------------------------
+    'Read UTC now and compare it with the local time
+        TST_GetSystemTime Utc
+        UtcTime = DateSerial(Utc.wYear, Utc.wMonth, Utc.wDay) + _
+            TimeSerial(Utc.wHour, Utc.wMinute, Utc.wSecond)
+        OffsetMinutes = CLng((LocalTime - UtcTime) * 96#) * 15
+        Sign = IIf(OffsetMinutes < 0, "-", "+")
+
+'------------------------------------------------------------------------------
+' RETURN VALUE
+'------------------------------------------------------------------------------
+    'Write date, time and offset with fixed separators
+        TST_CertTimestamp = Format$(Year(LocalTime), "0000") & "-" & Format$(Month(LocalTime), "00") & _
+            "-" & Format$(Day(LocalTime), "00") & "T" & Format$(Hour(LocalTime), "00") & ":" & _
+            Format$(Minute(LocalTime), "00") & ":" & Format$(Second(LocalTime), "00") & Sign & _
+            Format$(Abs(OffsetMinutes) \ 60, "00") & ":" & Format$(Abs(OffsetMinutes) Mod 60, "00")
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+        Exit Function
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+    'Report no time rather than a wrong one
+        TST_CertTimestamp = vbNullString
 
 End Function
 

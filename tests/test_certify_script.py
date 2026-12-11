@@ -270,6 +270,8 @@ class EvidencePolicyTests(unittest.TestCase):
             "empty steps": (set_value("steps", []), "lists no steps"),
             "repeated step": (set_value("steps", ["build", "build"]), "distinct names"),
             "missing role": (lambda document: document["required_files"].pop("host"), "names no host file"),
+            "export folder not a name": (set_value("workbook_export", "a/b"), "workbook_export is not a folder name"),
+            "export without its step": (set_value("steps", ["build", "close"]), "but no export step"),
             "other evidence": (set_value("evidence_files", ["certification.json", "host.json"]),
                                "not the certification.json and certification.txt this script collects"),
         }
@@ -329,7 +331,11 @@ class EvidencePolicyTests(unittest.TestCase):
         self.assertEqual(clashes, {})
 
     def test_set_step_records_a_policy_step_and_refuses_any_other(self) -> None:
-        self.write_policy(lambda document: document.update(steps=["first", "second"]))
+        def two_steps(document: dict[str, Any]) -> None:
+            document.update(steps=["first", "second"])
+            document.pop("workbook_export")
+
+        self.write_policy(two_steps)
         result = self.run_body(
             "$p = Read-EvidencePolicy $env:POLICY\n"
             "$script:Session = [ordered]@{ steps = @(@($p.steps) | ForEach-Object {\n"

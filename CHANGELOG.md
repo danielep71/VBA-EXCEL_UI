@@ -193,6 +193,19 @@ measured against that baseline.
   `main` only and needs a GitHub App with Administration: read, configured in
   the `analytics` environment as [SECURITY.md](SECURITY.md) describes; until
   then those three badges show no value.
+- **Not yet checked on Excel.** The certification evidence is now bound to the
+  source and the run that produced it
+  ([#46](https://github.com/danielep71/VBA-EXCEL_UI/issues/46)). Evidence
+  schema 2 records a run GUID and the commit's tree in `session.json`;
+  **tools/Certify-EXCEL_UI.ps1** hands the GUID to the workbook through
+  `TST_CertSetRunId`, and `certification.json` records it as `runId` with a
+  `timestamp` that carries the UTC offset. A new `export` step exports the
+  certified workbook's VBA into the bundle with
+  **tools/Export-EXCEL_UI-VBA.ps1**. `tools/check_excel_evidence.py` gains two
+  checks: **workbook export** proves the workbook that ran is the one the
+  build step recorded and that its exported modules match the source, and
+  **run** proves `certification.json` belongs to the session and was written
+  during it. No production module changed.
 - **Certified on Excel 16.0 build 20527, 64-bit (2026-12-07).** Release
   certification now reads back the state each managed element achieves after a
   write ([#28](https://github.com/danielep71/VBA-EXCEL_UI/issues/28),
