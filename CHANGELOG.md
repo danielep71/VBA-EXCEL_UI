@@ -205,7 +205,9 @@ measured against that baseline.
   checks: **workbook export** proves the workbook that ran is the one the
   build step recorded and that its exported modules match the source, and
   **run** proves `certification.json` belongs to the session and was written
-  during it. No production module changed.
+  during it. The first run exposed one difference: the VBE drops an `Alias`
+  that repeats the declared name, so `src/M_EXCEL_UI_TITLEBAR.bas` no longer
+  names `SetLastError` twice; its behavior is unchanged.
 - **Certified on Excel 16.0 build 20527, 64-bit (2026-12-07).** Release
   certification now reads back the state each managed element achieves after a
   write ([#28](https://github.com/danielep71/VBA-EXCEL_UI/issues/28),
