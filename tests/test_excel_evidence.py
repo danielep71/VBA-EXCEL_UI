@@ -197,10 +197,14 @@ EXPORT = "export"
 
 
 def workbook_bytes() -> bytes:
-    """A macro-enabled workbook as far as the export binding reads one: a zip with a VBA project."""
+    """A macro-enabled workbook as far as the export binding reads one: a zip with a VBA project.
+
+    The entry has a fixed timestamp, so every call returns the same bytes and
+    the digest the session records still matches the workbook written later.
+    """
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr("xl/vbaProject.bin", b"vba project")
+        archive.writestr(zipfile.ZipInfo("xl/vbaProject.bin", date_time=(2026, 11, 6, 10, 0, 0)), b"vba project")
     return buffer.getvalue()
 
 
