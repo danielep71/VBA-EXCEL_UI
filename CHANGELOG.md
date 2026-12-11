@@ -193,8 +193,9 @@ measured against that baseline.
   `main` only and needs a GitHub App with Administration: read, configured in
   the `analytics` environment as [SECURITY.md](SECURITY.md) describes; until
   then those three badges show no value.
-- **Not yet checked on Excel.** The certification evidence is now bound to the
-  source and the run that produced it
+- **Checked on Excel 16.0 build 20527, 64-bit (2026-12-11).** The
+  certification evidence is now bound to the source and the run that produced
+  it
   ([#46](https://github.com/danielep71/VBA-EXCEL_UI/issues/46)). Evidence
   schema 2 records a run GUID and the commit's tree in `session.json`;
   **tools/Certify-EXCEL_UI.ps1** hands the GUID to the workbook through
@@ -207,7 +208,9 @@ measured against that baseline.
   **run** proves `certification.json` belongs to the session and was written
   during it. The first run exposed one difference: the VBE drops an `Alias`
   that repeats the declared name, so `src/M_EXCEL_UI_TITLEBAR.bas` no longer
-  names `SetLastError` twice; its behavior is unchanged.
+  names `SetLastError` twice; its behavior is unchanged. The run on `0a6cd5b`
+  passed certification and all 13 evidence checks, including workbook export
+  and run.
 - **Certified on Excel 16.0 build 20527, 64-bit (2026-12-07).** Release
   certification now reads back the state each managed element achieves after a
   write ([#28](https://github.com/danielep71/VBA-EXCEL_UI/issues/28),
