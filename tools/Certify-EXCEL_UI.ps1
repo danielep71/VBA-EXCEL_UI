@@ -22,11 +22,15 @@ For the commit checked out in this repository:
 5. compile: runs Debug > Compile VBAProject and stops when the project does not
    compile; when the command stays enabled it asks the operator, or, with
    -Unattended, fails the step;
-6. certify: runs Test_EXCEL_UI_RunReleaseCertification;
+6. certify: gives the workbook the identifier of this run (a new GUID, which
+   session.json records too) and runs Test_EXCEL_UI_RunReleaseCertification;
 7. collect: copies the JSON document and the text report that run wrote to the
    temporary folder into the bundle;
 8. close: closes the workbook without saving and quits the Excel instance it
-   started.
+   started;
+9. export: when the policy names a workbook export folder, exports the VBA of
+   the workbook that ran into it with tools\Export-EXCEL_UI-VBA.ps1, so that
+   the validator can compare the imported code with the commit's source.
 
 It then writes session.json and validates the bundle with
 tools\check_excel_evidence.py when Python 3.11 or later is available.
@@ -107,6 +111,9 @@ $CompileWaitSeconds = 30
 $WorkbookFileName = 'EXCEL_UI-development.xlsm'
 # A read-only public function: it runs only when the macros are enabled.
 $ReadinessMacro = 'M_EXCEL_UI.UI_HasExcelUIStateSnapshot'
+# Hands the run identifier to the next certification run, which writes it into
+# its JSON document.
+$RunIdMacro = 'TST_CertSetRunId'
 # The files TST_CertTryWriteEvidence writes; the Ribbon probe's
 # .ribbon.json and .ribbon.txt do not match.
 $EvidenceNamePattern = '^EXCEL_UI_certification_(\d{8}_\d{6})\.(json|txt)$'
@@ -331,6 +338,10 @@ function Read-EvidencePolicy([string]$Path) {
         throw ('The evidence policy lists evidence files {0}, not the {1} this script collects: {2}' -f
                ($evidence -join ', '), ($collected -join ' and '), $Path)
     }
+    $export = $policy.PSObject.Properties['workbook_export']
+    if ($null -ne $export -and ($export.Value -isnot [string] -or $export.Value -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$')) {
+        throw "The evidence policy's workbook_export is not a folder name: $Path"
+    }
     $steps = @($policy.steps)
     if ($steps.Count -eq 0) {
         throw "The evidence policy lists no steps: $Path"
@@ -341,6 +352,9 @@ function Read-EvidencePolicy([string]$Path) {
             throw "The evidence policy's steps must be distinct names: $Path"
         }
         $seen[$step] = $true
+    }
+    if ($null -ne $export -and -not $seen.ContainsKey('export')) {
+        throw "The evidence policy names a workbook_export folder but no export step: $Path"
     }
     return $policy
 }
@@ -764,6 +778,7 @@ $script:PolicyPath = Join-Path (Join-Path $script:RepoRoot '.github') 'excel-evi
 try {
     $script:Policy = Read-EvidencePolicy $script:PolicyPath
     $sha = $Utf8NoBom.GetString((Invoke-Git @('rev-parse', '--verify', 'HEAD^{commit}'))).Trim()
+    $tree = $Utf8NoBom.GetString((Invoke-Git @('rev-parse', '--verify', ($sha + '^{tree}')))).Trim()
     $statusText = $Utf8NoBom.GetString((Invoke-Git @('status', '--porcelain', '--untracked-files=no')))
 }
 catch {
@@ -810,7 +825,9 @@ $workbookPath = Join-Path $script:BundleDir $WorkbookFileName
 $script:Session = [ordered]@{
     schema         = $script:Policy.evidence_schema
     tool           = 'tools/Certify-EXCEL_UI.ps1'
+    run_id         = [guid]::NewGuid().ToString('D')
     commit         = $sha
+    tree           = $tree
     dirty          = ($dirtyPaths.Count -gt 0)
     allow_dirty    = [bool]$AllowDirty
     dirty_paths    = @($dirtyPaths | ForEach-Object { [string]$_ })
@@ -985,6 +1002,7 @@ try {
     $runStart = Get-Date
     $runStart = $runStart.AddTicks(-($runStart.Ticks % [TimeSpan]::TicksPerSecond))
     try {
+        [void](Invoke-Excel { $excel.Run($qualified + $RunIdMacro, $script:Session.run_id) })
         [void](Invoke-Excel { $excel.Run($qualified + $CertificationMacro) })
         Set-Step 'certify' 'PASS' "$CertificationMacro returned without raising"
     }
@@ -1073,6 +1091,33 @@ finally {
         else {
             Set-Step 'close' 'PASS' $closeDetail
         }
+    }
+}
+
+# --- export -----------------------------------------------------------------
+# A separate Excel instance opens the workbook that ran, read-only, and exports
+# its VBA; the validator compares it with the commit's source.
+$exportFolder = $script:Policy.PSObject.Properties['workbook_export']
+if ($null -ne $exportFolder -and -not $cancelled -and (Get-StepStatus 'close') -eq 'PASS') {
+    Set-Step 'export' 'RUNNING' 'tools\Export-EXCEL_UI-VBA.ps1 on the workbook that ran'
+    $exportScript = Join-Path $script:RepoRoot 'tools\Export-EXCEL_UI-VBA.ps1'
+    $exportPath = Join-Path $script:BundleDir ([string]$exportFolder.Value)
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $exportScript `
+            -WorkbookPath $workbookPath -OutDir $exportPath 2>&1 |
+            ForEach-Object { Write-Log ('  export: ' + [string]$_) }
+        $exportCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousPreference
+    }
+    if ($exportCode -eq 0) {
+        Set-Step 'export' 'PASS' ('VBA exported to {0}' -f [string]$exportFolder.Value)
+    }
+    else {
+        Set-Step 'export' 'FAIL' "The exporter exited with code $exportCode; see session.log."
     }
 }
 

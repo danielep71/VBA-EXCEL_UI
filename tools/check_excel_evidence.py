@@ -9,10 +9,16 @@ never Excel, and reports one PASS or FAIL line per check:
 - every file the bundle needs is present;
 - the session record names the commit, a clean working tree and a run in which
   every step passed, and the digests it recorded for the collected evidence
-  match;
+  match; under evidence schema 2 it also names the run with a GUID and the
+  root tree of the commit;
 - the source digests equal the SHA-256 of each module of the commit's
   certified configuration, with CRLF line endings as a checkout writes them,
   and the workbook held exactly those modules;
+- when the policy names a workbook export, the VBA exported from the workbook
+  that ran equals the commit's source (letter case of code aside, as
+  tools/compare_vba_export.py compares it), its export-manifest.json binds it
+  to that workbook, and the workbook still has the SHA-256 the build step
+  recorded;
 - the certification document reports PASS and COMPLETE with no failed or
   skipped unit, cleanup OK, certification recording OK, and the units the
   commit's certification runner runs; when it itemizes cleanup, a cleanup OK
@@ -36,7 +42,9 @@ never Excel, and reports one PASS or FAIL line per check:
   agrees with the host the certification document reports, and records how
   the macros were enabled (msoAutomationSecurityByUI, or
   "msoAutomationSecurityLow (-Unattended)"), and no other value;
-- the certification document was written during the recorded session.
+- the certification document was written during the recorded session; under
+  evidence schema 2 it names the session's run and gives the time it was
+  written with its UTC offset.
 
 The evidence contract (the file names, the steps, the configuration, the
 runner, the schema and the host fields) is read from
@@ -68,6 +76,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 import certification_manifest as manifests
+import compare_vba_export as exports
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICY = ROOT / ".github" / "excel-evidence-policy.json"
@@ -78,6 +87,11 @@ STANDARD_MODULE = 1
 DOCUMENT_MODULE = 100
 
 SHA = re.compile(r"[0-9a-f]{40}")
+# The run identifier tools/Certify-EXCEL_UI.ps1 writes: a GUID in its canonical lower-case form.
+RUN_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+# The first evidence schema whose bundle names its run and the commit's tree, and whose
+# certification document carries the run identifier and a timestamp with its UTC offset (#46).
+RUN_SCHEMA = 2
 DIGEST = re.compile(r"[0-9a-f]{64}")
 VB_NAME = re.compile(rb'^Attribute VB_Name = "([A-Za-z]\w*)"\r?$', re.MULTILINE)
 UNIT_CALL = re.compile(r'^[ \t]*TST_CertRunUnit[ \t]+"([^"]+)"[ \t]*(?:\'.*)?$', re.MULTILINE)
@@ -146,8 +160,9 @@ REPORTED_HOST_FIELDS = {"windows": ("caption", "version", "build"), "excel": ("v
 POLICY_KEYS = ("description", "schema_version", "evidence_schema", "component", "manifest", "configuration",
                "certification_module", "certification_runner", "required_files", "evidence_files", "steps",
                "host_fields", "excel_matches_certification", "bitness")
-# Keys a policy may leave out. A policy without case_manifest describes the contract that had no case inventory.
-OPTIONAL_POLICY_KEYS = ("case_manifest",)
+# Keys a policy may leave out. A policy without case_manifest describes the contract that had no case inventory;
+# one without workbook_export, the contract that did not export the workbook that ran.
+OPTIONAL_POLICY_KEYS = ("case_manifest", "workbook_export")
 ALL_POLICY_KEYS = POLICY_KEYS + OPTIONAL_POLICY_KEYS
 
 STEP_NAME = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
@@ -174,6 +189,7 @@ class Policy:
     excel_matches_certification: dict[str, str]
     bitness: tuple[str, ...]
     case_manifest: str | None = None
+    workbook_export: str | None = None
 
     @property
     def required_files(self) -> tuple[str, ...]:
@@ -298,6 +314,16 @@ def policy_host(read: PolicyReader, document: dict[str, Any]) -> tuple[dict[str,
     return fields, pairs
 
 
+def policy_export(read: PolicyReader, document: dict[str, Any], files: dict[str, str]) -> str | None:
+    """The bundle folder that holds the export of the workbook, or None when the policy names none."""
+    if "workbook_export" not in document:
+        return None
+    folder = read.text(document["workbook_export"], "workbook_export", FILE_NAME)
+    if folder.lower() in {name.lower() for name in files.values()}:
+        read.fail(f"workbook_export {folder!r} is also the name of a required file")
+    return folder
+
+
 def parse_policy(document: object, path: Path) -> Policy:
     """Validate a decoded policy document; raise PolicyError on the first fault."""
     read = PolicyReader(path)
@@ -320,6 +346,7 @@ def parse_policy(document: object, path: Path) -> Policy:
         bitness=read.names(checked["bitness"], "bitness", IDENTIFIER),
         case_manifest=(read.repository_path(checked["case_manifest"], "case_manifest")
                        if "case_manifest" in checked else None),
+        workbook_export=policy_export(read, checked, files),
     )
 
 
@@ -366,6 +393,14 @@ def resolve_commit(root: Path, revision: str) -> str:
     if result.returncode or not SHA.fullmatch(sha):
         raise SetupError(f"{revision!r} is not a commit of the repository at {root}")
     return sha
+
+
+def commit_tree(root: Path, sha: str) -> str:
+    """The SHA of the root tree of commit ``sha``."""
+    completed = git(root, "rev-parse", "--verify", f"{sha}^{{tree}}")
+    if completed.returncode != 0:
+        raise SetupError(f"cannot read the tree of {sha}: {completed.stderr.decode('utf-8', 'replace').strip()}")
+    return completed.stdout.decode("ascii").strip()
 
 
 def committed(root: Path, sha: str, path: str) -> bytes:
@@ -568,7 +603,14 @@ def check_session(bundle: Bundle) -> str:
     started = timestamp(text_field(session, "started_utc", label), "started_utc")
     finished = timestamp(text_field(session, "finished_utc", label), "finished_utc")
     require(started <= finished, f"{label}: finished_utc precedes started_utc")
-    return f"commit {bundle.sha[:12]}, clean tree, {len(policy.steps)} steps PASS"
+    if policy.schema < RUN_SCHEMA:
+        return f"commit {bundle.sha[:12]}, clean tree, {len(policy.steps)} steps PASS"
+    run_id = text_field(session, "run_id", label)
+    require(RUN_ID.fullmatch(run_id), f"{label}: run_id {run_id!r} is not a lower-case GUID")
+    tree = text_field(session, "tree", label)
+    expected_tree = commit_tree(bundle.root, bundle.sha)
+    require(tree == expected_tree, f"{label} records tree {tree!r}, not the commit's tree {expected_tree}")
+    return f"commit {bundle.sha[:12]}, tree {tree[:12]}, clean tree, {len(policy.steps)} steps PASS"
 
 
 def check_evidence_digests(bundle: Bundle) -> str:
@@ -1181,18 +1223,78 @@ def check_timing(bundle: Bundle) -> str:
     return f"written at {written}, during the session"
 
 
+def check_run(bundle: Bundle) -> str:
+    """The certification document names the run of the session and when, with its UTC offset, it was written."""
+    policy = bundle.policy
+    if policy.schema < RUN_SCHEMA:
+        return f"not recorded under evidence schema {policy.schema}"
+    label = policy.certification_json
+    session = bundle.document(policy.session)
+    result = bundle.document(label)
+    run_id = text_field(result, "runId", label)
+    recorded = text_field(session, "run_id", policy.session)
+    require(run_id == recorded, f"{label} names run {run_id!r}, not the session's run {recorded!r}")
+    written = text_field(result, "timestamp", label)
+    stamp = timestamp(written, f"{label} timestamp")
+    local = text_field(result, "timestampLocal", label)
+    require(stamp.replace(tzinfo=None).strftime("%Y-%m-%d %H:%M:%S") == local,
+            f"{label}: timestamp {written} and timestampLocal {local} are not the same local time")
+    started = timestamp(text_field(session, "started_utc", policy.session), "started_utc")
+    finished = timestamp(text_field(session, "finished_utc", policy.session), "finished_utc")
+    margin = timedelta(seconds=1)
+    require(started.replace(microsecond=0) - margin <= stamp <= finished + margin,
+            f"{label} was written at {written}, outside the session {started.isoformat()} to {finished.isoformat()}")
+    return f"run {run_id}, written at {written}"
+
+
+def check_export(bundle: Bundle) -> str:
+    """The VBA exported from the workbook that ran is the commit's source, and the export is bound to it."""
+    policy = bundle.policy
+    if policy.workbook_export is None:
+        return "not required by the policy"
+    label = policy.session
+    workbook = field(bundle.document(label), "workbook", label)
+    require(isinstance(workbook, dict), f"{label}: workbook must be an object")
+    name = text_field(workbook, "file", f"{label} workbook")
+    require(FILE_NAME.fullmatch(name), f"{label}: workbook file {name!r} is not a file name")
+    path = bundle.folder / name
+    require(not path.is_symlink() and path.is_file(), f"the workbook {name} that ran is missing")
+    require(sha256(path.read_bytes()) == workbook.get("sha256"),
+            f"{name} differs from the workbook the build step recorded (SHA-256 mismatch)")
+    folder = bundle.folder / policy.workbook_export
+    require(not folder.is_symlink() and folder.is_dir(), f"the export folder {policy.workbook_export} is missing")
+    try:
+        expected: dict[str, tuple[str, exports.Component]] = {}
+        for module_path in configuration_modules(bundle.root, bundle.sha, policy):
+            component = exports.parse(committed(bundle.root, bundle.sha, module_path), module_path)
+            expected[component.name.lower()] = (module_path, component)
+        exported = exports.exported_components(folder)
+    except (ValueError, OSError) as error:
+        raise EvidenceError(f"{policy.workbook_export}: {error}") from error
+    findings, _ = exports.compare(expected, exported)
+    binding, binding_findings, _ = exports.check_binding(folder, path)
+    findings += binding_findings
+    require(binding == "VERIFIED" or binding_findings,
+            f"{policy.workbook_export} has no {exports.EXPORT_MANIFEST} binding it to {name}")
+    require(not findings, f"{policy.workbook_export}: " + "; ".join(findings))
+    return (f"{len(expected)} {policy.configuration} modules exported from {name} match commit "
+            f"{bundle.sha[:12]}; export bound to the workbook")
+
+
 CHECKS: tuple[tuple[str, Callable[[Bundle], str]], ...] = (
     ("files", check_files),
     ("session", check_session),
     ("evidence digests", check_evidence_digests),
     ("source digests", check_sources),
     ("workbook modules", check_components),
+    ("workbook export", check_export),
     ("verdict", check_verdict),
     ("case inventory", check_inventory),
     ("achieved state", check_achieved),
     ("report", check_report),
     ("host", check_host),
     ("timing", check_timing),
+    ("run", check_run),
 )
 
 
