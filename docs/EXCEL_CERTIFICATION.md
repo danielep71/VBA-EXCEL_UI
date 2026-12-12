@@ -295,10 +295,13 @@ record:
 - the date of the run, from `session.json`;
 - where the bundle is kept.
 
-I accept a bundle as release evidence only when the validator passes it for
-the exact commit being released. A bundle for any other commit, including the
-pull-request head of a release that merges into a new commit, does not certify
-the release.
+I accept a bundle as release evidence only when `tools/release.py evidence`
+binds it to the release tag ([RELEASING.md](../RELEASING.md), section 9): the
+validator must pass it for the commit it certified, and that commit must be the
+tagged commit or an ancestor whose later changes are only `.md` files or paths
+under `docs/`. The manifest lists each of those paths. A bundle for a commit
+with any other later change, a module, a tool or a test, does not certify the
+release.
 
 <a id="the-case-inventory"></a>
 
