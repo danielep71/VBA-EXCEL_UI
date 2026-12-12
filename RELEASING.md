@@ -70,6 +70,7 @@ Pushing a `vX.Y.Z` tag starts the **Release** workflow
 | Classify | `is-prerelease vX.Y.Z` | Prints `true` when the version has a pre-release suffix, such as `1.2.0-rc.1`, and `false` otherwise |
 | Bundle | `bundle vX.Y.Z --out DIR` | Writes `git archive` output of the tag as `VBA-EXCEL_UI-X.Y.Z.zip` and `VBA-EXCEL_UI-X.Y.Z.tar.gz`, plus `SHA256SUMS`, and refuses an archive that still holds `AGENTS.md` or a path under `.github/`, two of the paths `.gitattributes` marks `export-ignore` |
 | Publish | (workflow only) | Creates the GitHub Release from the tag with `gh release create`, using the notes and the bundle, and marks it as a pre-release when `is-prerelease` prints `true` |
+| Evidence | `evidence vX.Y.Z --bundle DIR --repository danielep71/VBA-EXCEL_UI --out DIR` (local only) | Binds the Excel certification bundle to the tag: refuses a lightweight or ambiguous tag, a bundle that fails any check of `tools/check_excel_evidence.py`, an unknown or missing evidence field, a module digest that differs at the tag, a tag whose required check has not passed, and any change after the certified commit other than to a `.md` file or `docs/`; writes the evidence manifest as JSON and text, copies of the runtime evidence and a checksum file |
 | Verify after publication | `verify-published vX.Y.Z --repository danielep71/VBA-EXCEL_UI --dir DIR [--asset NAME=SHA256]` | Checks that the release exists and is not a draft, that its pre-release flag matches the version, that its body equals the notes, and that its assets are exactly the files in `SHA256SUMS`, that file, and each asset declared with `--asset`, all with matching SHA-256 values |
 
 The verify and bundle jobs only read the repository. The publish job runs only
@@ -84,8 +85,11 @@ and notes only.
 These steps stay manual, and each must be complete before the tag is pushed:
 
 - scope, version surfaces, the changelog and the installation guide (sections 1–4);
-- Excel certification on the exact candidate (section 6) and the
-  [evidence record](#evidence-record), which no workflow can produce;
+- Excel certification on the exact candidate (section 6), the evidence
+  manifest of the tag (section 9) and the [evidence record](#evidence-record),
+  which no workflow can produce;
+- uploading the evidence files to the release and the `verify-published` run
+  that includes them (section 11);
 - any workbook artifact (section 7), which the workflow neither builds nor
   uploads, and the `verify-published` run that includes it (section 11);
 - the merge into `main` (section 8), and creating and verifying the annotated
@@ -248,7 +252,12 @@ Certification rules:
 - Treat warnings, repairs, or unexplained numerical deltas as failures.
 - Treat any case-inventory finding (`missing`, `duplicate`, `unexpected`, `noStart` or `noResult`)
   as a failed certification, whatever the unit counters say.
+- Keep the bundle folder the certification wrote: section 9 binds it to the
+  tag.
 - If code changes after certification, restart static and Excel validation.
+  Only a `.md` file or a path under `docs/` may change between the certified
+  commit and the tagged one, and `release.py evidence` records each such path;
+  any other change, including a tool or a test, needs a new certification run.
 
 ## 7. Build release artifacts
 
@@ -325,7 +334,8 @@ the merge commit as its source identity.
 
 ## 9. Create the annotated tag
 
-Tag only the certified commit on `main`. A pushed `v*` tag cannot be deleted
+Tag a commit on `main` that is the certified commit, or a later one whose only
+changes since it are documentation (section 6). A pushed `v*` tag cannot be deleted
 or moved, and pushing it starts publication, so create the tag in your clone
 and verify it there first:
 
@@ -348,7 +358,31 @@ commit's SHA. That commit is already on `main`, and every push to `main` runs
 the check, so wait until that run has concluded. The gate's **branch
 coverage** check keeps `main` in that push trigger.
 
-Push the tag only when `verify` ends with `RESULT: PASS`:
+Then bind the certification bundle of section 6 to the tag. The command reads
+the tag from your clone and writes into a new folder:
+
+```bash
+python3 tools/release.py evidence vX.Y.Z --bundle <bundle-folder> \
+  --repository danielep71/VBA-EXCEL_UI --out evidence
+```
+
+It ends with `RESULT: PASS` and writes five files into `evidence/`:
+
+- `VBA-EXCEL_UI-X.Y.Z-evidence.json`, the manifest: the tag, the tagged and
+  certified commits and their trees, the documentation paths that changed in
+  between, the SHA-256 of every module, the run, the verdict and its case
+  inventory, cleanup and achieved state, the host and the session times, and
+  the **Repository and module checks** run on the tagged commit;
+- `VBA-EXCEL_UI-X.Y.Z-evidence.txt`, the same record as text;
+- `VBA-EXCEL_UI-X.Y.Z-certification.json` and `VBA-EXCEL_UI-X.Y.Z-certification.txt`,
+  copies of the bundle's runtime evidence;
+- `VBA-EXCEL_UI-X.Y.Z-evidence-SHA256SUMS.txt`, the SHA-256 of the other four.
+
+When it ends with `RESULT: FAIL`, the findings say why. A finding about a path
+changed after the certified commit, or about a module digest, means the tag
+needs a new certification run.
+
+Push the tag only when `verify` and `evidence` both end with `RESULT: PASS`:
 
 ```bash
 git push origin vX.Y.Z
@@ -365,7 +399,10 @@ anything. Never delete and recreate a public tag to hide a mistake.
 <a id="evidence-record"></a>
 ## 🧾 Evidence record
 
-Retain at least:
+The evidence files of section 9 are attached to the GitHub Release
+(section 11), so the commit, the tree, the module hashes, the certification
+run, the host and the static check run are recorded by the tool, not copied by
+hand. Retain in addition at least:
 
 - candidate commit SHA
 - static and formatting results
@@ -422,11 +459,28 @@ Repeat `--asset` for each additional asset. The check fails when an asset is
 missing, when a hash differs, or when the release holds an asset that is neither
 in `SHA256SUMS` nor declared.
 
+Attach the evidence files of section 9 the same way, and declare each one from
+the checksum file the evidence command wrote, so no hash is copied by hand:
+
+```bash
+gh release upload vX.Y.Z evidence/* --repo danielep71/VBA-EXCEL_UI
+sums=evidence/VBA-EXCEL_UI-X.Y.Z-evidence-SHA256SUMS.txt
+assets=(--asset "$(basename "$sums")=$(sha256sum "$sums" | cut -d ' ' -f 1)")
+while read -r hash name; do assets+=(--asset "$name=$hash"); done < "$sums"
+python3 tools/release.py verify-published vX.Y.Z \
+  --repository danielep71/VBA-EXCEL_UI --dir dist "${assets[@]}"
+```
+
+Add `--asset <workbook>.xlsm=<sha256>` to the same command when the release
+also carries a workbook: `verify-published` accepts only the assets it is told
+about.
+
 | Check | Result |
 | --- | :---: |
-| Tag resolves to the certified SHA | ☐ |
+| Tag resolves to the certified SHA, or to a later one with documentation-only changes recorded in the evidence manifest | ☐ |
 | `VERSION` and changelog match the tag (`verify`) | ☐ |
 | Assets download and hashes match (`verify-published`) | ☐ |
+| Evidence files attached and declared with `--asset` | ☐ |
 | Installation links and examples work | ☐ |
 | Packaged artifact opens and passes its smoke test | ☐ |
 | Source archive contains expected release files | ☐ |
@@ -476,9 +530,9 @@ Do not silently replace assets or move the tag.
 | 5 | Static checks pass | ☐ |
 | 6 | Excel certification passes | ☐ |
 | 7 | Artifacts built and packaged-tested | ☐ |
-| 8 | Hashes and evidence recorded | ☐ |
+| 8 | Hashes and evidence recorded; `release.py evidence` passes on the tag | ☐ |
 | 9 | Required pull request merged; `main` equals the release branch | ☐ |
-| 10 | Annotated tag targets certified main SHA | ☐ |
+| 10 | Annotated tag targets the certified `main` SHA, or one whose later changes are documentation only | ☐ |
 | 11 | GitHub Release published by the Release workflow | ☐ |
 | 12 | Post-publication checks pass | ☐ |
 

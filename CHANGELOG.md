@@ -374,6 +374,14 @@ measured against that baseline.
 
 ### 🔧 Changed
 
+- `RELEASING.md` now binds the Excel certification to the release tag
+  ([#46](https://github.com/danielep71/VBA-EXCEL_UI/issues/46)). Section 9 runs
+  `tools/release.py evidence` on the local tag before it is pushed, section 11
+  uploads the five evidence files to the GitHub Release and declares each one
+  to `verify-published` from the checksum file the command wrote, so no hash is
+  copied by hand. A tag may follow the certified commit only by documentation
+  changes, which the manifest lists; `docs/EXCEL_CERTIFICATION.md` states the
+  same rule.
 - `main` now follows the open release branch before the release: whenever
   `release/vX.Y.Z` moves, I merge it into `main` in a pull request, so `main`
   runs the current workflows and tooling. A release is its `v*` tag, not the
