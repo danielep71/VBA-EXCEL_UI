@@ -660,6 +660,47 @@ class ScriptRunTests(unittest.TestCase):
         self.assertTrue((self.bundle / "session.log").exists())
         self.assertFalse((self.bundle / "certification").exists())
 
+    def test_a_full_run_records_its_mode_and_writes_no_mode_line(self) -> None:
+        completed = self.run_script()
+        self.assertEqual(completed.returncode, 1, completed.stdout + completed.stderr)
+        summary = (self.bundle / "summary.txt").read_text(encoding="utf-8").splitlines()
+        self.assertFalse(any(line.startswith("Mode: ") for line in summary))
+        session = json.loads((self.bundle / "session.json").read_text(encoding="utf-8-sig"))
+        self.assertEqual((session["mode"], session["not_run"]), ("full", []))
+
+    def test_a_smoke_run_builds_one_workbook_runs_one_runner_and_says_what_it_left_out(self) -> None:
+        for extra, runners in (((), ["Test_EXCEL_UI_RunCore"]),
+                               (("-Runners", "Test_EXCEL_UI_RunAll"), ["Test_EXCEL_UI_RunAll"])):
+            with self.subTest(extra=extra):
+                bundle = self.bundle.with_name("smoke-" + str(len(extra)))
+                completed = self.run_script("-Smoke", *extra, bundle=bundle)
+                self.assertEqual(completed.returncode, 1, completed.stdout + completed.stderr)
+                summary = (bundle / "summary.txt").read_text(encoding="utf-8").splitlines()
+                self.assertEqual(summary[-1], "RESULT: FAIL | SMOKE")
+                self.assertIn("RESULT: FAIL | SMOKE", completed.stdout)
+                not_run = ["certification", "demo-build", "demo-open", "demo-compile", "demo-cleanup-checks",
+                           "demo-create-sheet-1", "demo-create-sheet-2", "default-printer", "demo-titlebar",
+                           "close-demo"]
+                self.assertEqual(summary[1], "Mode: smoke; not run: " + ", ".join(not_run))
+                steps = [line.split(":", 1)[0] for line in summary[2:-1]]
+                self.assertEqual(steps, [
+                    "FAIL preflight", "FAIL build-development", "FAIL open-development",
+                    "FAIL compile-development", *("FAIL " + name for name in runners), "FAIL close-development"])
+                self.assertTrue(all(line.endswith("not run: the preflight failed") for line in summary[3:-1]))
+                session = json.loads((bundle / "session.json").read_text(encoding="utf-8-sig"))
+                self.assertEqual((session["mode"], session["not_run"]), ("smoke", not_run))
+                self.assertEqual(session["runners"], runners)
+                self.assertEqual((session["result"], session["exit_code"]), ("FAIL", 1))
+                self.assertEqual(len(session["steps"]), len(steps))
+                self.assertFalse((bundle / "certification").exists())
+
+    def test_a_smoke_run_refuses_a_demo_build_time_limit(self) -> None:
+        completed = self.run_script("-Smoke", "-SlowBuildSeconds", "20")
+        self.assertEqual(completed.returncode, 1, completed.stdout + completed.stderr)
+        self.assertIn("ERROR: -SlowBuildSeconds times the demo builds, which -Smoke does not run.",
+                      completed.stdout)
+        self.assertFalse(self.bundle.exists())
+
     def test_the_session_records_how_the_macros_are_enabled(self) -> None:
         for extra, expected in (((), "msoAutomationSecurityByUI"),
                                 (("-Unattended",), "msoAutomationSecurityLow (-Unattended)")):

@@ -19,6 +19,10 @@ The certification bundle inside it is the release evidence, as
 logs are a record of what the other checks printed, bound to the commit by
 `session.json`; no validator checks them.
 
+While a change is in progress, `-Smoke` runs a short check instead: the
+commit builds, compiles and passes one quick runner. See [Smoke
+run](#-smoke-run).
+
 ## ✅ Requirements
 
 The [requirements of certification](EXCEL_CERTIFICATION.md#-requirements)
@@ -51,7 +55,8 @@ unattended](#-running-unattended).
 | `-BundleDir <folder>` | Writes the bundle there instead of the default folder `EXCEL_UI-checks-<sha12>-<yyyyMMdd-HHmmss>` next to the checkout. It must be outside the checkout and new or empty. |
 | `-Runners <names>` | Runs these runners, in this order, instead of the default list below. Separate the names with commas. |
 | `-IncludeRibbonProbe` | Also runs `Test_EXCEL_UI_RunRibbonSdiProbe`, after the other runners. |
-| `-SlowBuildSeconds <seconds>` | A demo build that takes longer than this is a `WARN`. The default is `10`. |
+| `-SlowBuildSeconds <seconds>` | A demo build that takes longer than this is a `WARN`. The default is `10`. `-Smoke` refuses it, because a smoke run builds no demo. |
+| `-Smoke` | Runs the short smoke check instead of the full run. See [Smoke run](#-smoke-run). |
 | `-Python <exe>` | The Python 3.11+ executable that the certification script validates its bundle with. |
 | `-Unattended` | Runs without any prompt. Passed on to `tools\Certify-EXCEL_UI.ps1`. See [Running unattended](#-running-unattended). |
 | `-RepoRoot <folder>` | The repository. By default, the parent of the `tools` folder. |
@@ -72,6 +77,38 @@ ask for it and its step is `INFO` whatever it reports. For example:
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Check-EXCEL_UI.ps1 -Runners Test_EXCEL_UI_RunCore,Test_EXCEL_UI_RunTitleBarOnly -IncludeRibbonProbe
 ```
+
+## 💨 Smoke run
+
+```powershell
+.\tools\Check-EXCEL_UI.cmd -Smoke
+```
+
+A smoke run answers one question quickly: does the commit build, compile and
+pass a quick regression? It takes about a minute and a half, against about
+six and a half for the full run. Use it while you work on a change, after each
+edit that touches VBA. Run the full check, or the certification alone, before
+you ask for a review or record evidence.
+
+After the preflight, a smoke run:
+
+1. **build-development.** Creates `EXCEL_UI-development.xlsm` in the bundle
+   with `tools\Sync-EXCEL_UI-VBA.ps1 -Mode Development -NewWorkbook` and writes
+   its output to `development-build.log`.
+2. **open-development.** Opens it in an Excel instance of its own, as in the
+   full run.
+3. **compile-development.** Runs **Debug → Compile VBAProject**.
+4. Runs `Test_EXCEL_UI_RunCore`, or the runners that `-Runners` names, one step
+   each, as in the full run. `-IncludeRibbonProbe` adds the probe.
+5. **close-development.** Closes the workbook without saving and quits the
+   instance.
+
+Certification and every demo step do not run. `session.json` records
+`"mode": "smoke"` and lists those steps under `not_run`; `summary.txt` names
+them on a `Mode:` line after the commit and the host, and its last line ends in
+`| SMOKE`, for example `RESULT: PASS | SMOKE`. The exit codes are those of the
+full run. A smoke bundle has no `certification` folder, so it is never release
+evidence.
 
 ## 🖱️ What you do during an attended run
 
@@ -233,7 +270,7 @@ Excel instances it started, without saving, and writes the summary.
 | File | Content |
 | --- | --- |
 | `summary.txt` | The commit, the Excel and Windows versions, one line per step and the `RESULT:` line. |
-| `session.json` | The commit; start and end times in UTC and local time, and the duration; the runners and the `-SlowBuildSeconds` threshold; Windows, the Excel version, build and bitness, the Trust Center settings as found, and how the macros were enabled (`automation_security`); the certification exit code and `RESULT:` line; the default printer; each step with its status, detail, log, duration and time; the result and the exit code. |
+| `session.json` | The mode (`full` or `smoke`) and the steps a smoke run left out (`not_run`); the commit; start and end times in UTC and local time, and the duration; the runners and the `-SlowBuildSeconds` threshold; Windows, the Excel version, build and bitness, the Trust Center settings as found, and how the macros were enabled (`automation_security`); the certification exit code and `RESULT:` line; the default printer; each step with its status, detail, log, duration and time; the result and the exit code. |
 | `session.log` | Everything the script printed, apart from the certification script's own output, which is in `certification/session.log`. |
 | `certification/` | The certification bundle, which `tools/check_excel_evidence.py` validates. |
 | `runner-<name>.log` | What the runner printed, then its verdict line. |
@@ -242,6 +279,7 @@ Excel instances it started, without saving, and writes the summary.
 | `demo-create-sheet-1.log`, `demo-create-sheet-2.log` | The start and verdict lines of each build. |
 | `demo-titlebar.log` | The verdict of each demo action, the `CHECK` lines of the title-bar reads, and the step's `RESULT:` line. |
 | `EXCEL_UI-demo.xlsm` | The demo workbook that ran. |
+| `development-build.log`, `EXCEL_UI-development.xlsm` | Smoke run only, in place of `certification/` and the demo files: the output of the synchronizer, and the development workbook that ran. |
 
 The logs and `summary.txt` are UTF-8. `session.log`, `session.json` and the
 certification bundle contain local paths, which can include your user name,

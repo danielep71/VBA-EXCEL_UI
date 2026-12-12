@@ -193,6 +193,16 @@ measured against that baseline.
   `main` only and needs a GitHub App with Administration: read, configured in
   the `analytics` environment as [SECURITY.md](SECURITY.md) describes; until
   then those three badges show no value.
+- **Not yet checked on Excel.** `tools/Check-EXCEL_UI.ps1 -Smoke` runs a
+  short check while a change is in progress
+  ([#261](https://github.com/danielep71/VBA-EXCEL_UI/issues/261)): it builds
+  the development workbook from the checkout, compiles it, runs
+  `Test_EXCEL_UI_RunCore` (or the runners `-Runners` names) and closes it,
+  without certification or the demo steps. `session.json` records
+  `"mode": "smoke"` and the steps left out under `not_run`, `summary.txt`
+  names them, and the result line ends in `| SMOKE`. A smoke bundle has no
+  `certification` folder, so it is never release evidence. `-Smoke` refuses
+  `-SlowBuildSeconds`, which times only the demo builds.
 - Added `tools/release.py evidence TAG --bundle DIR --repository OWNER/NAME
   --out DIR` ([#46](https://github.com/danielep71/VBA-EXCEL_UI/issues/46)),
   which binds an Excel certification bundle to a release tag in a manifest
