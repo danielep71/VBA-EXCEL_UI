@@ -34,6 +34,17 @@ For the commit checked out in this repository:
 12. close-demo: closes the demo workbook without saving and quits that Excel
     instance.
 
+Smoke: with -Smoke the script checks only that the commit builds, compiles and
+passes a quick regression, for use while a change is in progress. After the
+preflight it builds the development workbook with
+tools\Sync-EXCEL_UI-VBA.ps1 -Mode Development -NewWorkbook (build-development),
+opens it (open-development), runs Debug > Compile VBAProject
+(compile-development), runs Test_EXCEL_UI_RunCore, or the runners -Runners
+names, and closes it (close-development). Certification and every demo step
+do not run: session.json records "mode": "smoke" and those steps under
+not_run, summary.txt names them, and the RESULT line ends in "| SMOKE". A smoke
+bundle has no certification folder, so it is never certification evidence.
+
 A step that fails does not stop the steps that do not depend on it. The
 script writes summary.txt, with one line per step and a final RESULT line,
 and session.json, and prints the summary at the end. RESULT is PASS when every
@@ -77,7 +88,12 @@ nothing, so its step is INFO whatever it reports.
 
 .PARAMETER SlowBuildSeconds
 A Demo_CreateDemoSheet run that takes longer than this many seconds is a
-WARN, not a FAIL. Default 10.
+WARN, not a FAIL. Default 10. It times demo steps only, so -Smoke refuses it.
+
+.PARAMETER Smoke
+Run the smoke check described above instead of the full run: build, compile
+and Test_EXCEL_UI_RunCore (or the runners -Runners names), without
+certification or the demo checks.
 
 .PARAMETER Python
 The Python 3.11+ executable that tools\Certify-EXCEL_UI.ps1 validates its
@@ -96,6 +112,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Check-EXCEL_UI.p
 
 .EXAMPLE
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Check-EXCEL_UI.ps1 -Runners Test_EXCEL_UI_RunCore -SlowBuildSeconds 20
+
+.EXAMPLE
+.\tools\Check-EXCEL_UI.cmd -Smoke
 #>
 [CmdletBinding()]
 param(
@@ -106,7 +125,8 @@ param(
     [double]$SlowBuildSeconds = 10,
     [string]$Python,
     [string]$RepoRoot,
-    [switch]$Unattended
+    [switch]$Unattended,
+    [switch]$Smoke
 )
 
 Set-StrictMode -Version Latest
@@ -146,6 +166,9 @@ $TitleBarCheckBox = 'chkTitleBar'
 $XlOn = 1
 
 $DemoWorkbookFileName = 'EXCEL_UI-demo.xlsm'
+# -Smoke builds the development workbook itself and runs this runner by default.
+$DevelopmentWorkbookFileName = 'EXCEL_UI-development.xlsm'
+$SmokeRunner = 'Test_EXCEL_UI_RunCore'
 $CertificationFolder = 'certification'
 $CertifyScriptName = 'Certify-EXCEL_UI.ps1'
 
@@ -410,6 +433,7 @@ function Format-Summary {
     param(
         [Parameter(Mandatory = $true)][string]$Commit,
         [string]$HostLine,
+        [string]$ModeLine,
         [Parameter(Mandatory = $true)]$Steps,
         [Parameter(Mandatory = $true)][string]$Result
     )
@@ -417,6 +441,9 @@ function Format-Summary {
     [void]$lines.Add("Commit: $Commit")
     if ($HostLine) {
         [void]$lines.Add("Host: $HostLine")
+    }
+    if ($ModeLine) {
+        [void]$lines.Add("Mode: $ModeLine")
     }
     foreach ($step in $Steps) {
         $line = '{0} {1}: {2}' -f ([string]$step.status).PadRight(4), $step.name, $step.detail
@@ -427,6 +454,35 @@ function Format-Summary {
     }
     [void]$lines.Add("RESULT: $Result")
     return , $lines.ToArray()
+}
+
+function Invoke-WorkbookBuild {
+    # Builds a workbook from the checkout with the synchronizer and writes
+    # what it prints to the log. Throws when it fails or writes no workbook.
+    param(
+        [Parameter(Mandatory = $true)][string]$SyncScript,
+        [Parameter(Mandatory = $true)][string]$Mode,
+        [Parameter(Mandatory = $true)][string]$WorkbookPath,
+        [Parameter(Mandatory = $true)][string]$LogPath
+    )
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $SyncScript `
+            -WorkbookPath $WorkbookPath -Mode $Mode -NewWorkbook -Force -NoBackup 2>&1 |
+            ForEach-Object {
+                $text = [string]$_
+                Add-LogLine $LogPath $text
+                Write-Log ('  sync: ' + $text)
+            }
+        $syncCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousPreference
+    }
+    if ($syncCode -ne 0 -or -not (Test-Path -LiteralPath $WorkbookPath -PathType Leaf)) {
+        throw "The synchronizer exited with code $syncCode."
+    }
 }
 
 function ConvertTo-ArgumentLine([string[]]$Arguments) {
@@ -735,10 +791,19 @@ if ([string]::IsNullOrWhiteSpace($RepoRoot)) {
 $script:RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path.TrimEnd('\')
 $policyPath = Join-Path (Join-Path $script:RepoRoot '.github') 'excel-evidence-policy.json'
 
+if ($Smoke -and $PSBoundParameters.ContainsKey('SlowBuildSeconds')) {
+    Write-Host 'ERROR: -SlowBuildSeconds times the demo builds, which -Smoke does not run. Leave one of them out.'
+    exit 1
+}
+$requestedRunners = @($Runners | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+if ($Smoke -and $requestedRunners.Count -eq 0) {
+    $requestedRunners = @($SmokeRunner)
+}
+
 try {
     $policy = Read-EvidencePolicy $policyPath
-    $runnerList = Resolve-RunnerList -Requested $Runners -IncludeProbe:$IncludeRibbonProbe -Default $DefaultRunners `
-        -Probe $ProbeRunner
+    $runnerList = Resolve-RunnerList -Requested $requestedRunners -IncludeProbe:$IncludeRibbonProbe `
+        -Default $DefaultRunners -Probe $ProbeRunner
     $sha = $Utf8NoBom.GetString((Invoke-Git @('rev-parse', '--verify', 'HEAD^{commit}'))).Trim()
     $statusText = $Utf8NoBom.GetString((Invoke-Git @('status', '--porcelain', '--untracked-files=no')))
 }
@@ -780,11 +845,13 @@ else {
 $script:SessionLog = Join-Path $script:BundleDir 'session.log'
 $certificationDir = Join-Path $script:BundleDir $CertificationFolder
 $demoWorkbookPath = Join-Path $script:BundleDir $DemoWorkbookFileName
+$developmentWorkbookPath = Join-Path $script:BundleDir $DevelopmentWorkbookFileName
 $demoBuildLog = 'demo-build.log'
+$developmentBuildLog = 'development-build.log'
 $titleBarLog = 'demo-titlebar.log'
 
 $runnerSteps = @($runnerList | ForEach-Object { New-CheckStep $_ ('runner-{0}.log' -f $_) })
-$script:Steps = @(
+$fullSteps = @(
     (New-CheckStep 'preflight' ''),
     (New-CheckStep 'certification' ('{0}/session.log' -f $CertificationFolder)),
     (New-CheckStep 'open-development' '')
@@ -800,12 +867,30 @@ $script:Steps = @(
     (New-CheckStep 'demo-titlebar' $titleBarLog),
     (New-CheckStep 'close-demo' '')
 )
+if ($Smoke) {
+    $script:Steps = @(
+        (New-CheckStep 'preflight' ''),
+        (New-CheckStep 'build-development' $developmentBuildLog),
+        (New-CheckStep 'open-development' ''),
+        (New-CheckStep 'compile-development' '')
+    ) + $runnerSteps + @(
+        (New-CheckStep 'close-development' '')
+    )
+    $smokeNames = @($script:Steps | ForEach-Object { $_.name })
+    $notRun = @($fullSteps | ForEach-Object { $_.name } | Where-Object { $smokeNames -notcontains $_ })
+}
+else {
+    $script:Steps = $fullSteps
+    $notRun = @()
+}
 $runnerNames = @($runnerList)
 $demoChecks = @('demo-cleanup-checks', 'demo-create-sheet-1', 'demo-create-sheet-2', 'demo-titlebar')
 
 $script:Session = [ordered]@{
     schema           = 1
     tool             = 'tools/Check-EXCEL_UI.ps1'
+    mode             = $(if ($Smoke) { 'smoke' } else { 'full' })
+    not_run          = $notRun
     commit           = $sha
     started_utc      = Get-UtcStamp $started
     started_local    = Get-LocalStamp $started
@@ -826,6 +911,9 @@ $script:Session = [ordered]@{
 Write-Log "VBA Excel UI checks of commit $sha"
 Write-Log "Bundle: $script:BundleDir"
 Write-Log ('Runners: ' + ($runnerNames -join ', '))
+if ($Smoke) {
+    Write-Log ('Smoke run; not run: ' + ($notRun -join ', '))
+}
 
 # ---------------------------------------------------------------------------
 # Run
@@ -869,39 +957,58 @@ try {
         Skip-CheckStep @($script:Steps | ForEach-Object { $_.name }) 'the preflight failed'
     }
     else {
-        # --- certification --------------------------------------------------
-        # Run unchanged as a child process with the console of this one, so
-        # its prompts reach the operator, or with the same -Unattended, so it
-        # has none.
-        Set-CheckStep 'certification' 'RUNNING' "tools\$CertifyScriptName; it builds, compiles and certifies"
-        $certifyArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $CertifyScript,
-                              '-BundleDir', $certificationDir, '-RepoRoot', $script:RepoRoot)
-        if ($Python) {
-            $certifyArguments += @('-Python', $Python)
-        }
-        if ($Unattended) {
-            $certifyArguments += '-Unattended'
-        }
-        $certifyCode = Invoke-Interactive -FilePath 'powershell.exe' -Arguments $certifyArguments
-        $reportLine = Get-ReportResultLine (Join-Path $certificationDir ([string]$policy.required_files.certification_report))
-        $script:Session.certification.exit_code = $certifyCode
-        $script:Session.certification.result_line = $reportLine
-        $certificationDetail = 'exit {0}; {1}' -f $certifyCode,
-            $(if ($reportLine) { $reportLine } else { 'no RESULT line in the certification report' })
-        switch ($certifyCode) {
-            0 { Set-CheckStep 'certification' 'PASS' $certificationDetail }
-            2 {
-                Set-CheckStep 'certification' 'CANCELLED' $certificationDetail
-                Stop-Cancelled 'The certification run was cancelled.'
+        if ($Smoke) {
+            # --- build-development ------------------------------------------
+            try {
+                Set-CheckStep 'build-development' 'RUNNING' 'tools\Sync-EXCEL_UI-VBA.ps1 -Mode Development -NewWorkbook'
+                Invoke-WorkbookBuild -SyncScript $syncScript -Mode 'Development' -WorkbookPath $developmentWorkbookPath `
+                    -LogPath (Join-Path $script:BundleDir $developmentBuildLog)
+                Set-CheckStep 'build-development' 'PASS' "$DevelopmentWorkbookFileName built from the checkout"
             }
-            default { Set-CheckStep 'certification' 'FAIL' $certificationDetail }
+            catch {
+                Register-StepError 'build-development' $_
+            }
+            $devWorkbook = $(if ((Get-CheckStepStatus 'build-development') -eq 'PASS') { $developmentWorkbookPath })
+            $noWorkbook = 'the development workbook was not built'
+            $devSteps = @('open-development', 'compile-development') + $runnerNames + @('close-development')
+        }
+        else {
+            # --- certification --------------------------------------------------
+            # Run unchanged as a child process with the console of this one, so
+            # its prompts reach the operator, or with the same -Unattended, so it
+            # has none.
+            Set-CheckStep 'certification' 'RUNNING' "tools\$CertifyScriptName; it builds, compiles and certifies"
+            $certifyArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $CertifyScript,
+                                  '-BundleDir', $certificationDir, '-RepoRoot', $script:RepoRoot)
+            if ($Python) {
+                $certifyArguments += @('-Python', $Python)
+            }
+            if ($Unattended) {
+                $certifyArguments += '-Unattended'
+            }
+            $certifyCode = Invoke-Interactive -FilePath 'powershell.exe' -Arguments $certifyArguments
+            $reportLine = Get-ReportResultLine (Join-Path $certificationDir ([string]$policy.required_files.certification_report))
+            $script:Session.certification.exit_code = $certifyCode
+            $script:Session.certification.result_line = $reportLine
+            $certificationDetail = 'exit {0}; {1}' -f $certifyCode,
+                $(if ($reportLine) { $reportLine } else { 'no RESULT line in the certification report' })
+            switch ($certifyCode) {
+                0 { Set-CheckStep 'certification' 'PASS' $certificationDetail }
+                2 {
+                    Set-CheckStep 'certification' 'CANCELLED' $certificationDetail
+                    Stop-Cancelled 'The certification run was cancelled.'
+                }
+                default { Set-CheckStep 'certification' 'FAIL' $certificationDetail }
+            }
+
+            $devWorkbook = Get-CertificationWorkbook $certificationDir $policy
+            $noWorkbook = 'the certification bundle holds no development workbook'
+            $devSteps = @('open-development') + $runnerNames + @('close-development')
         }
 
         # --- development workbook and runners -------------------------------
-        $devWorkbook = Get-CertificationWorkbook $certificationDir $policy
         if ($null -eq $devWorkbook) {
-            Skip-CheckStep (@('open-development') + $runnerNames + @('close-development')) `
-                'the certification bundle holds no development workbook'
+            Skip-CheckStep $devSteps $noWorkbook
         }
         else {
             try {
@@ -916,7 +1023,25 @@ try {
             catch {
                 Register-StepError 'open-development' $_
             }
-            if ((Get-CheckStepStatus 'open-development') -eq 'PASS') {
+            $runnersReady = (Get-CheckStepStatus 'open-development') -eq 'PASS'
+            $notReady = 'the development workbook did not open'
+            if ($Smoke) {
+                if ($runnersReady) {
+                    try {
+                        Set-CheckStep 'compile-development' 'RUNNING' 'Debug > Compile VBAProject'
+                        Set-CheckStep 'compile-development' 'PASS' (Invoke-ProjectCompile $devState)
+                    }
+                    catch {
+                        Register-StepError 'compile-development' $_
+                    }
+                    $runnersReady = (Get-CheckStepStatus 'compile-development') -eq 'PASS'
+                    $notReady = 'the development workbook did not compile'
+                }
+                else {
+                    Skip-CheckStep @('compile-development') $notReady
+                }
+            }
+            if ($runnersReady) {
                 Write-Host 'Do not use Excel until the runners end. They open and close windows.'
                 foreach ($step in $runnerSteps) {
                     Set-CheckStep $step.name 'RUNNING' ('{0} via {1}' -f $step.name, $RunnerMacro)
@@ -932,170 +1057,156 @@ try {
                 }
             }
             else {
-                Skip-CheckStep $runnerNames 'the development workbook did not open'
+                Skip-CheckStep $runnerNames $notReady
             }
             Complete-CloseStep 'close-development' $devState
             Skip-CheckStep @('close-development') 'no Excel instance was started'
         }
 
-        # --- demo workbook --------------------------------------------------
-        try {
-            Set-CheckStep 'demo-build' 'RUNNING' 'tools\Sync-EXCEL_UI-VBA.ps1 -Mode Demo -NewWorkbook'
-            $buildLogPath = Join-Path $script:BundleDir $demoBuildLog
-            $previousPreference = $ErrorActionPreference
-            $ErrorActionPreference = 'Continue'
+        # The demo checks are part of the full run only.
+        if (-not $Smoke) {
+            # --- demo workbook --------------------------------------------------
             try {
-                & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $syncScript `
-                    -WorkbookPath $demoWorkbookPath -Mode Demo -NewWorkbook -Force -NoBackup 2>&1 |
-                    ForEach-Object {
-                        $text = [string]$_
-                        Add-LogLine $buildLogPath $text
-                        Write-Log ('  sync: ' + $text)
+                Set-CheckStep 'demo-build' 'RUNNING' 'tools\Sync-EXCEL_UI-VBA.ps1 -Mode Demo -NewWorkbook'
+                Invoke-WorkbookBuild -SyncScript $syncScript -Mode 'Demo' -WorkbookPath $demoWorkbookPath `
+                    -LogPath (Join-Path $script:BundleDir $demoBuildLog)
+                Set-CheckStep 'demo-build' 'PASS' "$DemoWorkbookFileName built from the checkout"
+            }
+            catch {
+                Register-StepError 'demo-build' $_
+            }
+
+            if ((Get-CheckStepStatus 'demo-build') -eq 'PASS') {
+                try {
+                    Set-CheckStep 'demo-open' 'RUNNING' "Opening $DemoWorkbookFileName"
+                    Open-ExcelWorkbook $demoState $demoWorkbookPath
+                    Wait-WorkbookMacros $demoState
+                    $demoHost = Get-ExcelHost $demoState
+                    if ($null -eq $script:Session.host.excel) {
+                        $script:Session.host.excel = $demoHost
                     }
-                $syncCode = $LASTEXITCODE
-            }
-            finally {
-                $ErrorActionPreference = $previousPreference
-            }
-            if ($syncCode -ne 0 -or -not (Test-Path -LiteralPath $demoWorkbookPath -PathType Leaf)) {
-                throw "The synchronizer exited with code $syncCode."
-            }
-            Set-CheckStep 'demo-build' 'PASS' "$DemoWorkbookFileName built from the checkout"
-        }
-        catch {
-            Register-StepError 'demo-build' $_
-        }
-
-        if ((Get-CheckStepStatus 'demo-build') -eq 'PASS') {
-            try {
-                Set-CheckStep 'demo-open' 'RUNNING' "Opening $DemoWorkbookFileName"
-                Open-ExcelWorkbook $demoState $demoWorkbookPath
-                Wait-WorkbookMacros $demoState
-                $demoHost = Get-ExcelHost $demoState
-                if ($null -eq $script:Session.host.excel) {
-                    $script:Session.host.excel = $demoHost
+                    Set-CheckStep 'demo-open' 'PASS' ('Excel {0} build {1}, {2}; process {3}' -f $demoHost.version,
+                                                      $demoHost.build, $demoHost.bitness, $demoState.ProcessId)
                 }
-                Set-CheckStep 'demo-open' 'PASS' ('Excel {0} build {1}, {2}; process {3}' -f $demoHost.version,
-                                                  $demoHost.build, $demoHost.bitness, $demoState.ProcessId)
-            }
-            catch {
-                Register-StepError 'demo-open' $_
-            }
-        }
-        else {
-            Skip-CheckStep @('demo-open') 'the demo workbook was not built'
-        }
-
-        if ((Get-CheckStepStatus 'demo-open') -eq 'PASS') {
-            try {
-                Set-CheckStep 'demo-compile' 'RUNNING' 'Debug > Compile VBAProject'
-                Set-CheckStep 'demo-compile' 'PASS' (Invoke-ProjectCompile $demoState)
-            }
-            catch {
-                Register-StepError 'demo-compile' $_
-            }
-        }
-        else {
-            Skip-CheckStep @('demo-compile') 'the demo workbook did not open'
-        }
-
-        if ((Get-CheckStepStatus 'demo-compile') -eq 'PASS') {
-            # --- demo-cleanup-checks ----------------------------------------
-            $step = Find-CheckStep 'demo-cleanup-checks'
-            Set-CheckStep $step.name 'RUNNING' $DemoCleanupMacro
-            $outcome = Invoke-LoggedMacro -State $demoState -EntryPoint $DemoLoggedMacro -Macro $DemoCleanupMacro `
-                -LogPath (Join-Path $script:BundleDir $step.log)
-            Set-CheckStep $step.name (Get-OutcomeStatus $outcome) $outcome.Detail -Seconds $outcome.Seconds
-
-            # --- demo-create-sheet-1 and -2 ---------------------------------
-            foreach ($name in @('demo-create-sheet-1', 'demo-create-sheet-2')) {
-                $step = Find-CheckStep $name
-                Set-CheckStep $name 'RUNNING' $DemoBuildMacro
-                $outcome = Invoke-LoggedMacro -State $demoState -EntryPoint $DemoLoggedMacro -Macro $DemoBuildMacro `
-                    -LogPath (Join-Path $script:BundleDir $step.log)
-                $timing = '{0} took {1} s (threshold {2} s)' -f $DemoBuildMacro, (Format-Seconds $outcome.Seconds),
-                    (Format-Seconds $SlowBuildSeconds)
-                if ($outcome.Passed) {
-                    Set-CheckStep $name (Get-TimingStatus $outcome.Seconds $SlowBuildSeconds) $timing -Seconds $outcome.Seconds
+                catch {
+                    Register-StepError 'demo-open' $_
                 }
-                else {
-                    Set-CheckStep $name 'FAIL' ($outcome.Detail + '; ' + $timing) -Seconds $outcome.Seconds
-                }
-            }
-        }
-        else {
-            Skip-CheckStep $demoChecks 'the demo workbook did not compile'
-        }
-
-        # --- default-printer ------------------------------------------------
-        try {
-            Set-CheckStep 'default-printer' 'RUNNING' 'Win32_Printer where Default = TRUE'
-            $printer = Get-DefaultPrinter
-            $script:Session.default_printer = $printer
-            if ($null -eq $printer) {
-                Set-CheckStep 'default-printer' 'INFO' 'no default printer'
             }
             else {
-                Set-CheckStep 'default-printer' 'INFO' ('{0}; work offline {1}; status {2}; network {3}' -f
-                    $printer.name, $printer.work_offline, $printer.printer_status_text, $printer.network)
+                Skip-CheckStep @('demo-open') 'the demo workbook was not built'
             }
-        }
-        catch {
-            Set-CheckStep 'default-printer' 'INFO' ('not read: ' + (Get-InnerMessage $_))
-        }
 
-        # --- demo-titlebar --------------------------------------------------
-        $sheetBuilt = @('PASS', 'WARN') -contains (Get-CheckStepStatus 'demo-create-sheet-1') -or
-                      @('PASS', 'WARN') -contains (Get-CheckStepStatus 'demo-create-sheet-2')
-        if ((Get-CheckStepStatus 'demo-titlebar') -eq 'NOT_RUN' -and -not $sheetBuilt) {
-            Skip-CheckStep @('demo-titlebar') "$DemoBuildMacro did not build the demo sheet"
-        }
-        elseif ((Get-CheckStepStatus 'demo-titlebar') -eq 'NOT_RUN') {
+            if ((Get-CheckStepStatus 'demo-open') -eq 'PASS') {
+                try {
+                    Set-CheckStep 'demo-compile' 'RUNNING' 'Debug > Compile VBAProject'
+                    Set-CheckStep 'demo-compile' 'PASS' (Invoke-ProjectCompile $demoState)
+                }
+                catch {
+                    Register-StepError 'demo-compile' $_
+                }
+            }
+            else {
+                Skip-CheckStep @('demo-compile') 'the demo workbook did not open'
+            }
+
+            if ((Get-CheckStepStatus 'demo-compile') -eq 'PASS') {
+                # --- demo-cleanup-checks ----------------------------------------
+                $step = Find-CheckStep 'demo-cleanup-checks'
+                Set-CheckStep $step.name 'RUNNING' $DemoCleanupMacro
+                $outcome = Invoke-LoggedMacro -State $demoState -EntryPoint $DemoLoggedMacro -Macro $DemoCleanupMacro `
+                    -LogPath (Join-Path $script:BundleDir $step.log)
+                Set-CheckStep $step.name (Get-OutcomeStatus $outcome) $outcome.Detail -Seconds $outcome.Seconds
+
+                # --- demo-create-sheet-1 and -2 ---------------------------------
+                foreach ($name in @('demo-create-sheet-1', 'demo-create-sheet-2')) {
+                    $step = Find-CheckStep $name
+                    Set-CheckStep $name 'RUNNING' $DemoBuildMacro
+                    $outcome = Invoke-LoggedMacro -State $demoState -EntryPoint $DemoLoggedMacro -Macro $DemoBuildMacro `
+                        -LogPath (Join-Path $script:BundleDir $step.log)
+                    $timing = '{0} took {1} s (threshold {2} s)' -f $DemoBuildMacro, (Format-Seconds $outcome.Seconds),
+                        (Format-Seconds $SlowBuildSeconds)
+                    if ($outcome.Passed) {
+                        Set-CheckStep $name (Get-TimingStatus $outcome.Seconds $SlowBuildSeconds) $timing -Seconds $outcome.Seconds
+                    }
+                    else {
+                        Set-CheckStep $name 'FAIL' ($outcome.Detail + '; ' + $timing) -Seconds $outcome.Seconds
+                    }
+                }
+            }
+            else {
+                Skip-CheckStep $demoChecks 'the demo workbook did not compile'
+            }
+
+            # --- default-printer ------------------------------------------------
             try {
-                Set-CheckStep 'demo-titlebar' 'RUNNING' "Only $TitleBarCheckBox selected; HIDE, then SHOW"
-                $logPath = Join-Path $script:BundleDir $titleBarLog
-                $outcome = Invoke-LoggedMacro -State $demoState -EntryPoint $DemoLoggedMacro -Macro $DemoClearMacro `
-                    -LogPath $logPath
-                if (-not $outcome.Passed) {
-                    throw "$DemoClearMacro`: $($outcome.Detail)"
+                Set-CheckStep 'default-printer' 'RUNNING' 'Win32_Printer where Default = TRUE'
+                $printer = Get-DefaultPrinter
+                $script:Session.default_printer = $printer
+                if ($null -eq $printer) {
+                    Set-CheckStep 'default-printer' 'INFO' 'no default printer'
                 }
-                # The click on the check box: only the title bar is selected.
-                $sheet = Invoke-Excel { $demoState.Workbook.Worksheets.Item($DemoSheetName) }
-                $shape = Invoke-Excel { $sheet.Shapes.Item($TitleBarCheckBox) }
-                $format = Invoke-Excel { $shape.ControlFormat }
-                Invoke-Excel { $format.Value = $XlOn }
-                Release-Com $format
-                Release-Com $shape
-                Release-Com $sheet
-                Add-LogLine $logPath "CHECK $TitleBarCheckBox selected; the other check boxes cleared"
-                $before = Read-TitleBarState $demoState
-                Add-LogLine $logPath "CHECK title bar before HIDE: $before"
-                $outcome = Invoke-LoggedMacro -State $demoState -EntryPoint $DemoLoggedMacro -Macro $DemoHideMacro `
-                    -LogPath $logPath
-                if (-not $outcome.Passed) {
-                    throw "$DemoHideMacro`: $($outcome.Detail)"
+                else {
+                    Set-CheckStep 'default-printer' 'INFO' ('{0}; work offline {1}; status {2}; network {3}' -f
+                        $printer.name, $printer.work_offline, $printer.printer_status_text, $printer.network)
                 }
-                $afterHide = Read-TitleBarState $demoState
-                Add-LogLine $logPath "CHECK title bar after HIDE: $afterHide"
-                $outcome = Invoke-LoggedMacro -State $demoState -EntryPoint $DemoLoggedMacro -Macro $DemoShowMacro `
-                    -LogPath $logPath
-                if (-not $outcome.Passed) {
-                    throw "$DemoShowMacro`: $($outcome.Detail)"
-                }
-                $afterShow = Read-TitleBarState $demoState
-                Add-LogLine $logPath "CHECK title bar after SHOW: $afterShow"
-                $titleBarDetail = 'before {0}; after HIDE {1}; after SHOW {2}' -f $before, $afterHide, $afterShow
-                $titleBarStatus = $(if ($afterHide -eq 'HIDDEN' -and $afterShow -eq 'VISIBLE') { 'PASS' } else { 'FAIL' })
-                Add-LogLine $logPath "RESULT: $titleBarStatus | $titleBarDetail"
-                Set-CheckStep 'demo-titlebar' $titleBarStatus $titleBarDetail
             }
             catch {
-                Register-StepError 'demo-titlebar' $_
+                Set-CheckStep 'default-printer' 'INFO' ('not read: ' + (Get-InnerMessage $_))
             }
-        }
 
-        Complete-CloseStep 'close-demo' $demoState
-        Skip-CheckStep @('close-demo') 'no Excel instance was started'
+            # --- demo-titlebar --------------------------------------------------
+            $sheetBuilt = @('PASS', 'WARN') -contains (Get-CheckStepStatus 'demo-create-sheet-1') -or
+                          @('PASS', 'WARN') -contains (Get-CheckStepStatus 'demo-create-sheet-2')
+            if ((Get-CheckStepStatus 'demo-titlebar') -eq 'NOT_RUN' -and -not $sheetBuilt) {
+                Skip-CheckStep @('demo-titlebar') "$DemoBuildMacro did not build the demo sheet"
+            }
+            elseif ((Get-CheckStepStatus 'demo-titlebar') -eq 'NOT_RUN') {
+                try {
+                    Set-CheckStep 'demo-titlebar' 'RUNNING' "Only $TitleBarCheckBox selected; HIDE, then SHOW"
+                    $logPath = Join-Path $script:BundleDir $titleBarLog
+                    $outcome = Invoke-LoggedMacro -State $demoState -EntryPoint $DemoLoggedMacro -Macro $DemoClearMacro `
+                        -LogPath $logPath
+                    if (-not $outcome.Passed) {
+                        throw "$DemoClearMacro`: $($outcome.Detail)"
+                    }
+                    # The click on the check box: only the title bar is selected.
+                    $sheet = Invoke-Excel { $demoState.Workbook.Worksheets.Item($DemoSheetName) }
+                    $shape = Invoke-Excel { $sheet.Shapes.Item($TitleBarCheckBox) }
+                    $format = Invoke-Excel { $shape.ControlFormat }
+                    Invoke-Excel { $format.Value = $XlOn }
+                    Release-Com $format
+                    Release-Com $shape
+                    Release-Com $sheet
+                    Add-LogLine $logPath "CHECK $TitleBarCheckBox selected; the other check boxes cleared"
+                    $before = Read-TitleBarState $demoState
+                    Add-LogLine $logPath "CHECK title bar before HIDE: $before"
+                    $outcome = Invoke-LoggedMacro -State $demoState -EntryPoint $DemoLoggedMacro -Macro $DemoHideMacro `
+                        -LogPath $logPath
+                    if (-not $outcome.Passed) {
+                        throw "$DemoHideMacro`: $($outcome.Detail)"
+                    }
+                    $afterHide = Read-TitleBarState $demoState
+                    Add-LogLine $logPath "CHECK title bar after HIDE: $afterHide"
+                    $outcome = Invoke-LoggedMacro -State $demoState -EntryPoint $DemoLoggedMacro -Macro $DemoShowMacro `
+                        -LogPath $logPath
+                    if (-not $outcome.Passed) {
+                        throw "$DemoShowMacro`: $($outcome.Detail)"
+                    }
+                    $afterShow = Read-TitleBarState $demoState
+                    Add-LogLine $logPath "CHECK title bar after SHOW: $afterShow"
+                    $titleBarDetail = 'before {0}; after HIDE {1}; after SHOW {2}' -f $before, $afterHide, $afterShow
+                    $titleBarStatus = $(if ($afterHide -eq 'HIDDEN' -and $afterShow -eq 'VISIBLE') { 'PASS' } else { 'FAIL' })
+                    Add-LogLine $logPath "RESULT: $titleBarStatus | $titleBarDetail"
+                    Set-CheckStep 'demo-titlebar' $titleBarStatus $titleBarDetail
+                }
+                catch {
+                    Register-StepError 'demo-titlebar' $_
+                }
+            }
+
+            Complete-CloseStep 'close-demo' $demoState
+            Skip-CheckStep @('close-demo') 'no Excel instance was started'
+        }
     }
 }
 catch [System.OperationCanceledException] {
@@ -1162,7 +1273,9 @@ if ($null -ne $hostRecord.windows) {
     $windowsText = '{0} {1} build {2}' -f $hostRecord.windows.caption, $hostRecord.windows.version, $hostRecord.windows.build
     $hostLine = $(if ($hostLine) { "$hostLine; $windowsText" } else { $windowsText })
 }
-$summary = Format-Summary -Commit $sha -HostLine $hostLine -Steps $script:Steps -Result $runResult.Result
+$resultText = $runResult.Result + $(if ($Smoke) { ' | SMOKE' } else { '' })
+$modeLine = $(if ($Smoke) { 'smoke; not run: ' + ($notRun -join ', ') } else { '' })
+$summary = Format-Summary -Commit $sha -HostLine $hostLine -ModeLine $modeLine -Steps $script:Steps -Result $resultText
 [System.IO.File]::WriteAllText((Join-Path $script:BundleDir 'summary.txt'), (($summary -join "`r`n") + "`r`n"), $Utf8NoBom)
 Write-Log ('Run finished: {0}' -f $script:Session.result)
 
