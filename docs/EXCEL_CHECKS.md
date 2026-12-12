@@ -85,8 +85,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Check-EXCEL_UI.p
 ```
 
 A smoke run answers one question quickly: does the commit build, compile and
-pass a quick regression? It takes about a minute and a half, against about
-six and a half for the full run. Use it while you work on a change, after each
+pass a quick regression? It takes about a minute, against about six and a
+half for the full run. Use it while you work on a change, after each
 edit that touches VBA. Run the full check, or the certification alone, before
 you ask for a review or record evidence.
 
