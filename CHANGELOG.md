@@ -193,6 +193,21 @@ measured against that baseline.
   `main` only and needs a GitHub App with Administration: read, configured in
   the `analytics` environment as [SECURITY.md](SECURITY.md) describes; until
   then those three badges show no value.
+- Added `tools/release.py evidence TAG --bundle DIR --repository OWNER/NAME
+  --out DIR` ([#46](https://github.com/danielep71/VBA-EXCEL_UI/issues/46)),
+  which binds an Excel certification bundle to a release tag in a manifest
+  (`tools/release_evidence.py`). It refuses a lightweight tag or one that also
+  names a branch, a bundle that fails any check of
+  `tools/check_excel_evidence.py`, a field the evidence schema does not define
+  or one it lacks, a module digest of the tagged commit that differs from the
+  bundle's, a tag whose required check has not passed, and any change after
+  the certified commit other than to a `.md` file or `docs/`; the
+  documentation paths that changed are recorded, not exempted. The manifest
+  records the tag, the tagged and certified commits and trees, the module
+  digests, the run, the verdict, the case inventory, cleanup and achieved
+  state, the host and session times, and the static check run. The command
+  writes the manifest as JSON and text, copies of `certification.json` and
+  `certification.txt`, and a checksum file for the four.
 - **Checked on Excel 16.0 build 20527, 64-bit (2026-12-11).** The
   certification evidence is now bound to the source and the run that produced
   it

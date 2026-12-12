@@ -60,6 +60,7 @@ known-first-party = [
     "reformat",
     "reformat_fixtures",
     "release",
+    "release_evidence",
     "render_docs",
     "repository_policy",
     "titlebar_control_fixtures",
