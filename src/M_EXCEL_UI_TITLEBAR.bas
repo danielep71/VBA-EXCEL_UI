@@ -223,6 +223,9 @@ Option Private Module
 '   1.1.2
 '
 ' HISTORY
+'   2026-12-11 - Dropped the Alias that repeated the SetLastError name: the
+'                VBE removes it, so the exported module now matches the
+'                source (#46). No behavior change.
 '   2026-11-18 - Every title-bar visibility decision now tests the complete
 '                WS_CAPTION mask, (style And WS_CAPTION) = WS_CAPTION: the
 '                visibility reader, the show fallback condition and both show
@@ -263,7 +266,7 @@ Option Private Module
 '   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
 ' UPDATED
-'   2026-11-18
+'   2026-12-11
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -304,8 +307,8 @@ Option Private Module
     Private Declare PtrSafe Function IsWindow Lib "user32" ( _
         ByVal hWnd As LongPtr) As Long
 
-    Private Declare PtrSafe Sub SetLastError Lib "kernel32" Alias _
-        "SetLastError" (ByVal dwErrCode As Long)
+    Private Declare PtrSafe Sub SetLastError Lib "kernel32" ( _
+        ByVal dwErrCode As Long)
 
 #Else
 
@@ -330,7 +333,7 @@ Option Private Module
     Private Declare Function IsWindow Lib "user32" ( _
         ByVal hWnd As Long) As Long
 
-    Private Declare Sub SetLastError Lib "kernel32" Alias "SetLastError" ( _
+    Private Declare Sub SetLastError Lib "kernel32" ( _
         ByVal dwErrCode As Long)
 
 #End If

@@ -96,8 +96,9 @@ To certify attended, run the script without `-Unattended`.
 The script prints each step as it runs and records it in `session.log` and
 `session.json`.
 
-1. **Preflight.** Reads the full SHA of `HEAD` and refuses a working tree with
-   changes to tracked files. Creates the bundle folder
+1. **Preflight.** Reads the full SHA of `HEAD` and of its root tree, gives the
+   run a new identifier (a GUID), and refuses a working tree with changes to
+   tracked files. Creates the bundle folder
    `EXCEL_UI-certification-<sha12>-<yyyyMMdd-HHmmss>` next to the checkout.
    Reads the Windows version and the Trust Center settings without changing
    them, and stops if VBA project access is off. Writes `source-digests.json`
@@ -119,8 +120,9 @@ The script prints each step as it runs and records it in `session.log` and
    `N` (a compile error, which fails the run); with `-Unattended` it fails the
    step after 30 seconds instead of asking. It then records the workbook's
    VBA components and hides the VBE.
-6. **Certify.** Runs `Test_EXCEL_UI_RunReleaseCertification` with
-   `Application.Run`. Do not use Excel until it returns. A run that does not
+6. **Certify.** Hands the run identifier to the workbook with
+   `TST_CertSetRunId`, then runs `Test_EXCEL_UI_RunReleaseCertification` with
+   `Application.Run`. The run writes the identifier into its JSON document. Do not use Excel until it returns. A run that does not
    pass raises an error after it has written its evidence; if Excel shows a
    run-time error message, choose **End**. The script records the error and
    carries on collecting.
@@ -136,6 +138,12 @@ The script prints each step as it runs and records it in `session.log` and
    seconds later is ended. A process is ended only when its id, its name and
    the start time recorded when the instance was started all match, so no
    other Excel process is touched, even one that reuses the id.
+9. **Export.** Runs `tools\Export-EXCEL_UI-VBA.ps1` on the workbook that ran,
+   in an Excel instance of its own, and writes every VBA component and an
+   `export-manifest.json` to the `export` folder of the bundle. The validator
+   compares those files with the commit's source, so the bundle shows the code
+   that was imported, not only the files it was imported from. The step runs
+   when the close step passed.
 
 Finally it writes `session.json` and runs the validator.
 
@@ -151,13 +159,14 @@ Keep a failed bundle as it is: it records what happened.
 
 | File | Written by | Content |
 | --- | --- | --- |
-| `session.json` | the script | Commit SHA, whether the working tree had changes, start and end times in UTC and local time, each step with its status and detail, the workbook's VBA components, the SHA-256 of each collected evidence file, the result and the exit code of the run. |
+| `session.json` | the script | The run identifier, the commit SHA and its root tree SHA, whether the working tree had changes, start and end times in UTC and local time, each step with its status and detail, the workbook's VBA components, the SHA-256 of each collected evidence file, the result and the exit code of the run. |
 | `host.json` | the script | Windows caption, version, build and architecture; Excel version, build, `Application.OperatingSystem` and bitness (read from the Excel process); the Click-to-Run version; the macro setting and VBA project access as found; and how the macros were enabled, `msoAutomationSecurityByUI` or `msoAutomationSecurityLow (-Unattended)`. |
 | `source-digests.json` | the script | For each module of the `development` configuration at the commit: its path, module name, SHA-256 of the commit's content with CRLF line endings as a checkout writes it, and SHA-256 of the file the build imported. |
-| `certification.json` | the workbook | The certification document: Excel version and build, bitness, unit counts and results, skips, cleanup with every finding, every unverified surface and the number of comparisons made, the case inventory (the manifest version, the expected cases, the ordered case results and every inventory finding), whether every unit and skip was recorded, and the verdict. |
+| `certification.json` | the workbook | The certification document: the run identifier, the time it was written with its UTC offset (`timestamp`) and as local time (`timestampLocal`), Excel version and build, bitness, unit counts and results, skips, cleanup with every finding, every unverified surface and the number of comparisons made, the case inventory (the manifest version, the expected cases, the ordered case results and every inventory finding), whether every unit and skip was recorded, and the verdict. |
 | `certification.txt` | the workbook | The text report with its `RESULT:` line, a `CLEANUP` line per cleanup finding, an `UNVERIFIED` line per surface cleanup could not compare, a `CASES` line with the inventory counts, an `EXPECTED` line per expected case, a `CASE` line per case that started and an `INVENTORY` line per finding, and a `RECORDING` line when a unit, skip or finding could not be recorded. |
 | `session.log` | the script | Everything the script printed, including the synchronizer's output. |
-| `EXCEL_UI-development.xlsm` | the synchronizer | The workbook that ran. It is not part of the validation. |
+| `EXCEL_UI-development.xlsm` | the synchronizer | The workbook that ran. `session.json` records its SHA-256 when it is built. |
+| `export/` | `tools\Export-EXCEL_UI-VBA.ps1` | The VBA exported from that workbook after the run, and `export-manifest.json` with the SHA-256 of the workbook and of every exported file. |
 
 `session.log` contains local paths, such as your `%TEMP%` folder, which can
 include your user name. Review it before you publish it.
@@ -177,13 +186,14 @@ code `2`.
 | --- | --- |
 | `description` | What the file is for. |
 | `schema_version` | The format of the policy file itself. The validator accepts `1`. |
-| `evidence_schema` | The `schema` value that `session.json`, `host.json`, `source-digests.json` and `certification.json` carry. |
+| `evidence_schema` | The `schema` value that `session.json`, `host.json`, `source-digests.json` and `certification.json` carry. From schema `2`, `session.json` records `run_id` and `tree`, and `certification.json` records `runId` and `timestamp`. |
 | `component` | The `component` that `certification.json` names. |
 | `manifest` | The project manifest, `tools/vba-projects.json`. |
 | `configuration` | The configuration the workbook is built from, `development`. |
 | `certification_module` | The module that holds the certification runner. |
 | `certification_runner` | The macro the certify step runs, `Test_EXCEL_UI_RunReleaseCertification`. Without a `case_manifest`, its `TST_CertRunUnit` calls are the units a bundle must report. |
 | `case_manifest` | Optional. The manifest of mandatory certification units and cases, `tools/certification-manifest.json`. When it is present, the units and cases a bundle must report come from the manifest at the commit, and a bundle without the case inventory is rejected. A policy without it describes the earlier contract, which had no case inventory. |
+| `workbook_export` | Optional. The bundle folder the export step writes, `export`. When it is present, the bundle must carry the export of the workbook that ran, and the policy must list an `export` step. A policy without it describes the earlier contract, which had no export. |
 | `required_files` | The bundle file for each role: the session record, the host record, the source digests, the certification document and the text report. |
 | `evidence_files` | The files the workbook writes and the collect step copies. `session.json` records the SHA-256 of each. |
 | `steps` | The steps the script records, in the order it runs them. |
@@ -213,11 +223,18 @@ unknown commit, no bundle folder or an unusable policy). It checks that:
 - every file it needs is present;
 - `session.json` names the commit and a clean working tree, every step passed,
   the run ended `PASS` with exit code `0`, and the collected evidence files
-  still have the digests recorded when they were collected;
+  still have the digests recorded when they were collected; under evidence
+  schema `2` its `run_id` is a lower-case GUID and its `tree` is the root tree
+  of the commit;
 - `source-digests.json` equals the digests of the commit's `development`
   modules, and each imported file had the commit's content;
 - the workbook held exactly those modules as standard modules, and no class
   module or form;
+- when the policy names a workbook export, the workbook in the bundle still has
+  the SHA-256 the build step recorded, `export-manifest.json` binds the export
+  to it, and the exported modules equal the commit's source, compared as
+  `tools/compare_vba_export.py` compares them (letter case of code aside, which
+  the VBE changes on import);
 - `certification.json` reports `PASS` and `COMPLETE`, no failed or skipped
   unit, cleanup `OK`, recording `OK`, and the units of the commit's case
   manifest (or, under a policy without one, the units that the commit's
@@ -256,7 +273,10 @@ unknown commit, no bundle folder or an unusable policy). It checks that:
   `certification.json` reports, and records `automation_security` as
   `msoAutomationSecurityByUI` or `msoAutomationSecurityLow (-Unattended)`, and
   no other value;
-- `certification.json` was written during the recorded session.
+- `certification.json` was written during the recorded session, and, under
+  evidence schema `2`, names the session's `run_id` as its `runId` and gives a
+  `timestamp` with a UTC offset that is the same local time as
+  `timestampLocal` and falls within the session's UTC start and end.
 
 To see the source digests a bundle needs for a commit:
 
