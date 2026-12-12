@@ -24,6 +24,14 @@ against a different commit from the one the tag names:
   exactly the files in DIR/SHA256SUMS, that file, and each asset declared
   with --asset, such as a hand-built workbook, all with matching SHA-256
   values.
+- evidence TAG --bundle DIR --repository OWNER/NAME --out DIR: binds the Excel
+  certification bundle in DIR to the tag (tools/release_evidence.py). The tag
+  must be annotated and name no branch, the bundle must pass every check of
+  tools/check_excel_evidence.py, only documentation may differ between the
+  certified commit and the tagged one, the module digests must match, and the
+  required check must have concluded success on the tagged commit. It writes
+  VBA-EXCEL_UI-<version>-evidence.json and .txt, copies of certification.json
+  and certification.txt, and VBA-EXCEL_UI-<version>-evidence-SHA256SUMS.txt.
 
 The GitHub REST API is read with the token in GITHUB_TOKEN, when set. Nothing
 here writes to GitHub: the release workflow creates the release with gh.
@@ -53,6 +61,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Protocol
 
+import check_excel_evidence
+import release_evidence
 from check_repo import RELEASE_HEADING_RE, changelog_section_body, rendered_markdown_lines
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -265,8 +275,8 @@ def local_findings(root: Path, tag: str, main_ref: str) -> tuple[list[str], str 
     return findings, sha
 
 
-def check_run_findings(api: Api, repository: str, sha: str) -> list[str]:
-    """Require a successful run of the required check on exactly this commit.
+def required_check_runs(api: Api, repository: str, sha: str) -> list[dict[str, Any]]:
+    """The latest runs of the required check on exactly this commit.
 
     Only the latest run of each check suite is read, so a job that failed and
     then passed on a re-run counts as passed. Runs from apps other than GitHub
@@ -281,9 +291,13 @@ def check_run_findings(api: Api, repository: str, sha: str) -> list[str]:
     if int(data.get("total_count", len(runs))) > len(runs):
         raise ReleaseError(f"{data.get('total_count')} check runs; refusing to judge a partial list")
 
-    relevant = [run for run in runs
-                if run.get("name") == REQUIRED_CHECK and run.get("head_sha") == sha
-                and (run.get("app") or {}).get("slug") == CHECK_APP]
+    return [run for run in runs
+            if run.get("name") == REQUIRED_CHECK and run.get("head_sha") == sha
+            and (run.get("app") or {}).get("slug") == CHECK_APP]
+
+
+def run_findings(relevant: list[dict[str, Any]], sha: str) -> list[str]:
+    """Require one of the required check's runs to have concluded success, and none to have failed."""
     if not relevant:
         return [f"no '{REQUIRED_CHECK}' check run exists on {sha}"]
 
@@ -298,6 +312,11 @@ def check_run_findings(api: Api, repository: str, sha: str) -> list[str]:
         findings.append(f"'{REQUIRED_CHECK}' has not concluded success on {sha} "
                         f"(found: {', '.join(states)})")
     return findings
+
+
+def check_run_findings(api: Api, repository: str, sha: str) -> list[str]:
+    """Require a successful run of the required check on exactly this commit."""
+    return run_findings(required_check_runs(api, repository, sha), sha)
 
 
 def verify(root: Path, tag: str, main_ref: str, api: Api | None,
@@ -471,6 +490,73 @@ def published_findings(api: Api, repository: str, tag: str, notes: str,
 
 
 # --------------------------------------------------------------------------
+# evidence
+
+
+def static_check(api: Api, repository: str, sha: str) -> tuple[dict[str, Any] | None, list[str]]:
+    """The successful run of the required check on the commit, or the findings against it."""
+    runs = required_check_runs(api, repository, sha)
+    findings = run_findings(runs, sha)
+    if findings:
+        return None, findings
+    run = next(run for run in runs if run.get("status") == "completed" and run.get("conclusion") == "success")
+    return {"name": REQUIRED_CHECK, "id": run.get("id"), "url": run.get("html_url"), "headSha": sha,
+            "conclusion": "success"}, []
+
+
+def release_tag(root: Path, tag: str) -> tuple[str, str]:
+    """The version and the commit of an annotated tag that names no branch."""
+    version = tag_version(tag)
+    resolved = tag_commit(root, tag)
+    if resolved is None:
+        raise ReleaseError(f"tag {tag} does not exist")
+    kind, sha = resolved
+    if kind != "tag":
+        raise ReleaseError(f"tag {tag} is a lightweight tag; a release tag must be annotated (git tag -a)")
+    if git(root, "show-ref", "--verify", "--quiet", f"refs/heads/{tag}").returncode == 0:
+        raise ReleaseError(f"{tag} names both a tag and a branch; refusing an ambiguous source")
+    return version, sha
+
+
+def evidence(root: Path, tag: str, folder: Path, out: Path, api: Api,
+             repository: str) -> tuple[list[Path], list[str]]:
+    """Write the release evidence of a tag, or return the findings that refuse it."""
+    version, sha = release_tag(root, tag)
+    out = out.resolve()
+    if out.exists() and any(out.iterdir()):
+        raise ReleaseError(f"{out} is not empty; write the evidence into a new directory")
+    if not folder.is_dir():
+        raise ReleaseError(f"{folder} is not a folder")
+    check, findings = static_check(api, repository, sha)
+    stem = f"{PROJECT}-{version}"
+    try:
+        policy = release_evidence.tagged_policy(root, sha)
+        published = {name: f"{stem}-{name}" for name in policy.evidence_files}
+        manifest, refused = release_evidence.build(root, tag, version, sha, folder, check or {}, published)
+    except check_excel_evidence.EvidenceError as error:
+        manifest, refused = None, [str(error)]
+    except check_excel_evidence.SetupError as error:
+        raise ReleaseError(str(error)) from error
+    findings += refused
+    if findings or manifest is None:
+        return [], findings
+
+    out.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+    for name, target in published.items():
+        written.append(out / target)
+        written[-1].write_bytes((folder / name).read_bytes())
+    for suffix, text in ((".json", json.dumps(manifest, indent=2) + "\n"),
+                         (".txt", release_evidence.render_text(manifest))):
+        written.append(out / f"{stem}-evidence{suffix}")
+        written[-1].write_text(text, encoding="utf-8", newline="\n")
+    sums = out / f"{stem}-evidence-{SUMS}.txt"
+    sums.write_text(render_sums({path.name: sha256_bytes(path.read_bytes()) for path in written}),
+                    encoding="utf-8", newline="\n")
+    return [*written, sums], []
+
+
+# --------------------------------------------------------------------------
 # Command line
 
 
@@ -520,7 +606,27 @@ def parser() -> argparse.ArgumentParser:
                            metavar="NAME=SHA256",
                            help="an additional expected asset and its SHA-256, such as a "
                                 "workbook; repeat for each one")
+
+    bound = commands.add_parser("evidence", help="bind an Excel certification bundle to the tag")
+    bound.add_argument("tag")
+    bound.add_argument("--bundle", type=Path, required=True,
+                       help="the bundle folder tools/Certify-EXCEL_UI.ps1 wrote")
+    bound.add_argument("--repository", type=repository_name, required=True,
+                       help="owner/name; the required check must have passed on the tag (reads GITHUB_TOKEN)")
+    bound.add_argument("--out", type=Path, required=True, help="a new or empty directory")
     return root
+
+
+def run_evidence(args: argparse.Namespace, root: Path, api: Api) -> int:
+    """release.py evidence: write the evidence, or print the findings that refuse it."""
+    written, findings = evidence(root, args.tag, args.bundle, args.out, api, args.repository)
+    print(f"Release evidence for {args.tag}")
+    for finding in findings:
+        print(f"  - {finding}")
+    for path in written:
+        print(f"  {path}")
+    print("RESULT: " + ("FAIL" if findings else "PASS"))
+    return 1 if findings else 0
 
 
 def run(args: argparse.Namespace, api: Api | None) -> int:
@@ -557,7 +663,9 @@ def run(args: argparse.Namespace, api: Api | None) -> int:
         return 0
 
     if api is None:
-        raise ReleaseError("verify-published needs --repository")
+        raise ReleaseError(f"{args.command} needs --repository")
+    if args.command == "evidence":
+        return run_evidence(args, root, api)
     extras: dict[str, str] = {}
     for name, digest in args.asset:
         if name in extras:
