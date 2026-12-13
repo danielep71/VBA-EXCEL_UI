@@ -25,20 +25,29 @@ Option Private Module
 '   Nothing at module level
 '
 ' BEHAVIOR
-'   - Each case applies a known UI state through the public API, waits for it
-'     to settle, and asserts the host state or the structured result the call
-'     returned.
+'   - Each case applies a known UI state, through the public API or, for the
+'     failure-list and quiet-update cases, through the M_EXCEL_UI_RUNTIME
+'     procedures and seams they test, and asserts the host state or the
+'     result the call returned.
 '   - The module keeps no state; its only declarations are the constants that
 '     name the quiet-update fault kinds.
 '
 ' ERROR POLICY
 '   - A failed assertion raises; no case returns a verdict.
-'   - The cases that open windows or workbooks, or arm a test seam, clean up
-'     first and then raise the failure they kept. The others have no handler.
+'   - The cases that open windows or workbooks, arm a failure-list seam or
+'     change the anchor window's state clean up first and then raise the
+'     failure they kept. The quiet-update case has no handler: each branch
+'     arms its seam directly before the call that consumes it, and the pack
+'     puts ScreenUpdating back. The others have no handler.
 '   - Recording a pass or a failure is left to the pack that runs the case.
 '
 ' DEPENDENCIES
 '   - M_EXCEL_UI_TEST_HARNESS
+'   - M_EXCEL_UI: the public API under test
+'   - M_EXCEL_UI_RUNTIME: UI_RuntimeHandleFailure,
+'     UI_RuntimeClearResultBuffer, UI_RuntimeBeginQuietUpdate,
+'     UI_RuntimeEndQuietUpdate and the UI_InternalInject* failure-list and
+'     quiet-update seams
 '
 ' NOTES
 '   TEST_QUIET_FAULT_NONE, _ENTRY, _WRITE and _READBACK carry the values of the
@@ -85,11 +94,14 @@ Option Private Module
 '   1.1.2
 '
 ' HISTORY
+'   2026-12-13 - Module header reviewed against the v1.1.3 behavior: the
+'                cases that call M_EXCEL_UI_RUNTIME directly, the handlers and
+'                the dependencies (#36). No behavior change.
 '   2026-11-15 - Split out of the single regression module; the cases moved
 '                here unchanged apart from visibility (#90).
 '
 ' UPDATED
-'   2026-11-15
+'   2026-12-13
 '==============================================================================
 
 '------------------------------------------------------------------------------

@@ -64,18 +64,25 @@ Option Private Module
 '
 ' TEST SCOPE
 '   - Status Bar, Scroll Bars and Formula Bar, which are application level
-'   - Headings, Workbook Tabs and Gridlines, for each UIWindowTargetScope: the
-'     windows in the scope are read back at the requested state, and every other
-'     window is read back unchanged
+'   - Headings, Workbook Tabs and Gridlines, for each UIWindowTargetScope:
+'     the windows in the scope are read back at the requested state, and
+'     every other window is read back unchanged
 '   - the title bar, read back from the frame the active frame pair named
-'     before the write, which is visible only with the complete caption mask; an
-'     entry frame without it is not the baseline this unit verifies, and fails
-'   - the Ribbon, read back only while the window that owned it before the write
-'     is still the active window; a Ribbon that cannot be addressed or read is
-'     not-verifiable, the only surface that is
+'     before the write, which is visible only with the complete caption mask;
+'     an entry frame without it is not the baseline this unit verifies, and
+'     fails
+'   - the Ribbon, read back only while the window that owned it before the
+'     write is still the active window; a Ribbon that cannot be addressed or
+'     read is not-verifiable at every observation. A window that cannot be
+'     read on entry is left out of the comparison and named in one
+'     not-verifiable entry observation. No other observation may be
+'     not-verifiable
 '   - the fault seams: an ignored write, a failed write, a failed readback, a
-'     failed restoration and a title bar with no caption on entry each give their own outcome and their own text, and a
-'     state mismatch fails the verdict whatever the setter returned
+'     failed restoration and an unverifiable Ribbon each give their own
+'     outcome and their own text; a Ribbon that stops being readable, and a
+'     title bar with no caption on entry, give readback-failed or
+'     restore-failed, never not-verifiable; and a state mismatch fails the
+'     verdict whatever the setter returned
 '
 ' STATE MANAGEMENT
 '   - Every scenario ends by restoring the entry state through the harness
@@ -84,9 +91,9 @@ Option Private Module
 '   - The runner snapshots the managed state before the cases and restores it
 '     afterwards, as the regression pack does
 '   - A one-shot fault applies to the next step or restoration it matches
-'   - Waits are bounded and centralized: every settle is one poll loop of at most
-'     TEST_ACH_POLL_LIMIT reads, TEST_ACH_POLL_SECONDS apart, and no case waits
-'     on its own
+'   - Waits are bounded and centralized: every settle is one poll loop of at
+'     most TEST_ACH_POLL_LIMIT reads, TEST_ACH_POLL_SECONDS apart, and no case
+'     waits on its own
 '
 ' COMPATIBILITY
 '   - Windows only for the title-bar surface
@@ -98,10 +105,13 @@ Option Private Module
 '   1.1.2
 '
 ' HISTORY
+'   2026-12-13 - Module header reviewed against the v1.1.3 behavior: the
+'                not-verifiable observations and the outcome of each fault seam
+'                (#36). No behavior change.
 '   2026-11-28 - Added (#28).
 '
 ' UPDATED
-'   2026-11-28
+'   2026-12-13
 '==============================================================================
 
 '------------------------------------------------------------------------------

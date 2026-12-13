@@ -11,7 +11,8 @@ Option Private Module
 '   Provides the shared fail-soft runtime services used by the public Excel UI
 '   facade and by the snapshot engine: structured result buffering, ordered
 '   diagnostics, Ribbon access, generic Boolean property access, and the
-'   quiet-update scope that preserves Application.ScreenUpdating.
+'   quiet-update scope that suppresses Application.ScreenUpdating and restores
+'   only a suppression it confirmed.
 '
 ' WHY THIS EXISTS
 '   M_EXCEL_UI and M_EXCEL_UI_SNAPSHOT both need identical result buffering,
@@ -45,7 +46,9 @@ Option Private Module
 '
 ' ERROR POLICY
 '   - Entry points are fail-soft and do not raise to callers.
-'   - Immediate Window logging happens only when LogFailures is True.
+'   - UI_RuntimeHandleFailure logs to the Immediate Window only when
+'     LogFailures is True. UI_RuntimeLogFailure always logs; its callers
+'     decide when to call it.
 '   - No MsgBox or other user-interface message is raised.
 '
 ' DEPENDENCIES
@@ -55,8 +58,13 @@ Option Private Module
 ' NOTES
 '   - VBA's And and Or are not short-circuit: both operands are always
 '     evaluated. Guards whose right operand can fault must be nested.
-'   - UI_RuntimeAddFailure grows the failure list with ReDim Preserve. Growth
-'     is attempted, not assumed; see DIAGNOSTIC DURABILITY below.
+'   - UI_RuntimeTryAppendFailureEntry, called by UI_RuntimeAddFailure, grows
+'     the failure list with ReDim Preserve. Growth is attempted, not assumed;
+'     see DIAGNOSTIC DURABILITY below.
+'   - A failed readback after the ScreenUpdating write refuses ownership, so
+'     the host can be left suppressed with nothing owning it. No rollback is
+'     attempted. A restore the host refuses at the end of the scope is
+'     silent.
 '
 ' INTERNAL SURFACE
 '   Diagnostics and result buffers:
@@ -105,10 +113,16 @@ Option Private Module
 '   host error text or an explicit validation reason. Callers that requested a
 '   failure list receive a 1-based String array of those entries.
 '
+'   An entry whose text cannot be composed degrades to Stage alone, then to
+'   "Unknown | diagnostic text unavailable". A truncation marker reads
+'   "Diagnostics | failure list could not be grown; ...".
+'
 ' PLATFORM / COMPATIBILITY
-'   - Windows and macOS safe: this module contains no WinAPI declaration.
-'   - Ribbon control uses Application.ExecuteExcel4Macro and is therefore
-'     best effort and dependent on legacy macro support in the host.
+'   - No WinAPI declaration, so the module compiles on any VBA host. The
+'     package as a whole is Windows only; see M_EXCEL_UI.
+'   - Ribbon writes use Application.ExecuteExcel4Macro (Show.TOOLBAR). Reads
+'     try CommandBars("Ribbon").Visible first, then Get.ToolBar. Both are
+'     best effort and act on the active window.
 '
 ' DIAGNOSTIC DURABILITY
 '   The failure accumulator is called FROM error handlers. Anything it can do
@@ -125,15 +139,19 @@ Option Private Module
 '                     buffer holds something other than the expected array
 '
 '   FailureCount is therefore authoritative. FailureList is best effort and can
-'   hold fewer entries than the count, but never silently: a list that could not
-'   be grown carries a truncation marker written into a slot that already
-'   exists, so no allocation is required to report that allocation failed.
+'   hold fewer entries than the count. When the list cannot be grown, a
+'   truncation marker overwrites its last existing entry instead of adding
+'   one, so the list never needs to grow to report that growth failed.
+'   Writing the marker still copies the list and composes the marker text, so
+'   it can fail under the same pressure; the list is then left as it was.
 '
 '   When the FIRST entry cannot be allocated, no slot exists to hold a marker.
 '   The list is then left Empty - never a partial array, and never whatever
-'   non-array value the buffer held - and the count still advances. When list
-'   capture was requested and the buffers were cleared on entry, as every
-'   public WithResult API does, the outputs therefore read:
+'   non-array value the buffer held - and the count still advances. A later
+'   entry in the same pass can start a new list, which then holds fewer
+'   entries than the count and no marker. When list capture was requested and
+'   the buffers were cleared on entry, as every public WithResult API does,
+'   the outputs therefore read:
 '
 '       FailureCount = 0, list Empty      no failure was recorded
 '       FailureCount > 0, list Empty      the first entry could not be
@@ -150,6 +168,10 @@ Option Private Module
 '   1.1.1
 '
 ' HISTORY
+'   2026-12-13 - Module header reviewed against the v1.1.3 behavior: the
+'                truncation marker copies the list, the quiet-scope caveats,
+'                logging, degraded entries and platform (#36). No behavior
+'                change.
 '   2026-11-14 - A failed first failure-list allocation leaves the list Empty
 '                instead of a non-array value. Added the
 '                UI_InternalInjectFailureListFirstAllocationFailure seam (#38).
@@ -163,7 +185,7 @@ Option Private Module
 '   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
 ' UPDATED
-'   2026-11-14
+'   2026-12-13
 '==============================================================================
 
 '------------------------------------------------------------------------------

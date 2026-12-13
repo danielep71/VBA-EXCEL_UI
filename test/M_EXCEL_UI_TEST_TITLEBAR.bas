@@ -23,11 +23,13 @@ Option Private Module
 '   Nothing at module level
 '
 ' BEHAVIOR
-'   - Test_EXCEL_UI_RunTitleBarOnly runs the title-bar pack, which
-'     executes the twelve title-bar cases and restores the host
-'   - Test_EXCEL_UI_RunTitleBarSdiIdentity runs the SDI identity cases:
-'     four title-bar cases of this module and two Ribbon cases of
-'     M_EXCEL_UI_TEST_SNAPSHOT
+'   - Test_EXCEL_UI_RunTitleBarOnly runs the title-bar pack, which calls the
+'     twelve title-bar cases directly and restores the host; it records no
+'     case inventory and is not release certification
+'   - Test_EXCEL_UI_RunTitleBarSdiIdentity, the TitleBarSdiIdentity
+'     certification unit, runs the six SDI identity cases through
+'     TST_CertRunCase: four title-bar cases of this module and two Ribbon
+'     cases of M_EXCEL_UI_TEST_SNAPSHOT
 '   - A case that changes a frame reads the frame's entry style first,
 '     drives the title-bar API under test, asserts, and puts the entry
 '     style back through the harness on every exit
@@ -41,8 +43,12 @@ Option Private Module
 '
 ' DEPENDENCIES
 '   - M_EXCEL_UI_TEST_HARNESS
-'   - M_EXCEL_UI_TEST_SNAPSHOT, for the Ribbon cases of the SDI identity
-'     runner
+'   - M_EXCEL_UI_TEST_CERTIFICATION, for TST_CertRunCase, whose dispatcher
+'     runs the SDI identity cases, the two Ribbon cases of
+'     M_EXCEL_UI_TEST_SNAPSHOT included
+'   - M_EXCEL_UI_TITLEBAR: the title-bar readers and writers and the
+'     UI_Internal* frame seams under test
+'   - M_EXCEL_UI: the public show, set, capture and restore entry points
 '
 ' NOTES
 '   None
@@ -51,8 +57,9 @@ Option Private Module
 '   - Test_EXCEL_UI_RunTitleBarOnly
 '   - Test_EXCEL_UI_RunTitleBarSdiIdentity
 '
-'   The cases are Public so that the regression pack in
-'   M_EXCEL_UI_TEST_CERTIFICATION can run them
+'   The cases are Public so that the case dispatcher in
+'   M_EXCEL_UI_TEST_CERTIFICATION can run them, for the regression pack and
+'   for Test_EXCEL_UI_RunTitleBarSdiIdentity
 '
 ' TEST SCOPE
 '   - hide / show round-trip
@@ -93,6 +100,13 @@ Option Private Module
 '   1.1.2
 '
 ' HISTORY
+'   2026-12-13 - Module header reviewed against the v1.1.3 behavior: how each
+'                runner runs its cases, the case dispatcher and the
+'                dependencies (#36). No behavior change.
+'   2026-11-27 - Test_EXCEL_UI_RunTitleBarSdiIdentity runs its cases through
+'                TST_CertRunCase, which records them during certification;
+'                Test_EXCEL_UI_RunTitleBarOnly states that it is not release
+'                certification (#42).
 '   2026-11-18 - Added the complete-caption cases: the read-side case, the
 '                partial-mask show case and the all-paths show case. The
 '                visibility checks in the SDI cases use the harness's
@@ -116,7 +130,7 @@ Option Private Module
 '                debt case.
 '
 ' UPDATED
-'   2026-11-18
+'   2026-12-13
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -497,6 +511,7 @@ Private Sub TST_RunTitleBarOnlyPack(ByVal CallerProc As String)
 '   - TST_Case_TitleBarStaleFrameEntryNotReused
 '   - TST_Case_TitleBarSameHwndGenerationReuse
 '   - TST_Case_TitleBarApiErrorCapture
+'   - TST_Case_ActiveFramePairRefusesMismatch
 '   - TST_RestoreTitleBarStyle
 '   - TST_RecordCleanupFailure
 '
