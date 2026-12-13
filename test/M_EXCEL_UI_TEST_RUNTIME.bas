@@ -94,6 +94,9 @@ Option Private Module
 '   1.1.2
 '
 ' HISTORY
+'   2026-12-13 - Added TST_Case_WithResult_ListPublishFailure: a FailureList
+'                that cannot take the list is counted, and the call returns
+'                (#276).
 '   2026-12-13 - Module header reviewed against the v1.1.3 behavior: the
 '                cases that call M_EXCEL_UI_RUNTIME directly, the handlers and
 '                the dependencies (#36). No behavior change.
@@ -1261,6 +1264,160 @@ Public Sub TST_Case_WithResult_InvalidVisibility()
 '------------------------------------------------------------------------------
         TST_Log "TST_Case_WithResult_InvalidVisibility", "PASS", _
             "Structured failure reporting for invalid UIVisibility behaved as expected"
+
+End Sub
+
+Public Sub TST_Case_WithResult_ListPublishFailure()
+
+'
+'------------------------------------------------------------------------------
+'                VERIFY A FAILURE LIST THAT CANNOT BE PUBLISHED
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Verify that UI_SetExcelUI_WithResult returns, and counts one more failure,
+'   when the caller's FailureList variable cannot take the list
+'
+' WHY THIS EXISTS
+'   The WithResult functions publish their list on the way out. Before #276 a
+'   copy that failed went to the error handler, which resumed at the same
+'   copy, so a scalar FailureList made the call loop without end. This case
+'   proves the call now returns and keeps FailureCount authoritative
+'
+' INPUTS
+'   None
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Calls UI_SetExcelUI_WithResult with Ribbon:=999 and a Variant
+'     FailureList, and keeps the count as the baseline.
+'   - Repeats the call with a String FailureList holding a sentinel. Asserts
+'     the result is False, the count is the baseline plus one, and the
+'     sentinel is unchanged.
+'   - Calls UI_SetExcelUI_WithResult with no element and an unallocated
+'     String() FailureList. Asserts the result agrees with the count: True
+'     with no failure, or False with one failure and the array still
+'     unallocated. Logs which of the two Excel produced.
+'
+' ERROR POLICY
+'   - Raises on assertion failure
+'
+' DEPENDENCIES
+'   - UI_SetExcelUI_WithResult
+'   - TST_DescribeResultBuffers
+'   - TST_Log
+'
+' NOTES
+'   The assertions raise TEST_ERR_BASE + 43 to + 47. No call writes to the
+'   host: Ribbon:=999 is rejected before any write, and the last call
+'   requests no element. A hang in this case is the defect of #276.
+'
+' HISTORY
+'   2026-12-13 - Added (#276).
+'
+' UPDATED
+'   2026-12-13
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_TEST_RUNTIME.TST_Case_WithResult_ListPublishFailure"
+
+    Const SENTINEL  As String = "caller value"
+
+    Dim OK              As Boolean  'Boolean success flag returned by the API
+    Dim BaselineCount   As Long     'Count recorded with a Variant list
+    Dim FailureCount    As Long     'Number of recorded failures
+    Dim VariantList     As Variant  'A list variable that can take the list
+    Dim ScalarList      As String   'A list variable that cannot take an array
+    Dim TypedList()     As String   'A list variable that may not take Empty
+    Dim TypedAllocated  As Boolean  'True when TypedList holds an array
+    Dim Probe           As Long     'Upper bound read to test the allocation
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+        TST_Log "TST_Case_WithResult_ListPublishFailure", "START", _
+            "Validating WithResult when FailureList cannot take the list"
+
+'------------------------------------------------------------------------------
+' RECORD THE BASELINE COUNT
+'------------------------------------------------------------------------------
+    'Count the failures of an invalid value with a list variable that works
+        OK = UI_SetExcelUI_WithResult( _
+            Ribbon:=999, _
+            FailureCount:=BaselineCount, _
+            FailureList:=VariantList)
+
+'------------------------------------------------------------------------------
+' PASS A SCALAR LIST
+'------------------------------------------------------------------------------
+    'Repeat the call with a String that cannot receive the array
+        ScalarList = SENTINEL
+        OK = UI_SetExcelUI_WithResult( _
+            Ribbon:=999, _
+            FailureCount:=FailureCount, _
+            FailureList:=ScalarList)
+
+    'Assert that the Boolean result reports failure
+        If OK Then
+            Err.Raise TEST_ERR_BASE + 43, PROC_NAME, _
+                "WithResult.ListPublishFailure scalar expected=False actual=True | count=" & _
+                CStr(FailureCount)
+        End If
+
+    'Assert that the copy that failed is counted once
+        If FailureCount <> BaselineCount + 1 Then
+            Err.Raise TEST_ERR_BASE + 44, PROC_NAME, _
+                "WithResult.ListPublishFailure scalar expected FailureCount=" & _
+                CStr(BaselineCount + 1) & " actual=" & CStr(FailureCount) & _
+                " | baseline " & TST_DescribeResultBuffers(BaselineCount, VariantList)
+        End If
+
+    'Assert that the caller's variable was left as it was
+        If ScalarList <> SENTINEL Then
+            Err.Raise TEST_ERR_BASE + 45, PROC_NAME, _
+                "WithResult.ListPublishFailure scalar expected=""" & SENTINEL & _
+                """ actual=""" & ScalarList & """"
+        End If
+
+'------------------------------------------------------------------------------
+' PASS A TYPED ARRAY LIST
+'------------------------------------------------------------------------------
+    'Request no element, so the only possible failure is the copy of Empty
+        OK = UI_SetExcelUI_WithResult( _
+            FailureCount:=FailureCount, _
+            FailureList:=TypedList)
+
+    'Find out whether the array was allocated by the call
+        On Error Resume Next
+        Probe = UBound(TypedList)
+        TypedAllocated = (Err.Number = 0)
+        Err.Clear
+        On Error GoTo 0
+
+    'Assert that the result agrees with the count
+        If OK <> (FailureCount = 0) Or FailureCount > 1 Then
+            Err.Raise TEST_ERR_BASE + 46, PROC_NAME, _
+                "WithResult.ListPublishFailure typed result=" & CStr(OK) & _
+                " count=" & CStr(FailureCount) & " expected True/0 or False/1"
+        End If
+
+    'Assert that a failed copy left the array as it was
+        If Not OK And TypedAllocated Then
+            Err.Raise TEST_ERR_BASE + 47, PROC_NAME, _
+                "WithResult.ListPublishFailure typed expected the array unallocated " & _
+                "after a failed copy; upper bound=" & CStr(Probe)
+        End If
+
+'------------------------------------------------------------------------------
+' LOG PASS
+'------------------------------------------------------------------------------
+        TST_Log "TST_Case_WithResult_ListPublishFailure", "PASS", _
+            "Scalar list counted as one failure; typed list: result=" & CStr(OK) & _
+            " count=" & CStr(FailureCount)
 
 End Sub
 

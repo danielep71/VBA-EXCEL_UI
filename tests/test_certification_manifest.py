@@ -42,7 +42,7 @@ class ManifestFileTests(unittest.TestCase):
         self.manifest = manifests.parse_manifest(MANIFEST.read_text(encoding="utf-8"))
 
     def test_this_repository_manifest_is_valid(self) -> None:
-        self.assertEqual(self.manifest.version, 2)
+        self.assertEqual(self.manifest.version, 3)
         self.assertEqual([unit.name for unit in self.manifest.units],
                          ["CertificationSelfTest", "OwnershipCleanupChecks", "RegressionPack", "SnapshotIdentity",
                           "TitleBarSdiIdentity", "AchievedStateVerification"])
