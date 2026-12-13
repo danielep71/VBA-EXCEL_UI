@@ -601,7 +601,10 @@ has no entry to replace, so the list stays `Empty` and the count still reports
 every failure. Neither case guarantees any
 diagnostic text when Excel runs out of memory; the count is the reliable signal.
 When you omit `FailureList`, no list is built, so an `Empty` variable then says
-nothing about allocation. Recording a failure never raises to the caller, because the accumulator runs inside error handlers
+nothing about allocation. Declare `FailureList` as `Variant`. A variable of
+another type that cannot take the list, such as a `String` or a `Long`, is left
+as it was: the call returns `False` and counts the list it could not deliver as
+one more failure. Recording a failure never raises to the caller, because the accumulator runs inside error handlers
 and a diagnostic that replaces the failure it was invoked to describe is worse
 than no diagnostic at all.
 
@@ -687,8 +690,8 @@ raise, with the failure in the error it carries.
 
 [`tools/certification-manifest.json`](tools/certification-manifest.json) is the
 release contract: the units, in the order a run executes them, and the
-mandatory cases of each, named by the procedure that runs them. Version 2 lists
-62 cases in six units. Two of them, `CertificationSelfTest` and
+mandatory cases of each, named by the procedure that runs them. Version 3 lists
+63 cases in six units. Two of them, `CertificationSelfTest` and
 `OwnershipCleanupChecks`, are isolated units: each calls certification itself,
 so each runs once before the live record opens, with no certification active,
 and is recorded afterwards. Their nested runs cannot reach the accounting of the

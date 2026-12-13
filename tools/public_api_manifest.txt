@@ -74,6 +74,7 @@ M_EXCEL_UI_RUNTIME	Sub	UI_RuntimeClearResultBuffer(ByRef FailureCount As Long, B
 M_EXCEL_UI_RUNTIME	Sub	UI_RuntimeEndQuietUpdate(ByVal OldScreenUpdating As Boolean, ByVal QuietModeChanged As Boolean)
 M_EXCEL_UI_RUNTIME	Sub	UI_RuntimeHandleFailure(ByVal ProcName As String, ByVal LogFailures As Boolean, ByRef Succeeded As Boolean, ByRef FailureCount As Long, ByRef FailureList As Variant, ByVal CaptureFailureList As Boolean, ByVal Stage As String, ByVal Detail As String)
 M_EXCEL_UI_RUNTIME	Sub	UI_RuntimeLogFailure(ByVal ProcName As String, ByVal Stage As String, ByVal Detail As String)
+M_EXCEL_UI_RUNTIME	Sub	UI_RuntimePublishFailureList(ByRef Target As Variant, ByRef Source As Variant, ByRef Succeeded As Boolean, ByRef FailureCount As Long)
 M_EXCEL_UI_SNAPSHOT	Function	UI_SnapshotCaptureCore(ByVal ProcName As String, ByVal LogFailures As Boolean, ByRef FailureCount As Long, ByRef FailureList As Variant, ByVal CaptureFailureList As Boolean) As Boolean
 M_EXCEL_UI_SNAPSHOT	Function	UI_SnapshotHasState() As Boolean
 M_EXCEL_UI_SNAPSHOT	Function	UI_SnapshotRestoreCore(ByVal ProcName As String, ByVal LogFailures As Boolean, ByRef FailureCount As Long, ByRef FailureList As Variant, ByVal CaptureFailureList As Boolean) As Boolean

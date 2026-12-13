@@ -70,6 +70,7 @@ Option Private Module
 '   Diagnostics and result buffers:
 '     - UI_RuntimeHandleFailure
 '     - UI_RuntimeClearResultBuffer
+'     - UI_RuntimePublishFailureList
 '     - UI_RuntimeBuildErrorText
 '     - UI_RuntimeBuildWindowLabel
 '     - UI_RuntimeLogFailure
@@ -168,6 +169,8 @@ Option Private Module
 '   1.1.1
 '
 ' HISTORY
+'   2026-12-13 - Added UI_RuntimePublishFailureList, which copies a failure
+'                list into the caller's argument without raising (#276).
 '   2026-12-13 - Module header reviewed against the v1.1.3 behavior: the
 '                truncation marker copies the list, the quiet-scope caveats,
 '                logging, degraded entries and platform (#36). No behavior
@@ -418,6 +421,102 @@ Public Sub UI_RuntimeClearResultBuffer( _
         If CaptureFailureList Then
             FailureList = Empty
         End If
+
+End Sub
+
+Public Sub UI_RuntimePublishFailureList( _
+    ByRef Target As Variant, _
+    ByRef Source As Variant, _
+    ByRef Succeeded As Boolean, _
+    ByRef FailureCount As Long)
+'
+'------------------------------------------------------------------------------
+'                           PUBLISH THE FAILURE LIST
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Copies an internal failure list into the caller's FailureList argument
+'   without ever raising.
+'
+' WHY THIS EXISTS
+'   The structured-result functions publish their list on the way out, where
+'   the error handler would send a failed copy straight back to the same
+'   copy. A caller can pass a variable that cannot hold the list: a scalar
+'   String or Long cannot receive an array, and a typed String() array cannot
+'   receive Empty. Copying here, under its own handler, ends that loop (#276).
+'
+' INPUTS
+'   Target
+'     ByRef. The caller's FailureList argument.
+'
+'   Source
+'     ByRef. The internal list: Empty or a 1-based String array. Read only.
+'
+'   Succeeded
+'     ByRef pass-level success flag. Set to False when the copy fails.
+'
+'   FailureCount
+'     ByRef running failure count. Incremented when the copy fails.
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Copies Source into Target.
+'   - When the copy fails, Target keeps whatever it held, Succeeded becomes
+'     False and FailureCount counts one more failure, so the count stays
+'     authoritative and the result does not claim a list the caller never
+'     received.
+'
+' ERROR POLICY
+'   - Does not raise, under any circumstances: every caller runs it from its
+'     exit path, after its own error handler.
+'
+' DEPENDENCIES
+'   None.
+'
+' NOTES
+'   The copy failure adds no entry: the list it would go into is the list
+'   that could not be delivered. A FailureList declared As Variant always
+'   receives the list.
+'
+' CALLED FROM
+'   - UI_SetExcelUI_WithResult
+'   - UI_CaptureExcelUIState_WithResult
+'   - UI_ResetExcelUIToSnapshot_WithResult
+'
+' HISTORY
+'   2026-12-13 - Added (#276).
+'
+' UPDATED
+'   2026-12-13
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+    'Keep every failure local; this procedure runs after the caller's handler
+        On Error Resume Next
+
+'------------------------------------------------------------------------------
+' PUBLISH LIST
+'------------------------------------------------------------------------------
+    'Copy the internal list into the caller's variable
+        Err.Clear
+        Target = Source
+
+    'Count a copy the caller's variable could not take
+        If Err.Number <> 0 Then
+            Err.Clear
+            Succeeded = False
+            FailureCount = FailureCount + 1
+        End If
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+    'Leave no error state behind for the caller
+        Err.Clear
+        On Error GoTo 0
 
 End Sub
 

@@ -179,6 +179,9 @@ Option Private Module
 '   1.1.2
 '
 ' HISTORY
+'   2026-12-13 - Registers, dispatches and runs
+'                TST_Case_WithResult_ListPublishFailure in the RegressionPack
+'                unit; manifest version 3 (#276).
 '   2026-12-13 - Module header reviewed against the v1.1.3 behavior: every
 '                public runner, the case-inventory rules, the self-test and
 '                ownership cases, the snapshot refusals and the production
@@ -1800,9 +1803,9 @@ Private Function TST_CertManifestCase( _
 ' BEHAVIOR
 '   - Clears UnitName and CaseId and sets the result to FALSE.
 '   - Looks Index up in a Select Case. Cases 1 and 2 are the two isolated
-'     units, 3 to 47 belong to the RegressionPack unit, 48 to the
-'     SnapshotIdentity unit, 49 to 54 to the TitleBarSdiIdentity unit and 55 to
-'     62 to the AchievedStateVerification unit.
+'     units, 3 to 48 belong to the RegressionPack unit, 49 to the
+'     SnapshotIdentity unit, 50 to 55 to the TitleBarSdiIdentity unit and 56 to
+'     63 to the AchievedStateVerification unit.
 '   - For a listed Index it sets UnitName and CaseId and returns TRUE. Any
 '     other Index leaves both empty and returns FALSE.
 '
@@ -1821,10 +1824,11 @@ Private Function TST_CertManifestCase( _
 '   - TST_CertLoadExpected
 '
 ' HISTORY
+'   2026-12-13 - Registers TST_Case_WithResult_ListPublishFailure (#276).
 '   2026-11-27 - Added (#42).
 '
 ' UPDATED
-'   2026-11-27
+'   2026-12-13
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -1878,209 +1882,213 @@ Private Function TST_CertManifestCase( _
 
             Case 11
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_TargetScope_ActiveWindow"
+                CaseId = "TST_Case_WithResult_ListPublishFailure"
 
             Case 12
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_TargetScope_ActiveWorkbookWindows"
+                CaseId = "TST_Case_TargetScope_ActiveWindow"
 
             Case 13
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_TargetScope_InvalidValue"
+                CaseId = "TST_Case_TargetScope_ActiveWorkbookWindows"
 
             Case 14
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_ScreenUpdatingPreserved"
+                CaseId = "TST_Case_TargetScope_InvalidValue"
 
             Case 15
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_FailureAccumulatorDegradesSafely"
+                CaseId = "TST_Case_ScreenUpdatingPreserved"
 
             Case 16
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_FirstFailureAllocationKeepsContract"
+                CaseId = "TST_Case_FailureAccumulatorDegradesSafely"
 
             Case 17
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_CertificationCleanupUsesBaseline"
+                CaseId = "TST_Case_FirstFailureAllocationKeepsContract"
 
             Case 18
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_CertBaselineMatchesUntouchedHost"
+                CaseId = "TST_Case_CertificationCleanupUsesBaseline"
 
             Case 19
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_CertCleanupDetectsLeakedAndReplacedWindows"
+                CaseId = "TST_Case_CertBaselineMatchesUntouchedHost"
 
             Case 20
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_CertCleanupDetectsPropertyDrift"
+                CaseId = "TST_Case_CertCleanupDetectsLeakedAndReplacedWindows"
 
             Case 21
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_CertCleanupDetectsTitleBarMismatch"
+                CaseId = "TST_Case_CertCleanupDetectsPropertyDrift"
 
             Case 22
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_CertCleanupHelperFailureIsFinding"
+                CaseId = "TST_Case_CertCleanupDetectsTitleBarMismatch"
 
             Case 23
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_CertCleanupReportsQuietUpdateResidue"
+                CaseId = "TST_Case_CertCleanupHelperFailureIsFinding"
 
             Case 24
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_CertRecordFailsClosed"
+                CaseId = "TST_Case_CertCleanupReportsQuietUpdateResidue"
 
             Case 25
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_CertInventoryDetectsDrift"
+                CaseId = "TST_Case_CertRecordFailsClosed"
 
             Case 26
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_SnapshotCaptureResultSuccess"
+                CaseId = "TST_Case_CertInventoryDetectsDrift"
 
             Case 27
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_SnapshotResetResultSuccess"
+                CaseId = "TST_Case_SnapshotCaptureResultSuccess"
 
             Case 28
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_SnapshotResetResultNoSnapshot"
+                CaseId = "TST_Case_SnapshotResetResultSuccess"
 
             Case 29
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_SnapshotCapturePartialApplicationRead"
+                CaseId = "TST_Case_SnapshotResetResultNoSnapshot"
 
             Case 30
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_SnapshotLifecycle"
+                CaseId = "TST_Case_SnapshotCapturePartialApplicationRead"
 
             Case 31
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_ResetWithoutSnapshot_NoOp"
+                CaseId = "TST_Case_SnapshotLifecycle"
 
             Case 32
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_DestructiveRunnersPreserveCallerSnapshot"
+                CaseId = "TST_Case_ResetWithoutSnapshot_NoOp"
 
             Case 33
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_CertUnitIsolatesCaptureFailure"
+                CaseId = "TST_Case_DestructiveRunnersPreserveCallerSnapshot"
 
             Case 34
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_QuietScopeOwnershipIsVerified"
+                CaseId = "TST_Case_CertUnitIsolatesCaptureFailure"
 
             Case 35
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_ConvenienceWrappers"
+                CaseId = "TST_Case_QuietScopeOwnershipIsVerified"
 
             Case 36
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_TitleBarRoundTrip"
+                CaseId = "TST_Case_ConvenienceWrappers"
 
             Case 37
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_TitleBarOwnedBitPreservation"
+                CaseId = "TST_Case_TitleBarRoundTrip"
 
             Case 38
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_TitleBarShowRecoversWithoutBaseline"
+                CaseId = "TST_Case_TitleBarOwnedBitPreservation"
 
             Case 39
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_TitleBarShowRejectsCaptionlessBaseline"
+                CaseId = "TST_Case_TitleBarShowRecoversWithoutBaseline"
 
             Case 40
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_TitleBarVisibilityRequiresCompleteCaption"
+                CaseId = "TST_Case_TitleBarShowRejectsCaptionlessBaseline"
 
             Case 41
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_TitleBarShowRejectsPartialCaptionBaseline"
+                CaseId = "TST_Case_TitleBarVisibilityRequiresCompleteCaption"
 
             Case 42
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_TitleBarShowPublicPaths"
+                CaseId = "TST_Case_TitleBarShowRejectsPartialCaptionBaseline"
 
             Case 43
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_TitleBarFrameRefreshDebtRetried"
+                CaseId = "TST_Case_TitleBarShowPublicPaths"
 
             Case 44
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_TitleBarStaleFrameEntryNotReused"
+                CaseId = "TST_Case_TitleBarFrameRefreshDebtRetried"
 
             Case 45
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_TitleBarSameHwndGenerationReuse"
+                CaseId = "TST_Case_TitleBarStaleFrameEntryNotReused"
 
             Case 46
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_ActiveFramePairRefusesMismatch"
+                CaseId = "TST_Case_TitleBarSameHwndGenerationReuse"
 
             Case 47
                 UnitName = "RegressionPack"
-                CaseId = "TST_Case_TitleBarApiErrorCapture"
+                CaseId = "TST_Case_ActiveFramePairRefusesMismatch"
 
             Case 48
+                UnitName = "RegressionPack"
+                CaseId = "TST_Case_TitleBarApiErrorCapture"
+
+            Case 49
                 UnitName = "SnapshotIdentity"
                 CaseId = "Test_EXCEL_UI_RunSnapshotIdentity"
 
-            Case 49
+            Case 50
                 UnitName = "TitleBarSdiIdentity"
                 CaseId = "TST_Case_TitleBarSdiRestoreTargetsCapturedFrame"
 
-            Case 50
+            Case 51
                 UnitName = "TitleBarSdiIdentity"
                 CaseId = "TST_Case_TitleBarCapturedFrameClosedIsReported"
 
-            Case 51
+            Case 52
                 UnitName = "TitleBarSdiIdentity"
                 CaseId = "TST_Case_RibbonRestoreRefusesOtherActiveWindow"
 
-            Case 52
+            Case 53
                 UnitName = "TitleBarSdiIdentity"
                 CaseId = "TST_Case_RibbonRestoreRefusesClosedWindow"
 
-            Case 53
+            Case 54
                 UnitName = "TitleBarSdiIdentity"
                 CaseId = "TST_Case_TitleBarPairRefusalLeavesFrameUntouched"
 
-            Case 54
+            Case 55
                 UnitName = "TitleBarSdiIdentity"
                 CaseId = "TST_Case_TitleBarClosedFrameReopenedIsRefused"
 
-            Case 55
+            Case 56
                 UnitName = "AchievedStateVerification"
                 CaseId = "TST_Case_AchievedAppLevelState"
 
-            Case 56
+            Case 57
                 UnitName = "AchievedStateVerification"
                 CaseId = "TST_Case_AchievedWindowStateAllWindows"
 
-            Case 57
+            Case 58
                 UnitName = "AchievedStateVerification"
                 CaseId = "TST_Case_AchievedWindowStateActiveWindow"
 
-            Case 58
+            Case 59
                 UnitName = "AchievedStateVerification"
                 CaseId = "TST_Case_AchievedWindowStateActiveWorkbookWindows"
 
-            Case 59
+            Case 60
                 UnitName = "AchievedStateVerification"
                 CaseId = "TST_Case_AchievedTitleBarFrameState"
 
-            Case 60
+            Case 61
                 UnitName = "AchievedStateVerification"
                 CaseId = "TST_Case_AchievedRibbonOwningWindow"
 
-            Case 61
+            Case 62
                 UnitName = "AchievedStateVerification"
                 CaseId = "TST_Case_AchievedOutcomesAreDistinct"
 
-            Case 62
+            Case 63
                 UnitName = "AchievedStateVerification"
                 CaseId = "TST_Case_AchievedMismatchFailsTheUnit"
 
@@ -2289,6 +2297,9 @@ Private Sub TST_CertDispatchCase( _
 
             Case "TST_Case_WithResult_InvalidVisibility"
                 TST_Case_WithResult_InvalidVisibility
+
+            Case "TST_Case_WithResult_ListPublishFailure"
+                TST_Case_WithResult_ListPublishFailure
 
             Case "TST_Case_TargetScope_ActiveWindow"
                 TST_Case_TargetScope_ActiveWindow
@@ -6232,6 +6243,9 @@ Private Sub TST_RunRegressionPack( _
 
     'Run the structured-result invalid-visibility failure case
         TST_CertRunCase "TST_Case_WithResult_InvalidVisibility", IncludeTitleBarTests
+
+    'Run the structured-result case with a FailureList that cannot take the list
+        TST_CertRunCase "TST_Case_WithResult_ListPublishFailure", IncludeTitleBarTests
 
     'Run active-window targeting
         TST_CertRunCase "TST_Case_TargetScope_ActiveWindow", IncludeTitleBarTests
