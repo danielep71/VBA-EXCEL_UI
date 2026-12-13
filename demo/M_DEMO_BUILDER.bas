@@ -18,12 +18,11 @@ Option Private Module
 '     - title / subtitle bands
 '     - section headers
 '     - label and input formatting
-'     - output formatting
 '     - borders
 '     - named ranges
 '     - validation lists
 '     - helper-list storage
-'     - placeholder DEMO buttons
+'     - shape buttons and their action macros
 '     - reading and writing Forms and ActiveX check boxes
 '
 '   Centralizing that logic in one module keeps DEMO-sheet construction:
@@ -40,7 +39,9 @@ Option Private Module
 ' BEHAVIOR
 '   - Runs nothing at load time; every routine is a procedure that demo code
 '     calls, apart from the cleanup probe routines, which only
-'     M_DEMO_CLEANUP_TESTS calls
+'     M_DEMO_CLEANUP_TESTS calls. Its only module-level state is the cleanup
+'     probe: the armed flag, the hit counter of each probe site and the armed
+'     fault bits
 '   - Groups the helpers by job:
 '       * sheet lifecycle: DEMO_Sheet_BuildTemplate, DEMO_Sheet_Reset and
 '         the helpers they share
@@ -50,47 +51,78 @@ Option Private Module
 '       * shape buttons (DEMO_Btn_*) and Forms / ActiveX check boxes
 '         (DEMO_CB_*)
 '       * the cleanup probe and its one-shot fault suppliers
-'   - The only state the code reads or writes is the cleanup probe: the armed
-'     flag, the hit counter of each probe site and the armed fault bits
 '
 ' ERROR POLICY
 '   - Build, format, validation, button and check-box builder helpers
 '     raise errors normally, as vbObjectError + 2xxx with the procedure name as
 '     the source
-'   - DEMO_Sheet_BuildTemplate, DEMO_Sheet_Reset and DEMO_FastMode_Begin run one
-'     cleanup pass and then re-raise the original error; a failed cleanup step
-'     is appended to its description as a "Cleanup failure: " line
+'   - DEMO_Sheet_BuildTemplate, DEMO_Sheet_Reset and DEMO_FastMode_Begin run
+'     one cleanup pass and then re-raise the original error; a failed cleanup
+'     step is appended to its description as a "Cleanup failure: " line
 '   - DEMO_FastMode_End raises after trying every restoration; the cleanup
 '     helpers (DEMO_FastMode_Restore, DEMO_Sheet_DeleteOwned,
 '     DEMO_Sheet_ReadActive, DEMO_Sheet_ActivateEntry,
 '     DEMO_FastMode_EndPreservingError), DEMO_CB_TryGetState and
 '     DEMO_CB_TrySetState do not raise
-'   - DEMO_Btn_PlayFeedback suppresses any error from DEMO_Btn_Click
+'   - DEMO_Btn_PlayFeedback suppresses any error from DEMO_Btn_Click; a
+'     failure after the pressed effect leaves the button pressed (#22)
 '
 ' DEPENDENCIES
-'   - Excel object model: Application, Workbook, Worksheet, Range, Shape,
-'     ListObject, CheckBox and OLEObject
+'   - Excel object model: Application, Window (ActiveWindow), Workbook,
+'     Worksheet, Range, Name, Validation, Shape, ListObject, CheckBox and
+'     OLEObject
+'   - VBA CallByName (ActiveX check-box Value), Timer and DoEvents
 '   - Office shape and state constants (MsoTriState, msoShapeRoundedRectangle
 '     and the like)
 '   - No other project module and no WinAPI declaration
 '   - M_DEMO_CLEANUP_TESTS calls the DEMO_InternalCleanupProbe* routines and
-'     mirrors the probe-site, fault-bit and fast-mode-bit constants
+'     mirrors the probe-site, fault-bit and fast-mode-bit constants and the
+'     injected-fault error numbers, sources and descriptions
 '
 ' NOTES
-'   - Option Private Module keeps the public routines out of other VBA projects
-'   - Members that only this module calls are Private; COLOR_BUTTON stays
-'     Public because it is the default FillColor of the Public DEMO_Btn_Add
+'   - Option Private Module keeps the public routines out of other VBA
+'     projects
+'   - Members that only this module calls are Private. Two members stay
+'     Public only because a Public signature uses them: COLOR_BUTTON, the
+'     default FillColor of DEMO_Btn_Add, and DEMOInputValidationKind, the
+'     ValidationKind type of DEMO_Write_NamedInputRow
 '   - The injected-fault error numbers are vbObjectError + 2190 to + 2196; the
 '     probe and the fault suppliers do nothing until
 '     DEMO_InternalCleanupProbeBegin arms them
+'   - Control, name and validation replacement is not transactional: a
+'     failure part-way leaves what was already built, and a suppressed
+'     delete does not tell a missing object from a failed delete (#22)
+'
+' PUBLIC SURFACE
+'   Called by M_EXCEL_UI_DEMO:
+'     - DEMO_Sheet_BuildTemplate
+'     - DEMO_FastMode_Begin and DEMO_FastMode_EndPreservingError, with the
+'       tDEMOFastModeState type
+'     - DEMO_Prepare_LabeledInputSection, DEMO_Write_NamedInputRow,
+'       DEMO_Write_BandHeader and DEMO_Set_RangeBorder
+'     - DEMO_Btn_Add, DEMO_Btn_AddGrid, DEMO_Btn_Macro and
+'       DEMO_Btn_PlayFeedback
+'     - DEMO_CB_AddForms, DEMO_CB_TryGetState and DEMO_CB_TrySetState
+'
+'   Called by M_DEMO_CLEANUP_TESTS only:
+'     - DEMO_Sheet_Reset and DEMO_FastMode_End
+'     - DEMO_InternalCleanupProbeBegin, DEMO_InternalCleanupProbeCount and
+'       DEMO_InternalCleanupProbeEnd
+'
+'   Public for a Public signature:
+'     - COLOR_BUTTON
+'     - DEMOInputValidationKind
 '
 ' DESIGN
-'   - This module is workbook-oriented and defaults to ThisWorkbook for build
-'     operations unless a workbook is explicitly passed by the caller.
+'   - DEMO_Sheet_BuildTemplate defaults to ThisWorkbook when no workbook is
+'     passed. DEMO_Write_NamedInputRow's Boolean list is always built in
+'     ThisWorkbook, and DEMO_Btn_Add qualifies OnAction with ThisWorkbook's
+'     name, without doubling an apostrophe in it (#22)
 '   - Formatting helpers are kept generic enough to be reusable outside one
 '     specific DEMO sheet.
-'   - Button creation supports an optional action macro so the helper is not
-'     hard-wired to one single placeholder routine.
+'   - DEMO_Btn_Add assigns an optional action macro; a blank one leaves the
+'     button with no macro. Button-grid specifications name their macros
+'     through DEMO_Btn_Macro, so the static call checker resolves them
 '   - Fast-mode helpers centralize temporary Application-state changes used
 '     during sheet-building operations. They own five settings only:
 '     ScreenUpdating, EnableEvents, DisplayAlerts, Calculation and Cursor.
@@ -106,6 +138,10 @@ Option Private Module
 '   1.1.0
 '
 ' HISTORY
+'   2026-12-13 - Module header reviewed against the v1.1.3 behavior: the
+'                removed output formatting and placeholder routine, the #22
+'                limitations, the dependencies, and a PUBLIC SURFACE section
+'                that justifies each Public member (#36). No behavior change.
 '   2026-12-10 - DEMO_Btn_Macro names a button-grid action macro, so the
 '                static call checker resolves it (#227).
 '   2026-12-08 - Removed DEMO_Format_OutputCell, DEMO_Apply_BoolValidation,
@@ -137,7 +173,7 @@ Option Private Module
 '   2026-09-10 - Single-pass demo cleanup and owned protection restoration.
 '
 ' UPDATED
-'   2026-12-10
+'   2026-12-13
 '==============================================================================
 
 '------------------------------------------------------------------------------

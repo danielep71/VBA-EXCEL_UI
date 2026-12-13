@@ -12,9 +12,10 @@ Option Private Module
 '   identities, and the best-effort capture and restoration passes.
 '
 ' WHY THIS EXISTS
-'   Snapshot state has a lifecycle of its own, independent of the public facade.
-'   It is created by a capture, consumed by a restore, invalidated by a project
-'   reset, and it holds live COM references for as long as it exists.
+'   Snapshot state has a lifecycle of its own, independent of the public
+'   facade. It is created by a capture, consumed by a restore, invalidated by
+'   a project reset, and it holds live COM references for as long as it
+'   exists.
 '
 '   Isolating that subsystem keeps M_EXCEL_UI focused on API compatibility and
 '   general UI application logic, and keeps all the mutable state that survives
@@ -32,8 +33,12 @@ Option Private Module
 '     with its handle and Window, and each window's retained object with its
 '     managed properties, each value behind a Known flag.
 '   - Restore writes only Known values. It resolves each captured Window by
-'     its retained object, checks that it still responds, and refuses the
-'     Ribbon and the title bar unless the captured owner is still the live one.
+'     its retained object and checks that it still responds. It writes the
+'     title bar only while the retained frame Window still reports the
+'     captured hWnd, and the Ribbon only while its retained Window is open,
+'     still reports the captured hWnd and is the active window. Otherwise it
+'     reports a TitleBar or Ribbon failure, writes nothing and activates
+'     nothing.
 '   - Both passes continue after an element-level failure and report it
 '     through M_EXCEL_UI_RUNTIME.
 '   - Clear releases every retained Window reference and resets all state.
@@ -48,15 +53,17 @@ Option Private Module
 '   - No user-interface message is displayed.
 '
 ' DEPENDENCIES
-'   - M_EXCEL_UI_RUNTIME  shared host operations, result buffers, diagnostics
-'   - M_EXCEL_UI_TITLEBAR title-bar capture and restoration
+'   - M_EXCEL_UI_RUNTIME  shared host operations, Ribbon read and write,
+'                         quiet-update scope, result buffers, diagnostics
+'   - M_EXCEL_UI_TITLEBAR active-frame pair, frame liveness probe, and
+'                         title-bar read and write for an explicit hWnd
 '
 ' NOTES
 '   - The parallel label array is diagnostic only and never participates in
 '     identity matching. The same is true of the title-bar label.
 '   - Restoration order is title bar, Ribbon, application-level properties,
-'     then window-level properties, which is the reverse of the order in which
-'     they visibly settle.
+'     then window-level properties. Capture order is application-level
+'     properties, Ribbon, title bar, then windows.
 '
 ' INTERNAL SURFACE
 '   - UI_SnapshotCaptureCore
@@ -65,8 +72,11 @@ Option Private Module
 '   - UI_SnapshotClear
 '
 ' IDENTITY MODEL
-'   Window state is keyed by the captured Window OBJECT, never by its position
-'   in Application.Windows and never by caption, workbook name or hWnd.
+'   Per-window property state (Headings, Workbook Tabs, Gridlines) is keyed
+'   by the captured Window OBJECT, never by its position in
+'   Application.Windows and never by caption, workbook name or hWnd. The
+'   title bar and the Ribbon pair that object with its Window.hWnd; see their
+'   sections below.
 '
 '   Re-enumerating Application.Windows can return a different COM wrapper for
 '   the same live window, so comparing a fresh wrapper with the retained one
@@ -83,15 +93,15 @@ Option Private Module
 '                         index
 '
 ' TITLE-BAR IDENTITY MODEL
-'   The title bar is not a Window property. It lives on the top-level operating
-'   system window, and under the Single Document Interface each workbook window
-'   has one of its own. Application.Hwnd reports whichever of those is ACTIVE at
-'   the moment it is read.
+'   The title bar is not a Window property. It lives on the top-level
+'   operating system window, and under the Single Document Interface each
+'   workbook window has one of its own. Application.Hwnd reports whichever
+'   of those is ACTIVE at the moment it is read.
 '
 '   A snapshot that stored only a Boolean and re-read Application.Hwnd on
-'   restore could therefore apply one window's captured frame to another, and
-'   would report success while doing so. The frame is consequently captured with
-'   its identity:
+'   restore could therefore apply one window's captured frame to another,
+'   and would report success while doing so. The frame is consequently
+'   captured with its identity:
 '
 '       Hwnd    the top-level window the Boolean was read from
 '       Window  the Excel Window that owned that frame at capture time
@@ -127,11 +137,13 @@ Option Private Module
 '   the retained Window object proves that the handle still names the captured
 '   window: its Window.hWnd must still equal the captured handle.
 '
-'   Restore applies the value only while the active window's handle is the
-'   captured one. When the captured window has closed, or another window is active,
-'   restore reports a Ribbon failure and writes nothing. It never activates the
-'   captured window to complete the restore: activation moves focus and fires
-'   workbook events, which is a separate, opt-in behavior (#44).
+'   Restore applies the value only while the retained Window still responds,
+'   still reports the captured handle, and Application.ActiveWindow reports
+'   that handle too. When the captured window has closed, its handle has
+'   changed, or another window is active, restore reports a Ribbon failure and
+'   writes nothing. It never activates the captured window to complete the
+'   restore: activation moves focus and fires workbook events, which is a
+'   separate, opt-in behavior (#44).
 '
 ' DESIGN PRINCIPLES
 '   - Capture replaces any prior snapshot outright; snapshots do not merge.
@@ -145,14 +157,15 @@ Option Private Module
 '   - Restore retains the snapshot afterwards, so it can be replayed.
 '
 ' STATE LIFETIME
-'   The snapshot lives in module memory only. It is lost when Excel closes, when
-'   the host workbook or add-in unloads, when the VBA project is reset, and when
-'   code editing resets project state. It is not durable recovery across
-'   sessions.
+'   The snapshot lives in module memory only. It is lost when Excel closes,
+'   when the host workbook or add-in unloads, when the VBA project is reset,
+'   and when code editing resets project state. It is not durable recovery
+'   across sessions.
 '
-'   While it exists it retains live Window references, including one for the
-'   captured title-bar frame. Callers that open and close many workbooks should
-'   clear the snapshot when it is no longer needed.
+'   While it exists it retains live Window references: one per captured
+'   window, the Ribbon owner and the title-bar frame owner. Callers that open
+'   and close many workbooks should clear the snapshot when it is no longer
+'   needed.
 '
 ' AUTHOR
 '   Daniele Penza
@@ -161,6 +174,12 @@ Option Private Module
 '   1.1.1
 '
 ' HISTORY
+'   2026-12-13 - Module header reviewed against the v1.1.3 behavior: Ribbon
+'                and title-bar restore conditions, per-window identity, the
+'                retained references and dependencies (#36). No behavior
+'                change.
+'   2026-11-06 - Ribbon owner identified by Window.hWnd instead of Is, which
+'                rejects the same window on a real host (#23).
 '   2026-11-06 - Header and comments aligned with the code (#114).
 '   2026-11-03 - Ribbon captured with the Window it was read from; restore
 '                refuses, without activating anything, unless that Window is
@@ -176,7 +195,7 @@ Option Private Module
 '                for Status Bar, Scroll Bars and Formula Bar.
 '
 ' UPDATED
-'   2026-11-06
+'   2026-12-13
 '==============================================================================
 
 '------------------------------------------------------------------------------

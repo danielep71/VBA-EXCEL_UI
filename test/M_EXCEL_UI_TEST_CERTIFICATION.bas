@@ -32,16 +32,17 @@ Option Private Module
 '   - TST_CertRunCase and TST_CertDispatchCase run one case by its stable
 '     identifier, and record its start and one terminal status while
 '     certification is active.
-'   - The other TST_Cert* procedures capture the host baseline, compare the exit
-'     state with it, run and record the units, and hold the case manifest.
+'   - The other TST_Cert* procedures capture the host baseline, compare the
+'     exit state with it, run and record the units, and hold the case
+'     manifest.
 '   - The TST_Case_* procedures and their TST_CertCheck* helpers check the
 '     certification machinery itself.
 '
 ' ERROR POLICY
-'   - The runners raise after cleanup: release certification once, at the end,
-'     when the verdict is not PASS | COMPLETE, with the verdict and the findings
-'     in the error; the packs after restoration, on a failed assertion, an
-'     unexpected error or an incomplete restoration.
+'   - The runners raise after cleanup: release certification once, at the
+'     end, when the verdict is not PASS | COMPLETE, with the verdict and the
+'     findings in the error; the packs after restoration, on a failed
+'     assertion, an unexpected error or an incomplete restoration.
 '   - The capture, comparison and recording procedures do not raise: a failure
 '     is a finding, or flags the record, which forces FAIL | INCOMPLETE.
 '
@@ -51,6 +52,11 @@ Option Private Module
 '   - M_EXCEL_UI_TEST_SNAPSHOT
 '   - M_EXCEL_UI_TEST_TITLEBAR
 '   - M_EXCEL_UI_TEST_ACHIEVED
+'   - M_EXCEL_UI: the public API under test
+'   - M_EXCEL_UI_RUNTIME: UI_InternalInjectQuietUpdateFault,
+'     UI_RuntimeBeginQuietUpdate and UI_RuntimeEndQuietUpdate
+'   - M_EXCEL_UI_TITLEBAR: UI_InternalInjectFramePairFault and
+'     UI_InternalTryReadFrameState
 '
 ' NOTES
 '   The runners are destructive: they create and close temporary workbooks and
@@ -70,6 +76,27 @@ Option Private Module
 '     tools\Check-EXCEL_UI.ps1 calls it
 '
 ' TEST SCOPE
+'   Public runners
+'     - Test_EXCEL_UI_RunReleaseCertification: release certification, the
+'       six units below in one pass, with the case inventory and evidence
+'     - Test_EXCEL_UI_RunCertificationSelfTest: the CertificationSelfTest
+'       unit; a failure inside certification reaches its caller
+'     - Test_EXCEL_UI_RunOwnershipCleanupChecks: the OwnershipCleanupChecks
+'       unit; runner-owned snapshots are released and failures survive
+'     - Test_EXCEL_UI_RunSnapshotIdentity (M_EXCEL_UI_TEST_SNAPSHOT): the
+'       SnapshotIdentity unit
+'     - Test_EXCEL_UI_RunTitleBarSdiIdentity (M_EXCEL_UI_TEST_TITLEBAR): the
+'       TitleBarSdiIdentity unit, its six cases through TST_CertRunCase
+'     - Test_EXCEL_UI_RunAchievedStateVerification (M_EXCEL_UI_TEST_ACHIEVED):
+'       the AchievedStateVerification unit, its eight cases through
+'       TST_CertRunCase
+'     - Test_EXCEL_UI_RunAll and Test_EXCEL_UI_RunCore: interactive; the
+'       regression pack with and without the title-bar cases
+'     - Test_EXCEL_UI_RunTitleBarOnly (M_EXCEL_UI_TEST_TITLEBAR): interactive;
+'       the twelve title-bar cases of the pack
+'     - Test_EXCEL_UI_RunRibbonSdiProbe (M_EXCEL_UI_TEST_SNAPSHOT):
+'       interactive; a characterization that asserts nothing
+'
 '   Release certification units, in the order tools/certification-manifest.json
 '   lists them
 '     - CertificationSelfTest and OwnershipCleanupChecks: isolated units. Each
@@ -87,14 +114,19 @@ Option Private Module
 '       through TST_CertRunCase, which records its start and its one terminal
 '       status under its identifier
 '     - TST_CertManifestCase registers the manifest, TST_CertDispatchCase runs
-'       each case, and the static gate holds the two, the call sites and
-'       tools/certification-manifest.json to each other
+'       each case, and tools/certification_manifest.py, run by
+'       tools/verify.py, holds the two, the call sites and
+'       tools/certification-manifest.json to each other; every TST_Case_
+'       procedure and every public Test_EXCEL_UI_ runner must be classified
+'       in the manifest
+'     - TEST_CERT_MANIFEST_VERSION in the harness, manifest_version and the
+'       manifestVersion of the evidence must be equal
 '     - at the end of the run the expected cases are compared with the cases
 '       that ran; a missing, duplicate, unexpected or result-less case gives
 '       FAIL | INCOMPLETE however many assertions passed
-'     - the public interactive runners (RunAll, RunCore, RunTitleBarOnly,
-'       RunRibbonSdiProbe) stay usable and record no inventory; they are not
-'       release certification
+'     - the interactive runners (Test_EXCEL_UI_RunAll, Test_EXCEL_UI_RunCore,
+'       Test_EXCEL_UI_RunTitleBarOnly and Test_EXCEL_UI_RunRibbonSdiProbe)
+'       record no inventory; they are not release certification
 '
 '   Certification and ownership cases
 '     - the cleanup verdict compares the host with a baseline of its entry
@@ -106,9 +138,20 @@ Option Private Module
 '       failed quiet-update readback are each reported as a finding
 '     - a forced cleanup failure fails the outer certification call, with its
 '       verdict and findings in the error it raises
+'     - the self-test makes certification reject its precondition and asserts
+'       that the error number and description reach the caller
+'     - the ownership checks show that a runner-owned snapshot, and the
+'       identity runner's temporary window, are released on every exit with
+'       the failure preserved (cases A to D), and run the real certification
+'       call under one-shot run faults: a forced cleanup failure, a failed
+'       unit, an inventory gap and a change left by an isolated unit each
+'       fail the outer call with the verdict and findings in its error
+'       (cases E to H)
 '     - a unit that fails after a capture reports the failure list it
 '       asserted on and leaves no snapshot for the next unit
-'     - every destructive public runner refuses a caller-owned snapshot
+'     - the four destructive runners that capture a snapshot of their own
+'       (the self-test, the Ribbon probe, snapshot identity and SDI title-bar
+'       identity) refuse a caller-owned snapshot and leave it restorable
 '     - a certification record that cannot store an entry, or whose
 '       buffers disagree with its counts, gives FAIL | INCOMPLETE evidence
 '       that names the recording failure, and a reset starts clean
@@ -120,8 +163,10 @@ Option Private Module
 '   - Certification captures its own baseline on entry, held in a local
 '     variable and independent of the snapshot subsystem, and judges the exit
 '     state against it. Every difference is a finding in the run's record
-'   - A pre-existing explicit EXCEL_UI snapshot is left untouched by skipping
-'     the snapshot-destructive lifecycle cases
+'   - The packs leave a pre-existing explicit EXCEL_UI snapshot untouched by
+'     skipping the snapshot-destructive lifecycle cases, and record the skip,
+'     which fails a certification run. Certification itself refuses to start
+'     while an explicit snapshot exists
 '   - The packs put the entry frame style back through the harness WinAPI
 '     helpers, never through the API under test, and fail when they cannot
 '   - Certification releases a snapshot a unit left behind before the next
@@ -134,6 +179,10 @@ Option Private Module
 '   1.1.2
 '
 ' HISTORY
+'   2026-12-13 - Module header reviewed against the v1.1.3 behavior: every
+'                public runner, the case-inventory rules, the self-test and
+'                ownership cases, the snapshot refusals and the production
+'                dependencies (#36). No behavior change.
 '   2026-12-11 - Certification names its run in the JSON evidence with the
 '                identifier tools\Certify-EXCEL_UI.ps1 hands over (#46).
 '   2026-11-28 - Certification runs the AchievedStateVerification unit, and the
@@ -168,7 +217,7 @@ Option Private Module
 '   2026-08-19 - Added the certification runner.
 '
 ' UPDATED
-'   2026-12-11
+'   2026-12-13
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -597,9 +646,11 @@ Public Sub Test_EXCEL_UI_RunReleaseCertification()
 '   A one-shot run fault, armed only by Test_EXCEL_UI_RunOwnershipCleanupChecks,
 '   changes what the run does, and writes no evidence file, so that each way
 '   the call can fail is seen to fail it: a forced cleanup failure (no unit
-'   runs and the status bar is inverted), a forced failed unit, and a forced
-'   gap in the case inventory. A faulted run expects a synthetic inventory in
-'   place of the manifest and runs no isolated unit.
+'   runs and the status bar is inverted), a forced failed unit, a forced gap
+'   in the case inventory, and a synthetic isolated unit that leaves a change
+'   behind. A faulted run expects a synthetic inventory in place of the
+'   manifest; only the isolated-unit fault runs an isolated unit, the
+'   synthetic one in place of the real ones.
 '
 '   The isolated units run with no certification active, so each may call
 '   certification itself. Their outcome is held in local variables, because
@@ -5066,6 +5117,7 @@ Public Sub Test_EXCEL_UI_RunOwnershipCleanupChecks()
 '   - Test_EXCEL_UI_RunCertificationSelfTest
 '   - Test_EXCEL_UI_RunSnapshotIdentity
 '   - Test_EXCEL_UI_RunReleaseCertification
+'   - TST_AssertRefusal, TST_AssertTrue and TST_AssertSnapshotAvailability
 '
 ' NOTES
 '   Deliberately not a case of TST_RunRegressionPack. The self-test calls
@@ -5861,6 +5913,7 @@ Public Function TST_RunRunnerWithLog( _
 '   - Test_EXCEL_UI_RunAll, Test_EXCEL_UI_RunCore,
 '     Test_EXCEL_UI_RunTitleBarOnly, Test_EXCEL_UI_RunSnapshotIdentity,
 '     Test_EXCEL_UI_RunTitleBarSdiIdentity,
+'     Test_EXCEL_UI_RunAchievedStateVerification,
 '     Test_EXCEL_UI_RunCertificationSelfTest,
 '     Test_EXCEL_UI_RunOwnershipCleanupChecks and
 '     Test_EXCEL_UI_RunRibbonSdiProbe, the runners it dispatches

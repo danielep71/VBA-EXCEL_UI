@@ -13,7 +13,8 @@ Option Explicit
 '   helpers (#73), for the layout validation and owned-sheet cleanup of
 '   DEMO_Sheet_BuildTemplate (#74), and for the page-break handling of both
 '   procedures (#187). Its page-break scenarios report a host that cannot lay
-'   out a sheet as a skip, not as a failure (#199).
+'   out a sheet as a skip, not as a failure (#199). It also holds the entry
+'   points tools\Check-EXCEL_UI.ps1 runs through Application.Run (#197).
 '
 ' WHY THIS EXISTS
 '   The demo-cleanup source fixtures in tools/ check the shape of the cleanup
@@ -33,9 +34,10 @@ Option Explicit
 '
 ' BEHAVIOR
 '   - Demo_Test_RunCleanupChecks creates a temporary workbook and runs
-'     scenarios S01 to S49 in order, each in its own DEMO_CT_ procedure
+'     scenarios S01 to S49 in order through DEMO_CT_ scenario procedures;
+'     scenarios of one kind share a procedure and differ in its arguments
 '   - A scenario arms the M_DEMO_BUILDER cleanup probe or fault seam it needs,
-'     makes one call and records its checks through DEMO_CT_Check
+'     makes the calls under test and records its checks through DEMO_CT_Check
 '   - DEMO_CT_Print sends every line to the Immediate window and, while
 '     Demo_Test_RunLogged runs, to its log file
 '   - A page-break scenario whose arrange step meets a page-layout error (1004)
@@ -45,10 +47,10 @@ Option Explicit
 '     Demo_Test_TitleBarState returns the title-bar state as text
 '
 ' ERROR POLICY
-'   - Demo_Test_RunCleanupChecks raises vbObjectError + 2199 after cleanup when
-'     any check failed, vbObjectError + 2201 when none failed but a scenario was
-'     skipped, and re-raises an error that stopped the run. A skip is not a
-'     pass
+'   - Demo_Test_RunCleanupChecks raises vbObjectError + 2199 after cleanup
+'     when any check failed, vbObjectError + 2201 when none failed but a
+'     scenario was skipped, and re-raises an error that stopped the run. A
+'     skip is not a pass
 '   - A scenario records an unexpected error as a failed check and does not
 '     raise
 '   - Demo_Test_RunLogged and Demo_Test_TitleBarState return text instead of
@@ -134,14 +136,18 @@ Option Explicit
 '        any other number is a failure
 '
 ' EVIDENCE
-'   Each scenario checks the error that reaches the caller (number, source
-'   and description), the M_DEMO_BUILDER cleanup probe counters (handler
-'   entries, cleanup passes, Protect and EnableSelection attempts), whether
-'   the reset body ran, and a readback of the fifteen Protect options and
-'   EnableSelection. The fast-mode scenarios check the entry and restoration
-'   writes reached and read back ScreenUpdating, EnableEvents, DisplayAlerts,
-'   Calculation and Cursor; a failed check prints the expected and actual
-'   values.
+'   Each reset and build scenario (S01-S14) checks the error that reaches
+'   the caller (number, source and description), the M_DEMO_BUILDER cleanup
+'   probe counters (handler entries, cleanup passes, Protect and
+'   EnableSelection attempts), whether the reset body ran, and a readback of
+'   the fifteen Protect options and EnableSelection. The fast-mode scenarios
+'   check the entry and restoration writes reached and read back
+'   ScreenUpdating, EnableEvents, DisplayAlerts, Calculation and Cursor. The
+'   check-box scenarios check each result, value and message; the layout
+'   scenarios check the error, the sheet count, the existing sheet and the
+'   active sheet; the page-break scenarios check the page-break probe
+'   counters and read back the breaks and their indicators. A failed check
+'   prints the expected and actual values.
 '
 ' LOG SINK
 '   Every line this module prints goes through DEMO_CT_Print. While
@@ -151,8 +157,12 @@ Option Explicit
 '   ends writing and is reported in the verdict Demo_Test_RunLogged returns.
 '
 ' SAFETY
-'   - Works only in a temporary workbook it creates and closes without saving;
-'     no existing workbook or sheet is touched
+'   - Demo_Test_RunCleanupChecks works only in a temporary workbook it
+'     creates and closes without saving; no existing workbook or sheet is
+'     touched
+'   - Demo_Test_RunLogged runs the demo macro it is given in this workbook:
+'     Demo_CreateDemoSheet rebuilds DEMO_UI, and the HIDE and SHOW actions
+'     change the Excel UI. It appends to the log file it is given
 '   - Every scenario is a straight sequence of calls; nothing waits or retries
 '   - The cleanup probe and its faults are disarmed after every call and on
 '     every exit
@@ -192,10 +202,15 @@ Option Explicit
 '   Daniele Penza
 '
 ' HISTORY
+'   2026-12-13 - The header matches the v1.1.3 behavior: scenarios of one
+'                kind share a procedure, EVIDENCE lists the checks of each
+'                kind, and SAFETY separates Demo_Test_RunCleanupChecks from
+'                Demo_Test_RunLogged (#36).
 '   2026-12-08 - S13 and S42 check that the sheet active before the failed
 '                build is active again (#225).
-'   2026-11-27 - A page-layout error while S45-S48 arrange is a skip, counted
-'                apart from passes and failures; S49; RESULT: INCOMPLETE (#199).
+'   2026-11-27 - A page-layout error while S45-S48 arrange is a skip,
+'                counted apart from passes and failures; S49; RESULT:
+'                INCOMPLETE (#199).
 '   2026-11-16 - Log sink, Demo_Test_RunLogged and Demo_Test_TitleBarState
 '                for the scripted Excel checks (#197).
 '   2026-11-15 - Page-break scenarios S45-S48 (#187).
@@ -206,7 +221,7 @@ Option Explicit
 '   2026-11-06 - Added for #71.
 '
 ' UPDATED
-'   2026-12-08
+'   2026-12-13
 '==============================================================================
 
 '------------------------------------------------------------------------------

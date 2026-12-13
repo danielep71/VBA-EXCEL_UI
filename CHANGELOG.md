@@ -713,6 +713,14 @@ measured against that baseline.
 
 ### 📖 Documentation
 
+- Reviewed the headers of every `src/`, `test/` and `demo/` module against the
+  v1.1.3 behavior (#36). They now name the members and modules each one calls,
+  state which failures are raised, logged or suppressed, list every public
+  runner and entry point, and record the limitations #22 leaves in the demo:
+  sync replaces the check-box selection, the demo does not show a partial
+  result, and the exported source holds no `ThisWorkbook` code. The headers
+  and the README also say that writing the truncation marker copies the
+  failure list and can fail. Only comments changed; no VBA statement did.
 - The README, INSTALLATION, CONTRIBUTING and the title-bar headers describe the
   complete-mask rule for a title bar, `(style And WS_CAPTION) = WS_CAPTION`
   ([#6](https://github.com/danielep71/VBA-EXCEL_UI/issues/6)).

@@ -594,9 +594,11 @@ Output buffers are cleared deterministically on entry.
 | Greater than the number of entries | Array | The list is degraded or truncated |
 
 When a later growth fails, the last existing entry is replaced with a
-`Diagnostics | failure list could not be grown; …` marker, which needs no new
-memory. A failed first allocation has no entry to replace, so the list stays
-`Empty` and the count still reports every failure. Neither case guarantees any
+`Diagnostics | failure list could not be grown; …` marker, so the list does
+not grow. Writing the marker still copies the list, so under the same memory
+pressure it can fail and leave the list as it was. A failed first allocation
+has no entry to replace, so the list stays `Empty` and the count still reports
+every failure. Neither case guarantees any
 diagnostic text when Excel runs out of memory; the count is the reliable signal.
 When you omit `FailureList`, no list is built, so an `Empty` variable then says
 nothing about allocation. Recording a failure never raises to the caller, because the accumulator runs inside error handlers

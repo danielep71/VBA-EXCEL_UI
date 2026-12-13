@@ -54,20 +54,36 @@ Option Private Module
 '   - M_EXCEL_UI_TITLEBAR  WinAPI title-bar control
 '   - M_EXCEL_UI_SNAPSHOT  snapshot state and lifecycle
 '
+'   The four modules form one acyclic graph and are imported together.
+'   M_EXCEL_UI_SNAPSHOT depends on M_EXCEL_UI_RUNTIME and M_EXCEL_UI_TITLEBAR;
+'   M_EXCEL_UI_RUNTIME and M_EXCEL_UI_TITLEBAR depend on no project module.
+'
 ' NOTES
 '   - Snapshot state is stored in memory only and is lost after a project reset
 '     or when Excel closes.
 '   - Window-level snapshot state is keyed by the captured Window object
 '     identity, not by Application.Windows collection index, so reordered
 '     windows restore correctly, newly opened windows are left unchanged, and
-'     closed or recreated windows are skipped rather than having another
-'     window's state applied to them.
+'     closed or recreated windows are reported and skipped rather than having
+'     another window's state applied to them.
+'   - The snapshot keeps the Ribbon value with the Window it was read from and
+'     that Window's Window.hWnd. Restore writes the Ribbon only while that
+'     window is open and active; otherwise it records a Ribbon failure, writes
+'     nothing and activates no window.
+'   - The snapshot keeps the title-bar value with the retained Window and its
+'     Window.hWnd. Restore writes through that handle only while it names a
+'     live window and the retained Window still reports it; otherwise it
+'     records a TitleBar failure and writes nothing.
 '   - Title-bar ownership is limited to the caption, system-menu, sizing-frame,
-'     minimize-box and maximize-box style bits. Showing merges only those owned
-'     bits into the current style, preserving unrelated changes made by Excel or
-'     another component.
+'     minimize-box and maximize-box style bits. Every write merges only those
+'     owned bits into the current style, preserving unrelated changes made by
+'     Excel or another component, and a show reports success only after a
+'     readback finds the complete WS_CAPTION mask.
 '   - Selective apply APIs accept an optional trailing TargetScope that affects
-'     only Headings, Workbook Tabs and Gridlines.
+'     only Headings, Workbook Tabs and Gridlines: every Excel window (the
+'     default), the active window, or every window of the active workbook. A
+'     missing active window or workbook is recorded as a TargetScope failure.
+'     Snapshot capture and restore do not take a scope.
 '   - Hidden Excel UI is not a security boundary.
 '
 ' PUBLIC SURFACE
@@ -99,7 +115,8 @@ Option Private Module
 '     Headings, Workbook Tabs, Gridlines
 '
 '   Active window only. Under the Single Document Interface each workbook
-'   window has its own Ribbon and frame, and neither accepts a target:
+'   window has its own Ribbon and frame, and neither accepts a target. Apply
+'   acts on the active window; restore acts only on the captured window:
 '     Ribbon, Title Bar
 '
 ' DESIGN PRINCIPLES
@@ -113,15 +130,17 @@ Option Private Module
 '      code can request structured results.
 '   5. Separate show-all from restore. A deterministic visible shell and a
 '      captured custom baseline are different operations.
-'   6. Preserve host state where possible. Avoid unnecessary writes and restore
-'      ScreenUpdating.
+'   6. Preserve host state where possible. Avoid unnecessary writes, and
+'      restore ScreenUpdating only after this pass confirmed by readback that
+'      it suppressed it.
 '   7. Document platform-sensitive behavior. Ribbon and title-bar paths remain
 '      explicitly best effort.
 '
 ' PLATFORM / COMPATIBILITY
 '   - Windows only, because title-bar control depends on WinAPI.
-'   - Supports 32-bit and 64-bit Office through conditional compilation in
-'     M_EXCEL_UI_TITLEBAR.
+'   - Compiles for 32-bit and 64-bit Office through conditional compilation
+'     in M_EXCEL_UI_TITLEBAR and M_EXCEL_UI_SNAPSHOT. Releases are certified
+'     on 64-bit Office only.
 '
 ' AUTHOR
 '   Daniele Penza
@@ -130,10 +149,15 @@ Option Private Module
 '   1.1.0
 '
 ' HISTORY
+'   2026-12-13 - Module header reviewed against the v1.1.3 behavior: snapshot
+'                Ribbon and title-bar identity, target scopes, the four-module
+'                graph and the certified platforms (#36). No behavior change.
+'   2026-11-14 - The WithResult procedures document the degraded FailureList
+'                forms (#38). No behavior change in this module.
 '   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
 ' UPDATED
-'   2026-08-18
+'   2026-12-13
 '==============================================================================
 
 '------------------------------------------------------------------------------

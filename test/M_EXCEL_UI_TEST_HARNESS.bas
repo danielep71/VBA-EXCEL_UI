@@ -26,24 +26,29 @@ Option Private Module
 '   Nothing at module level
 '
 ' BEHAVIOR
-'   - Declares the test configuration constants, the error-number bases and
-'     the WinAPI declarations of the title-bar style helpers.
+'   - Declares the test configuration constants, the error-number bases, the
+'     WinAPI declarations of the title-bar style helpers and the
+'     GetSystemTime declaration of the evidence timestamp.
 '   - Holds the module-level state: the certification record and its faults,
-'     the post-capture fault and the log sink.
+'     the run identifier handed to the next run, the post-capture fault and
+'     the log sink.
 '   - Runs no code when the module loads; the suites call its Public members.
 '
 ' ERROR POLICY
 '   - Assertion helpers raise errors in the TEST_ERR_BASE,
 '     TEST_SNAPSHOT_ID_ERR_BASE and TEST_TITLEBAR_SDI_ERR_BASE ranges, with the
-'     assertion name as the source.
-'   - The reading, writing, restoring and recording helpers do not raise. They
-'     report a failure through a Boolean result, a message, a structured
-'     finding or the record's RecordFailed flag.
+'     assertion name as the source. TST_FrameStyleOrRaise and
+'     TST_TitleBarVisibleForHwndOrRaise raise in the
+'     TEST_TITLEBAR_SDI_ERR_BASE range, with the caller's name as the source.
+'   - The other reading, writing, restoring and recording helpers do not
+'     raise. They report a failure through a Boolean result, a message, a
+'     structured finding or the record's RecordFailed flag.
 '
 ' DEPENDENCIES
 '   - Excel object model: Application, Window and CommandBars
 '   - user32: GetWindowLongPtr / GetWindowLong, SetWindowLongPtr /
-'     SetWindowLong and SetWindowPos; kernel32: SetLastError
+'     SetWindowLong and SetWindowPos; kernel32: SetLastError and
+'     GetSystemTime
 '   - M_EXCEL_UI: UI_SetExcelUI_WithResult, UI_HasExcelUIStateSnapshot and the
 '     UIVisibility enumeration
 '
@@ -59,8 +64,8 @@ Option Private Module
 ' CONTENTS
 '   - Fault injection: the one-shot post-capture fault that
 '     Test_EXCEL_UI_RunOwnershipCleanupChecks arms and the runner it checks
-'     takes, the one-shot certification record fault, and the identifier
-'     the script hands to the next certification run
+'     takes, the one-shot certification record and run faults, and the
+'     identifier the script hands to the next certification run
 '   - Certification records and evidence: one record of unit outcomes,
 '     skips, cleanup findings, unverifiable surfaces, expected cases, case
 '     starts, case results, inventory findings and achieved-state observations
@@ -95,6 +100,8 @@ Option Private Module
 '   - The record fault is one-shot, and certification disarms it on start
 '   - The run fault is one-shot: the next certification call takes it
 '   - The post-capture fault is one-shot: taking it disarms it
+'   - The run identifier is one-shot: the next certification call takes it
+'     and clears it; a run with none names itself with a local identifier
 '   - Per-window test state is captured and restored by Application.Windows
 '     index. The certification cleanup baseline does not use this capture: it
 '     keeps its own state, keyed by the retained Window objects
@@ -120,6 +127,10 @@ Option Private Module
 '   1.1.2
 '
 ' HISTORY
+'   2026-12-13 - Module header reviewed against the v1.1.3 behavior: the
+'                GetSystemTime declaration, the run identifier and run fault,
+'                and the two helpers that raise; TST_AssertRefusal documents
+'                its preserved-failure callers (#36). No behavior change.
 '   2026-12-11 - The certification document carries evidence schema 2: the run
 '                identifier that TST_CertSetRunId hands over and a timestamp
 '                with its UTC offset, read with GetSystemTime (#46).
@@ -142,10 +153,10 @@ Option Private Module
 '                visible title bar and the readers do not repeat the
 '                production predicate (#6).
 '   2026-11-18 - Certification records cleanup findings and unverifiable
-'                surfaces through the same record, composes cleanup=FAILED from
-'                any finding, and reports them in both documents. TST_RestoreState
-'                returns structured findings. Added a one-shot run fault
-'                that forces a cleanup failure (#35).
+'                surfaces through the same record, composes cleanup=FAILED
+'                from any finding, and reports them in both documents.
+'                TST_RestoreState returns structured findings. Added a
+'                one-shot run fault that forces a cleanup failure (#35).
 '   2026-11-16 - TST_Log mirrors each line to an opt-in UTF-8 log sink,
 '                and a failed write is kept for the caller's verdict
 '                instead of being raised (#197).
@@ -165,7 +176,7 @@ Option Private Module
 '   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
 ' UPDATED
-'   2026-12-11
+'   2026-12-13
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -8311,28 +8322,31 @@ Public Sub TST_AssertRefusal( _
 '                             ASSERT REFUSAL ERROR
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Assert that a destructive runner refused with the exact error it promises.
+'   Assert that a captured error has the exact number, source and description
+'   expected: a destructive runner's refusal, or a failure that a runner's
+'   cleanup must preserve unchanged.
 '
 ' WHY THIS EXISTS
 '   Asserting only that something was raised would pass against a runner that
-'   refused for the wrong reason, or that failed later for an unrelated one.
-'   The number identifies the guard, the source identifies which runner raised
-'   it, and the description is what a caller actually reads.
+'   refused for the wrong reason, or against a cleanup that replaced the
+'   original failure with another one. The number identifies the guard or the
+'   failure, the source identifies which procedure raised it, and the
+'   description is what a caller actually reads.
 '
-'   The description is compared exactly rather than merely for being non-empty.
-'   A length test passes against any text at all, including another runner's
-'   message or an unrelated failure that reached the same handler, which is
-'   most of what this case exists to distinguish.
+'   The description is compared exactly rather than merely for being
+'   non-empty. A length test passes against any text at all, including
+'   another runner's message or an unrelated failure that reached the same
+'   handler, which is most of what its callers exist to distinguish.
 '
 ' INPUTS
 '   ExpectedNumber
-'     Error number the guard promises
+'     Error number the guard or the preserved failure carries
 '
 '   ExpectedSource
-'     Procedure name the guard raises with
+'     Source the guard or the preserved failure carries
 '
 '   ExpectedDescription
-'     Exact text the guard raises with
+'     Exact text the guard or the preserved failure carries
 '
 '   ActualNumber / ActualSource / ActualDescription
 '     Values captured from Err immediately after the invocation
@@ -8364,7 +8378,10 @@ Public Sub TST_AssertRefusal( _
 '   be lost.
 '
 ' CALLED FROM
-'   - TST_Case_DestructiveRunnersPreserveCallerSnapshot
+'   - TST_Case_DestructiveRunnersPreserveCallerSnapshot, for the refusal of
+'     each destructive runner
+'   - Test_EXCEL_UI_RunOwnershipCleanupChecks, for the failure each runner
+'     must preserve through its cleanup (cases B, C and D)
 '
 ' UPDATED
 '   2026-08-29
