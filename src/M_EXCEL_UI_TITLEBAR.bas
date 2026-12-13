@@ -19,8 +19,8 @@ Option Private Module
 '
 '   Isolating it keeps M_EXCEL_UI free of WinAPI declarations and handle-scoped
 '   mutable state, and confines the blast radius of any Windows or Office
-'   behavior change to one module. It also lets the style-merge policy be tested
-'   as pure arithmetic, with no window and no host required.
+'   behavior change to one module. It also lets the style-merge policy be
+'   tested as pure arithmetic, with no window and no host required.
 '
 ' INPUTS
 '   None at module level
@@ -32,16 +32,19 @@ Option Private Module
 '   - Resolves a top-level window handle, either one the caller supplies or
 '     the active Excel Window paired with its own handle, and refuses an
 '     active pair the host does not agree on.
-'   - Keeps one frame-state entry per handle in a registry that retains the
-'     Excel Window of each entry as its generation token, and reclaims
-'     entries that fail the ownership test before the registry grows.
+'   - Keeps one frame-state entry per handle, created only for a handle that
+'     an open Excel Window in Application.Windows reports, and retains that
+'     Window as the entry's generation token. Before each new entry is
+'     appended it reclaims every entry that fails the ownership test.
 '   - Reads GWL_STYLE, merges only the five owned bits into the live style,
 '     writes the result and repaints the frame with SetWindowPos. A repaint
 '     that fails is recorded as a debt and paid first on the next call.
 '   - Confirms every show from a live readback of the complete WS_CAPTION
 '     mask before it reports success.
-'   - Offers regression seams, the UI_Internal procedures, that arm faults
-'     and read or rebind registry state without a window.
+'   - Offers regression seams that arm faults, reset the registry, and read
+'     or rebind registry state without a window. Not every UI_Internal
+'     procedure is a seam: UI_InternalIsTitleBarFrameAlive and
+'     UI_InternalMergeTitleBarStyleBits also serve production paths.
 '
 ' ERROR POLICY
 '   - Internal entry points return False plus diagnostic text.
@@ -50,9 +53,12 @@ Option Private Module
 '   - No user-interface message is displayed.
 '
 ' DEPENDENCIES
-'   None. This module deliberately has no project-module dependency, which is
-'   why it carries its own error-text builder rather than calling the one in
-'   M_EXCEL_UI_RUNTIME.
+'   None at project level. This module deliberately has no project-module
+'   dependency, which is why it carries its own error-text builders rather
+'   than calling the one in M_EXCEL_UI_RUNTIME. It calls user32
+'   (GetWindowLong[Ptr]A, SetWindowLong[Ptr]A, SetWindowPos, IsWindow),
+'   kernel32 (SetLastError) and the Excel Application object (ActiveWindow,
+'   hWnd, Windows).
 '
 ' NOTES
 '   - Title-bar behavior can vary with Excel version, window state, Windows
@@ -78,7 +84,7 @@ Option Private Module
 '     stored handle value unchanged and attributes the entry to another
 '     window generation, with equal-zero and equal-nonzero owned bits.
 '   - The frame-state registry is bounded by compaction, not by growth alone.
-'     Before the registry is extended, every entry that fails the ownership
+'     Before each new entry is appended, every entry that fails the ownership
 '     test in UI_FrameStateEntryHolds is reclaimed, which includes every entry
 '     whose handle no longer passes IsWindow, so a long session that opens and
 '     closes many workbook windows does not accumulate dead entries.
@@ -145,24 +151,25 @@ Option Private Module
 '   contract this module can actually keep.
 '
 ' FRAME STATE REGISTRY
-'   Frame state is keyed by handle and retains the Excel Window generation:
+'   Frame state is keyed by handle. Each entry pairs a tTitleBarFrameState
+'   with the Excel Window retained beside it in m_FrameStateWindows:
 '
-'       hWnd            the top-level window the entry belongs to
-'       OwnedStyleBits  the baseline a show will re-apply
-'       HasBaseline     whether OwnedStyleBits has ever been captured
-'       ComponentHidden whether THIS component is the reason the frame is hidden
-'       RefreshPending  whether a style write succeeded but its frame refresh
-'                       did not, and must be retried before anything else
-'       LastWrittenBits the owned bits this component last wrote to that window
-'       Window object    the retained generation identity paired with hWnd
+'       hWnd             the top-level window the entry belongs to
+'       OwnedStyleBits   the baseline a show will re-apply
+'       HasBaseline      whether OwnedStyleBits has ever been captured
+'       ComponentHidden  whether THIS component hid the frame
+'       RefreshPending   whether a style write succeeded but its frame
+'                        refresh did not, and must be retried first
+'       LastWrittenBits  the owned bits this component last wrote there
+'       Window           the retained generation identity paired with hWnd
 '
 '   ComponentHidden is what makes the baseline self-healing. While the
-'   component does not own a hidden state, the live owned bits are the truth and
-'   the baseline is recaptured from them on every call, so a legitimate frame
-'   change made by Excel or another add-in is adopted rather than overwritten.
-'   Once the component has hidden the frame, the live bits are the component's
-'   own zeros and the stored baseline is the only surviving record of what to
-'   restore, so it is left alone.
+'   component does not own a hidden state, the live owned bits are the truth
+'   and the baseline is recaptured from them on every call, so a legitimate
+'   frame change made by Excel or another add-in is adopted rather than
+'   overwritten. Once the component has hidden the frame, the live bits are
+'   the component's own zeros and the stored baseline is the only surviving
+'   record of what to restore, so it is left alone.
 '
 '   The retained Window object is the generation token. Its current Window.hWnd
 '   must still equal the stored native handle before any slot is reused.
@@ -181,8 +188,10 @@ Option Private Module
 '     WinAPI write so it can be validated deterministically.
 '   - Frame state is per handle. Operating on a second window never destroys
 '     the state of the first.
-'   - An entry is reused only while its claim can still be proved against the
-'     window its handle names now. A handle on its own is not an identity.
+'   - An entry is reused only while its retained Window still reports the
+'     stored handle and the handle names a live window; an entry that claims
+'     the frame must also find the live owned bits equal to LastWrittenBits.
+'     Neither a handle nor equal style bits is an identity on its own.
 '   - A style write and its frame refresh are treated as one unit of work. If
 '     the refresh fails the debt is recorded and paid before the next call is
 '     allowed to conclude that there is nothing to do.
@@ -223,6 +232,12 @@ Option Private Module
 '   1.1.2
 '
 ' HISTORY
+'   2026-12-13 - Module header reviewed against the v1.1.3 behavior: entry
+'                reuse is proved by the retained Window, entries are created
+'                only for an open Excel Window, the production UI_Internal
+'                procedures, the external calls and the registry fields (#36).
+'                Two worker comments no longer call equal style bits an
+'                identity. No behavior change.
 '   2026-12-11 - Dropped the Alias that repeated the SetLastError name: the
 '                VBE removes it, so the exported module now matches the
 '                source (#46). No behavior change.
@@ -266,7 +281,7 @@ Option Private Module
 '   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
 ' UPDATED
-'   2026-12-11
+'   2026-12-13
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -991,7 +1006,9 @@ Public Function UI_TryGetTitleBarVisible( _
 '   for anything that spans two operations.
 '
 ' CALLED FROM
-'   None. No procedure in this project calls it.
+'   M_EXCEL_UI_TEST_TITLEBAR.TST_Case_TitleBarVisibilityRequiresCompleteCaption
+'   and M_DEMO_CLEANUP_TESTS.Demo_Test_TitleBarState. No production procedure
+'   calls it.
 '
 ' UPDATED
 '   2026-08-19
@@ -2053,8 +2070,8 @@ Private Function UI_TrySetTitleBarVisibleForHwndWorker( _
 '     readback lacks it returns False with a TitleBar diagnostic, whatever the
 '     merge computed.
 '   - Records the owned bits left behind wherever it adopts ownership, whether
-'     it wrote them or found them already in place, so the registry can later
-'     prove the entry against the window.
+'     it wrote them or found them already in place, so a later call can check
+'     that the frame still carries the state this component left.
 '   - Records a refresh debt when the style write succeeds and the repaint
 '     does not.
 '
@@ -2226,8 +2243,8 @@ Private Function UI_TrySetTitleBarVisibleForHwndWorker( _
 
         'Nothing is written here, but the component still adopts the state
         'as its own. Record the owned bits the entry now claims, so a later
-        'call can tell this window from one that has merely inherited its
-        'handle.
+        'call can check that the frame still carries the state this
+        'component left.
             m_FrameStates(Slot).LastWrittenBits = _
                 NewStyle And TITLEBAR_OWNED_STYLE_MASK
 

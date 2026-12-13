@@ -27,9 +27,11 @@ Option Private Module
 '   - The cases apply a known UI state, capture or restore a snapshot through
 '     the public API, and assert the host state or the structured result.
 '   - The snapshot-identity runner closes a captured window, opens a
-'     replacement, restores, and asserts the one ordered WindowIdentity failure.
-'   - The Ribbon SDI probe records Ribbon visibility through three mechanisms in
-'     five scenarios, and writes the observations as text and JSON.
+'     replacement, restores, and asserts the one ordered WindowIdentity
+'     failure. It takes the one-shot post-capture fault that
+'     Test_EXCEL_UI_RunOwnershipCleanupChecks arms.
+'   - The Ribbon SDI probe records Ribbon visibility through three mechanisms
+'     in five scenarios, and writes the observations as text and JSON.
 '
 ' ERROR POLICY
 '   - A failed assertion raises; no case returns a verdict.
@@ -41,18 +43,21 @@ Option Private Module
 '
 ' DEPENDENCIES
 '   - M_EXCEL_UI_TEST_HARNESS
+'   - M_EXCEL_UI: the snapshot API (UI_CaptureExcelUIState[_WithResult],
+'     UI_ResetExcelUIToSnapshot[_WithResult], UI_ClearExcelUIStateSnapshot,
+'     UI_HasExcelUIStateSnapshot) and UI_SetExcelUI
 '
 ' NOTES
-'   TST_RibbonProbeReset, TST_RibbonProbeRecord and TST_RibbonProbeBuildJson are
-'   Private; only the probe calls them.
+'   TST_RibbonProbeReset, TST_RibbonProbeRecord and TST_RibbonProbeBuildJson
+'   are Private; only the probe calls them.
 '
 ' PUBLIC SURFACE
 '   - Test_EXCEL_UI_RunSnapshotIdentity
 '   - Test_EXCEL_UI_RunRibbonSdiProbe
 '
-'   The cases are Public so that the regression pack in
-'   M_EXCEL_UI_TEST_CERTIFICATION and the SDI identity runner in
-'   M_EXCEL_UI_TEST_TITLEBAR can run them
+'   The cases are Public so that the case dispatcher in
+'   M_EXCEL_UI_TEST_CERTIFICATION can run them, for the regression pack and,
+'   for the two Ribbon cases, for Test_EXCEL_UI_RunTitleBarSdiIdentity
 '
 ' TEST SCOPE
 '   Structured-result tests
@@ -68,7 +73,7 @@ Option Private Module
 '       existed before the run because the harness cannot reconstruct that prior
 '       module-level snapshot object
 '
-'   Snapshot-identity runner
+'   Snapshot-identity runner, the SnapshotIdentity certification unit
 '     - identity-safe restoration of surviving captured windows
 '     - closed captured-window ordered failure path
 '     - replacement-window non-interference
@@ -95,12 +100,15 @@ Option Private Module
 '   1.1.2
 '
 ' HISTORY
+'   2026-12-13 - Module header reviewed against the v1.1.3 behavior: the
+'                post-capture fault, the certification unit, the case
+'                dispatcher and the dependencies (#36). No behavior change.
 '   2026-11-15 - Split out of the single regression module; the runners,
 '                cases and probe state moved here unchanged apart from
 '                visibility (#90).
 '
 ' UPDATED
-'   2026-11-15
+'   2026-12-13
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -701,6 +709,7 @@ Public Sub Test_EXCEL_UI_RunSnapshotIdentity()
 '   - TST_AssertResultSuccess
 '   - TST_AssertSingleFailurePrefix
 '   - TST_AssertSnapshotWindowState
+'   - TST_TakePostCaptureFault
 '
 ' NOTES
 '   The snapshot captures every window in Application.Windows regardless of

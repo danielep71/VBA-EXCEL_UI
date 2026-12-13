@@ -7,7 +7,7 @@ Option Explicit
 ' MODULE: M_EXCEL_UI_DEMO
 '==============================================================================
 ' PURPOSE
-'   Provide a worksheet-based showcase for the EXCEL_UI module, including:
+'   Provide a worksheet-based showcase for the M_EXCEL_UI module, including:
 '     - a reproducible demo-sheet builder
 '     - selective SHOW / HIDE actions driven by worksheet check boxes
 '     - current-state synchronization back into the check boxes
@@ -17,11 +17,11 @@ Option Explicit
 '
 ' WHY THIS EXISTS
 '   A demo workbook is easier to understand, present, and test when users can
-'   interact with the EXCEL_UI module through worksheet controls rather than by
-'   editing VBA calls directly
+'   interact with the M_EXCEL_UI module through worksheet controls rather than
+'   by editing VBA calls directly
 '
-'   This module bridges the demo sheet controls to the public EXCEL_UI API and
-'   builds the demo surface in a repeatable, presentation-ready way
+'   This module bridges the demo sheet controls to the public M_EXCEL_UI API
+'   and builds the demo surface in a repeatable, presentation-ready way
 '
 ' INPUTS
 '   None at module level
@@ -30,8 +30,9 @@ Option Explicit
 '   Nothing at module level
 '
 ' BEHAVIOR
-'   - Demo_CreateDemoSheet builds the DEMO_UI sheet with its check boxes and
-'     buttons, each button running one of the public Demo_ macros below
+'   - Demo_CreateDemoSheet builds the DEMO_UI sheet with its check boxes,
+'     buttons and notes, each button running one of the public Demo_ macros
+'     below, and ends by syncing the check boxes to the current Excel UI
 '   - Demo_ShowSelectedUI and Demo_HideSelectedUI read the check boxes and
 '     apply UI_Show or UI_Hide to the checked elements only, through
 '     UI_SetExcelUI
@@ -40,20 +41,31 @@ Option Explicit
 '   - Demo_SyncCheckBoxesToUI reads the current Excel UI state back into the
 '     check boxes
 '   - Demo_CaptureUIState and Demo_ResetUIToCapturedState call the snapshot
-'     API
+'     API; Demo_ResetUIToCapturedState then syncs the check boxes
 '
 ' ERROR POLICY
 '   - Demo_CreateDemoSheet raises: an original error keeps its number and
-'     source after the fast-mode cleanup
-'   - Every other public action does NOT raise to callers; failures are
-'     written to the Immediate Window through Demo_LogFailure
+'     source, and a failed fast-mode restoration is appended to it as a
+'     "Cleanup failure: " line or, with no original error, raised itself
+'   - Every other public action does NOT raise to callers; its own failures
+'     are written to the Immediate Window through Demo_LogFailure
+'   - UI_SetExcelUI, UI_CaptureExcelUIState and UI_ResetExcelUIToSnapshot
+'     do not raise either: they log their own failures through
+'     M_EXCEL_UI_RUNTIME, so the demo neither sees nor shows a partial
+'     result, and CAPTURE STATE confirms even after a failed capture (#22)
 '
 ' DEPENDENCIES
-'   - EXCEL_UI public API: UIVisibility, UI_SetExcelUI,
-'     UI_CaptureExcelUIState, UI_ResetExcelUIToSnapshot and
-'     UI_HasExcelUIStateSnapshot
-'   - M_DEMO_BUILDER: the DEMO_ builder, button, check-box and fast-mode
-'     helpers
+'   - M_EXCEL_UI public API: UIVisibility (UI_Show, UI_Hide,
+'     UI_LeaveUnchanged), UI_SetExcelUI, UI_CaptureExcelUIState,
+'     UI_ResetExcelUIToSnapshot and UI_HasExcelUIStateSnapshot
+'   - M_DEMO_BUILDER: DEMO_Sheet_BuildTemplate, DEMO_FastMode_Begin,
+'     DEMO_FastMode_EndPreservingError and tDEMOFastModeState,
+'     DEMO_Prepare_LabeledInputSection, DEMO_Write_NamedInputRow,
+'     DEMO_Write_BandHeader, DEMO_Set_RangeBorder, DEMO_Btn_Add,
+'     DEMO_Btn_AddGrid, DEMO_Btn_Macro, DEMO_Btn_PlayFeedback,
+'     DEMO_CB_AddForms, DEMO_CB_TryGetState and DEMO_CB_TrySetState
+'   - Excel object model: ActiveWindow, Application.CommandBars,
+'     ExecuteExcel4Macro (Get.ToolBar) and Application.Hwnd
 '   - user32 GetWindowLong[Ptr] and kernel32 SetLastError, declared privately
 '     for the title-bar read
 '
@@ -63,6 +75,15 @@ Option Explicit
 '     read from ActiveWindow.hWnd and used only while Application.Hwnd names
 '     the same frame
 '   - TitleBar sync reads the Excel window represented by Application.Hwnd
+'   - SHOW / HIDE pass no TargetScope, so Headings, Workbook Tabs and
+'     Gridlines change in every open Excel window; sync reads them from
+'     ActiveWindow only
+'   - Sync reads ActiveWindow, the Ribbon and Application.Hwnd one after
+'     another, not as one snapshot of one window; during a window switch
+'     they can describe different windows (#22)
+'   - The exported source holds no ThisWorkbook code, so it cannot show the
+'     open event or the OnAction bindings saved in a distributed .xlsm; #22
+'     covers the workbook
 '   - Missing or misnamed controls are logged to the Immediate Window and
 '     treated conservatively
 '   - Demo_CreateDemoSheet is the canonical builder
@@ -95,6 +116,10 @@ Option Explicit
 '     - chkWorkbookTabs
 '     - chkGridlines
 '
+'   The names follow the production scope of each element. On the sheet,
+'   chkRibbon sits in the APPLICATION LEVEL section and chkTitleBar in the
+'   WINDOW LEVEL section
+'
 ' EXPECTED DEMO SHEET
 '   - Worksheet name: DEMO_UI
 '
@@ -102,20 +127,16 @@ Option Explicit
 '   - Checked   => selected for the next SHOW / HIDE action
 '   - Unchecked => leave unchanged
 '
-'   The sync action reads the current Excel UI state and marks currently
-'   visible elements as checked for convenience and reference
+'   The sync action rewrites the same check boxes from the current Excel UI
+'   state, checking the visible elements, so it replaces the selection.
+'   Demo_CreateDemoSheet and Demo_ResetUIToCapturedState run it too (#22)
 '
 ' COMPATIBILITY
 '   - Supports both Forms check boxes and ActiveX check boxes when reading or
 '     writing control state, through DEMO_CB_TryGetState and
 '     DEMO_CB_TrySetState of M_DEMO_BUILDER; a mixed check box is treated as
 '     unavailable and leaves its UI element unchanged
-'   - Relies on the public API exposed by the EXCEL_UI module:
-'       * UIVisibility
-'       * UI_SetExcelUI
-'       * UI_CaptureExcelUIState
-'       * UI_ResetExcelUIToSnapshot
-'       * UI_HasExcelUIStateSnapshot
+'   - Relies on the M_EXCEL_UI public API listed under DEPENDENCIES
 '
 ' AUTHOR
 '   Daniele Penza
@@ -124,6 +145,10 @@ Option Explicit
 '   1.1.2
 '
 ' HISTORY
+'   2026-12-13 - The header matches the v1.1.3 behavior: sync replaces the
+'                selection, the UI_* calls log their own failures, and the
+'                NOTES record the target scope, the non-atomic sync read and
+'                the binary boundary (#22, #36).
 '   2026-12-10 - Demo_CreateDemoSheet names its button-grid macros through
 '                DEMO_Btn_Macro, so every button target is checked statically
 '                (#227).
@@ -145,7 +170,7 @@ Option Explicit
 '   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
 ' UPDATED
-'   2026-12-10
+'   2026-12-13
 '==============================================================================
 
 '------------------------------------------------------------------------------
