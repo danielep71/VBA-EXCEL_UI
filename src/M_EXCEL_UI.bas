@@ -149,6 +149,9 @@ Option Private Module
 '   1.1.0
 '
 ' HISTORY
+'   2026-12-13 - The three WithResult functions publish FailureList through
+'                UI_RuntimePublishFailureList, so a FailureList variable that
+'                cannot take the list no longer loops the exit path (#276).
 '   2026-12-13 - Module header reviewed against the v1.1.3 behavior: snapshot
 '                Ribbon and title-bar identity, target scopes, the four-module
 '                graph and the certified platforms (#36). No behavior change.
@@ -513,7 +516,9 @@ Public Function UI_SetExcelUI_WithResult( _
 '     "Stage | Detail" entries. Populated only when the argument is supplied.
 '     Empty when no failure was recorded. Best effort: it can hold fewer
 '     entries than FailureCount, and a positive FailureCount with an Empty
-'     list means the first entry could not be allocated.
+'     list means the first entry could not be allocated. Declare it As
+'     Variant: a variable of another type that cannot take the list is left
+'     as it was, and the call counts that as one more failure.
 '
 '   TargetScope
 '     Controls only Headings, Workbook Tabs and Gridlines. The default remains
@@ -533,12 +538,15 @@ Public Function UI_SetExcelUI_WithResult( _
 ' ERROR POLICY
 '   - Does not raise for ordinary failures.
 '   - Captures unexpected failures in the result rather than propagating them.
+'   - Publishes FailureList through UI_RuntimePublishFailureList, which
+'     never raises, so the exit path cannot re-enter the error handler (#276).
 '
 ' DEPENDENCIES
 '   - UI_ApplyExcelUIState
 '   - UI_RuntimeClearResultBuffer
 '   - UI_RuntimeHandleFailure
 '   - UI_RuntimeBuildErrorText
+'   - UI_RuntimePublishFailureList
 '
 ' NOTES
 '   TargetScope is deliberately declared after FailureCount and FailureList so
@@ -550,11 +558,14 @@ Public Function UI_SetExcelUI_WithResult( _
 '   - M_EXCEL_UI_TEST_TITLEBAR
 '
 ' HISTORY
+'   2026-12-13 - Publishes FailureList through UI_RuntimePublishFailureList,
+'                so a variable that cannot take the list no longer loops the
+'                exit path (#276).
 '   2026-11-14 - FailureList states its degraded forms (#38).
 '   2026-08-18
 '
 ' UPDATED
-'   2026-11-14
+'   2026-12-13
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -609,9 +620,14 @@ Public Function UI_SetExcelUI_WithResult( _
 ' EXIT PROCEDURE
 '------------------------------------------------------------------------------
 SafeExit:
-    'Publish the accumulated list only when one was requested
+    'Publish the accumulated list only when one was requested; the helper never
+    'raises, so a variable that cannot take the list cannot re-enter the handler
         If CaptureFailureList Then
-            FailureList = InternalFailureList
+            UI_RuntimePublishFailureList _
+                Target:=FailureList, _
+                Source:=InternalFailureList, _
+                Succeeded:=Succeeded, _
+                FailureCount:=FailureCount
         End If
 
     'Publish the pass-level result and exit before the error handler
@@ -752,7 +768,9 @@ Public Function UI_CaptureExcelUIState_WithResult( _
 '     "Stage | Detail" entries.
 '     Empty when no failure was recorded. Best effort: it can hold fewer
 '     entries than FailureCount, and a positive FailureCount with an Empty
-'     list means the first entry could not be allocated.
+'     list means the first entry could not be allocated. Declare it As
+'     Variant: a variable of another type that cannot take the list is left
+'     as it was, and the call counts that as one more failure.
 '
 ' RETURNS
 '   Boolean
@@ -770,12 +788,15 @@ Public Function UI_CaptureExcelUIState_WithResult( _
 '   - Does not raise for ordinary capture failures.
 '   - Returns ordered element and window-specific diagnostics.
 '   - Leaves the snapshot unavailable after an unexpected capture failure.
+'   - Publishes FailureList through UI_RuntimePublishFailureList, which
+'     never raises, so the exit path cannot re-enter the error handler (#276).
 '
 ' DEPENDENCIES
 '   - UI_SnapshotCaptureCore
 '   - UI_RuntimeClearResultBuffer
 '   - UI_RuntimeHandleFailure
 '   - UI_RuntimeBuildErrorText
+'   - UI_RuntimePublishFailureList
 '
 ' NOTES
 '   A False return does not mean no snapshot exists. A partial capture is still
@@ -788,11 +809,14 @@ Public Function UI_CaptureExcelUIState_WithResult( _
 '   - M_EXCEL_UI_TEST_CERTIFICATION
 '
 ' HISTORY
+'   2026-12-13 - Publishes FailureList through UI_RuntimePublishFailureList,
+'                so a variable that cannot take the list no longer loops the
+'                exit path (#276).
 '   2026-11-14 - FailureList states its degraded forms (#38).
 '   2026-08-18
 '
 ' UPDATED
-'   2026-11-14
+'   2026-12-13
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -838,9 +862,14 @@ Public Function UI_CaptureExcelUIState_WithResult( _
 ' EXIT PROCEDURE
 '------------------------------------------------------------------------------
 SafeExit:
-    'Publish the accumulated list only when one was requested
+    'Publish the accumulated list only when one was requested; the helper never
+    'raises, so a variable that cannot take the list cannot re-enter the handler
         If CaptureFailureList Then
-            FailureList = InternalFailureList
+            UI_RuntimePublishFailureList _
+                Target:=FailureList, _
+                Source:=InternalFailureList, _
+                Succeeded:=Succeeded, _
+                FailureCount:=FailureCount
         End If
 
     'Publish the pass-level result and exit before the error handler
@@ -1036,7 +1065,9 @@ Public Function UI_ResetExcelUIToSnapshot_WithResult( _
 '     "Stage | Detail" entries.
 '     Empty when no failure was recorded. Best effort: it can hold fewer
 '     entries than FailureCount, and a positive FailureCount with an Empty
-'     list means the first entry could not be allocated.
+'     list means the first entry could not be allocated. Declare it As
+'     Variant: a variable of another type that cannot take the list is left
+'     as it was, and the call counts that as one more failure.
 '
 ' RETURNS
 '   Boolean
@@ -1055,12 +1086,15 @@ Public Function UI_ResetExcelUIToSnapshot_WithResult( _
 ' ERROR POLICY
 '   - Does not raise for ordinary restoration failures.
 '   - Returns ordered element and window-specific diagnostics.
+'   - Publishes FailureList through UI_RuntimePublishFailureList, which
+'     never raises, so the exit path cannot re-enter the error handler (#276).
 '
 ' DEPENDENCIES
 '   - UI_SnapshotRestoreCore
 '   - UI_RuntimeClearResultBuffer
 '   - UI_RuntimeHandleFailure
 '   - UI_RuntimeBuildErrorText
+'   - UI_RuntimePublishFailureList
 '
 ' NOTES
 '   Calling this without a snapshot is not an unexpected error; it returns
@@ -1072,11 +1106,14 @@ Public Function UI_ResetExcelUIToSnapshot_WithResult( _
 '   - M_EXCEL_UI_TEST_TITLEBAR
 '
 ' HISTORY
+'   2026-12-13 - Publishes FailureList through UI_RuntimePublishFailureList,
+'                so a variable that cannot take the list no longer loops the
+'                exit path (#276).
 '   2026-11-14 - FailureList states its degraded forms (#38).
 '   2026-08-18
 '
 ' UPDATED
-'   2026-11-14
+'   2026-12-13
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -1122,9 +1159,14 @@ Public Function UI_ResetExcelUIToSnapshot_WithResult( _
 ' EXIT PROCEDURE
 '------------------------------------------------------------------------------
 SafeExit:
-    'Publish the accumulated list only when one was requested
+    'Publish the accumulated list only when one was requested; the helper never
+    'raises, so a variable that cannot take the list cannot re-enter the handler
         If CaptureFailureList Then
-            FailureList = InternalFailureList
+            UI_RuntimePublishFailureList _
+                Target:=FailureList, _
+                Source:=InternalFailureList, _
+                Succeeded:=Succeeded, _
+                FailureCount:=FailureCount
         End If
 
     'Publish the pass-level result and exit before the error handler

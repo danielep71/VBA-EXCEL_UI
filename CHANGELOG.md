@@ -515,6 +515,19 @@ measured against that baseline.
 
 ### 🐛 Fixed
 
+- **Not yet checked on Excel.** `UI_SetExcelUI_WithResult`,
+  `UI_CaptureExcelUIState_WithResult` and `UI_ResetExcelUIToSnapshot_WithResult`
+  no longer loop when the caller's `FailureList` variable cannot take the list
+  ([#276](https://github.com/danielep71/VBA-EXCEL_UI/issues/276)). Each one
+  published its list in its exit path with its error handler still active, and
+  the handler resumed at the same copy, so a `FailureList` declared `As String`
+  made the call loop forever once a failure was recorded. The list is now
+  copied by the new `UI_RuntimePublishFailureList`, which never raises. A copy
+  that fails leaves the caller's variable as it was, and the call returns
+  `False` and counts one more failure. A `FailureList` declared `As Variant`,
+  as the README examples do, behaves as before. The new certification case
+  `TST_Case_WithResult_ListPublishFailure` covers a scalar and a typed `String()`
+  list; the case manifest is now version 3, with 63 cases.
 - **Checked on Excel 16.0 build 20527, 64-bit (2026-12-10).** Every button of
   the demo sheet now has its macro checked statically
   ([#227](https://github.com/danielep71/VBA-EXCEL_UI/issues/227)). The nine

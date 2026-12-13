@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "manifest_version": 2,
+  "manifest_version": 3,
   "description": "The release contract of Test_EXCEL_UI_RunReleaseCertification: the units and the mandatory cases a certification run must execute exactly once, listed in the order it executes them. A case identifier is the name of the procedure that runs it. test/M_EXCEL_UI_TEST_CERTIFICATION.bas registers the same list in TST_CertManifestCase and the run compares it with the cases that started and recorded a status; tools/certification_manifest.py, which the static gate runs, fails when the registry, the dispatch, the call sites or this file differ. The achieved_state section lists the element and scope observations that the AchievedStateVerification unit must record, which tools/check_excel_evidence.py holds the certification document to. docs/EXCEL_CERTIFICATION.md describes the contract.",
   "units": [
     {
@@ -30,6 +30,7 @@
         "TST_Case_WithResult_NoOpSuccess",
         "TST_Case_WithResult_SuccessWithoutFailureList",
         "TST_Case_WithResult_InvalidVisibility",
+        "TST_Case_WithResult_ListPublishFailure",
         "TST_Case_TargetScope_ActiveWindow",
         "TST_Case_TargetScope_ActiveWorkbookWindows",
         "TST_Case_TargetScope_InvalidValue",

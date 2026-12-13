@@ -127,6 +127,8 @@ Option Private Module
 '   1.1.2
 '
 ' HISTORY
+'   2026-12-13 - TEST_CERT_MANIFEST_VERSION is 3: the manifest gains
+'                TST_Case_WithResult_ListPublishFailure (#276).
 '   2026-12-13 - Module header reviewed against the v1.1.3 behavior: the
 '                GetSystemTime declaration, the run identifier and run fault,
 '                and the two helpers that raise; TST_AssertRefusal documents
@@ -235,7 +237,7 @@ Option Private Module
 
     'Version of the mandatory-case manifest. tools/certification-manifest.json
     'holds the same number, and the static gate fails when they differ.
-    Public Const TEST_CERT_MANIFEST_VERSION As Long = 2 'Version of the registered manifest
+    Public Const TEST_CERT_MANIFEST_VERSION As Long = 3 'Version of the registered manifest
 
     'The parallel buffers of a certification record, in the order they grow.
     'TST_CertRecordIsConsistent walks them from the first to the last.
@@ -8116,6 +8118,7 @@ Public Function TST_DescribeResultBuffers( _
 '   - TST_AssertFailureResultExact
 '   - TST_AssertFailureListContainsPrefix
 '   - TST_Case_WithResult_InvalidVisibility
+'   - TST_Case_WithResult_ListPublishFailure
 '
 ' UPDATED
 '   2026-11-06
