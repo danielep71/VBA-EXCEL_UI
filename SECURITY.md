@@ -314,6 +314,7 @@ The repository currently contains these workflows:
 
 ~~~text
 .github/workflows/actionlint.yml
+.github/workflows/closing-keywords.yml
 .github/workflows/codeql.yml
 .github/workflows/daily-traffic.yml
 .github/workflows/external-links.yml
@@ -403,6 +404,10 @@ the three badges show no value.
 
 **External links** requests the public URLs already published in the tracked
 Markdown files, weekly and on demand, with a read-only token and no secrets.
+
+**Closing keywords** reads the description and the commit messages of a pull
+request into `release/**` with `contents: read` and `pull-requests: read`, and
+only adds warning annotations; it writes nothing and uses no secret.
 
 **Wiki badges** checks the separately hosted Wiki against the root `VERSION`
 file and clones the public Wiki without credentials. It declares a weekly

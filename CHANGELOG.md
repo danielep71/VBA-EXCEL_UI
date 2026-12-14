@@ -192,6 +192,14 @@ measured against that baseline.
 
 ### ➕ Added
 
+- A *Closing keywords* workflow warns when a pull request into `release/**`
+  uses an issue-closing keyword in its description or in a commit message
+  ([#237](https://github.com/danielep71/VBA-EXCEL_UI/issues/237)). A merge
+  into a release branch closes no issue, and the keyword closes it later, when
+  the release reaches `main`, as happened to #276. `tools/closing_keywords.py`
+  reads the event and the commits and only adds warnings. The pull request
+  template now asks for `Refs #`, and CONTRIBUTING has a *Closing issues*
+  section that states how an issue closes for each base branch.
 - The README opens with two badge rows: the project (Excel VBA, platform, API,
   production modules, release, Excel certification, regression, licence) and
   its activity (last commit, clones, visitors over 14 days, visits, downloads,
