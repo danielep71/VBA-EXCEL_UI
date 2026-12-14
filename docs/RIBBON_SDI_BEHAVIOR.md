@@ -3,8 +3,8 @@
 > **Status:** measured on two hosts. Model determined: **active-window only.**
 > **Characterization:** [#21](https://github.com/danielep71/VBA-EXCEL_UI/issues/21)
 > (`ICR-UI-P2-01`) is complete.
-> **Corrective work:** fail-closed restore is tracked by
-> [#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23) for v1.1.3;
+> **Corrective work:** fail-closed restore ships in v1.1.3
+> ([#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23), closed);
 > automatic activation remains
 > [#44](https://github.com/danielep71/VBA-EXCEL_UI/issues/44) for v1.2.0.
 > **Produced by:** `Test_EXCEL_UI_RunRibbonSdiProbe`
