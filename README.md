@@ -14,7 +14,7 @@
 [![Modules](https://img.shields.io/badge/Production_modules-4-1f3a5f?style=for-the-badge)](INSTALLATION.md)
 [![Release](https://img.shields.io/github/v/release/danielep71/VBA-EXCEL_UI?style=for-the-badge&label=Release&color=2ea44f)](https://github.com/danielep71/VBA-EXCEL_UI/releases/latest)
 [![Excel certification](https://img.shields.io/badge/Excel_certification-6%2F6_units_PASS-2ea44f?style=for-the-badge)](#-regression-testing)
-[![Regression](https://img.shields.io/badge/Regression-62_cases_%C2%B7_70_observations-2ea44f?style=for-the-badge)](#what-the-case-inventory-covers)
+[![Regression](https://img.shields.io/badge/Regression-63_cases_%C2%B7_70_observations-2ea44f?style=for-the-badge)](#what-the-case-inventory-covers)
 [![License](https://img.shields.io/badge/License-MIT-2ea44f?style=for-the-badge)](LICENSE)
 
 <br>
@@ -115,17 +115,18 @@ the call is made.
 
 For the title bar this is the intended contract, and the snapshot does retain
 the Excel `Window` object it captured instead of restoring by collection index.
-The v1.1.2 implementation does not yet prove the native side of that identity
-strongly enough in every SDI recreation and handle-reuse case; see
-[#45](https://github.com/danielep71/VBA-EXCEL_UI/issues/45) and
-[#32](https://github.com/danielep71/VBA-EXCEL_UI/issues/32).
+v1.1.2 did not prove the native side of that identity strongly enough in every
+SDI recreation and handle-reuse case. From v1.1.3, the title bar pairs the
+captured `Window` with the handle read from its own `Window.hWnd`, and the frame
+registry keeps the owning `Window` as the generation identity of each handle
+([#45](https://github.com/danielep71/VBA-EXCEL_UI/issues/45),
+[#32](https://github.com/danielep71/VBA-EXCEL_UI/issues/32)).
 
 For the Ribbon it is a limitation rather than a guarantee. Every mechanism
 Excel exposes acts on the active window and none accepts a window argument. In
 v1.1.2, restoring a snapshot applies the captured Ribbon value to the window
 that is active at that moment, which need not be the window it was captured
-from. On `release/v1.1.3` (not yet released, and not in v1.1.2), restore fails
-closed instead: when the captured window is not the active one, it reports a
+from. From v1.1.3, restore fails closed instead: when the captured window is not the active one, it reports a
 Ribbon failure, writes nothing and activates no window. That correction is
 certified on Excel 16.0 build 20430, 64-bit
 ([#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23)). Measurements
@@ -458,17 +459,16 @@ Expected behavior:
 - a closed, recreated, or otherwise unusable captured window is reported as a best-effort failure;
 - state is never intentionally applied to a different replacement window.
 
-On `release/v1.1.3` (not yet released, and not in v1.1.2), the implementation
-pairs the retained Excel `Window` with the native handle read from that same
-object's `Window.hWnd`. Restore requires that the retained object still reports
-the captured handle; a handle alone is never accepted as generation identity.
-The proof for that branch is incomplete until
-[#45](https://github.com/danielep71/VBA-EXCEL_UI/issues/45) and [#32](https://github.com/danielep71/VBA-EXCEL_UI/issues/32) close.
+From v1.1.3, the implementation pairs the retained Excel `Window` with the
+native handle read from that same object's `Window.hWnd`. Restore requires that
+the retained object still reports the captured handle; a handle alone is never
+accepted as generation identity. Both proofs are certified on Excel, and
+[#45](https://github.com/danielep71/VBA-EXCEL_UI/issues/45) and [#32](https://github.com/danielep71/VBA-EXCEL_UI/issues/32) are closed.
 
 The Ribbon is also not identity-safe in v1.1.2. Its APIs act on the active
 window and accept no window argument, so a snapshot restored while a different
-window is active applies the captured Ribbon value to that window instead. On
-`release/v1.1.3`, capture records the window the Ribbon was read from, and
+window is active applies the captured Ribbon value to that window instead.
+From v1.1.3, capture records the window the Ribbon was read from, and
 restore writes the Ribbon only while that window is open and active.
 Otherwise it reports a Ribbon failure, writes nothing and activates no window.
 This fail-closed restore is certified on Excel 16.0 build 20430, 64-bit
@@ -504,7 +504,7 @@ re-applied ([#6](https://github.com/danielep71/VBA-EXCEL_UI/issues/6)).
 `WS_CAPTION` is the composite `WS_BORDER` | `WS_DLGFRAME`. A style that carries
 only one of the two has a border or a dialog frame but no caption bar, so a
 title bar is visible only when the complete mask is set:
-`(style And WS_CAPTION) = WS_CAPTION`. On `release/v1.1.3` a stored baseline is
+`(style And WS_CAPTION) = WS_CAPTION`. From v1.1.3, a stored baseline is
 used for a show only when `HasBaseline` is true and the baseline carries the
 complete mask. Every other baseline is unusable: none captured, all zero,
 non-zero without a caption, and one with only `WS_BORDER` or only
@@ -522,7 +522,7 @@ restored, the regression fails instead of hanging.
 Frame state is held per top-level window rather than once per process. In
 v1.1.2 a slot was proved by its owned style bits alone, which was a partial
 proof: a window that inherits a closed window's handle and carries the same
-owned bits passes it. On `release/v1.1.3`, each hWnd slot also retains its
+owned bits passes it. From v1.1.3, each hWnd slot also retains its
 owning Excel `Window` object as a generation identity; equal style bits are
 only a consistency check and cannot authenticate a recycled handle. The
 regression keeps the numeric hWnd and changes only the window generation, with
@@ -909,13 +909,17 @@ The suite covers:
 - a Ribbon restore refused, with nothing written and no window activated, when
   another window is active or the captured window has closed
   (`TST_Case_RibbonRestoreRefusesOtherActiveWindow`,
-  `TST_Case_RibbonRestoreRefusesClosedWindow`, on `release/v1.1.3`);
+  `TST_Case_RibbonRestoreRefusesClosedWindow`, from v1.1.3);
 - a failed non-client frame refresh being recorded and retried instead of
   short-circuited as a no-op;
 - failure accumulation degrading visibly instead of raising when an existing
   failure list cannot grow, and a failed first allocation leaving a counted
   failure with an `Empty` list (`TST_Case_FirstFailureAllocationKeepsContract`,
-  on `release/v1.1.3`).
+  from v1.1.3);
+- a `FailureList` the caller cannot receive, such as a scalar `String`, being
+  counted as one more failure while the structured-result function returns
+  `False`, instead of looping (`TST_Case_WithResult_ListPublishFailure`, from
+  v1.1.3).
 
 > [!IMPORTANT]
 > Tests manipulate the real Excel UI of the current process. Run them in a controlled Excel instance.
@@ -949,7 +953,7 @@ attached asset. The most recent is `EXCEL_UI_DEMO_v1.1.2.xlsm` on
 > wiring can lag the current demo source, and a rebuilt demo is scheduled for
 > `1.2.0`; until then, the examples in this document are authoritative.
 
-On `release/v1.1.3`, the Release workflow attaches the source archives
+From v1.1.3, the Release workflow attaches the source archives
 `VBA-EXCEL_UI-X.Y.Z.zip` and `VBA-EXCEL_UI-X.Y.Z.tar.gz` and their
 `SHA256SUMS` to each new release. A workbook is built by hand, attached
 afterwards and declared to `tools/release.py verify-published` with `--asset`.
@@ -1034,13 +1038,13 @@ No third-party DLL, COM component, package manager, or non-standard VBA referenc
 - **Windows only.** Title-bar control depends on WinAPI.
 - **Current Excel instance.** Application-level properties affect the running Excel process.
 - **Targeted window operations.** Headings, Workbook Tabs, and Gridlines support all windows, active window, or active-workbook windows.
-- **Retained identity, in memory only.** Window identity is retained by object reference; on `release/v1.1.3` the title bar also pairs that object with its `Window.hWnd`. Snapshots do not survive VBA reset or Excel restart.
+- **Retained identity, in memory only.** Window identity is retained by object reference; from v1.1.3 the title bar also pairs that object with its `Window.hWnd`. Snapshots do not survive VBA reset or Excel restart.
 - **Changed window set after capture.** New windows are unchanged; missing captured windows produce diagnostics.
-- **Ribbon restoration is not window-identity-safe.** Every Ribbon mechanism acts on the active window and accepts no window argument. In v1.1.2, a snapshot restored while a different window is active applies the captured value to that window. On `release/v1.1.3`, that restore fails closed instead: it reports a Ribbon failure and writes nothing ([#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23)). Restoring the Ribbon to its captured window by activating it is [#44](https://github.com/danielep71/VBA-EXCEL_UI/issues/44). See [docs/RIBBON_SDI_BEHAVIOR.md](docs/RIBBON_SDI_BEHAVIOR.md).
-- **Native frame corrections are certified on candidate heads only.** `release/v1.1.3` carries corrections
+- **Ribbon restoration is not window-identity-safe.** Every Ribbon mechanism acts on the active window and accepts no window argument. In v1.1.2, a snapshot restored while a different window is active applied the captured value to that window. From v1.1.3, that restore fails closed instead: it reports a Ribbon failure and writes nothing ([#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23)). Restoring the Ribbon to its captured window by activating it is [#44](https://github.com/danielep71/VBA-EXCEL_UI/issues/44). See [docs/RIBBON_SDI_BEHAVIOR.md](docs/RIBBON_SDI_BEHAVIOR.md).
+- **Native frame corrections are certified on candidate heads.** v1.1.3 carries corrections
   for [#32](https://github.com/danielep71/VBA-EXCEL_UI/issues/32), [#45](https://github.com/danielep71/VBA-EXCEL_UI/issues/45) and [#6](https://github.com/danielep71/VBA-EXCEL_UI/issues/6). All three were certified
-  on Excel on candidate heads, and none of them is a release claim until the
-  exact final source passes the Excel regression and release gates; see the release boundaries in
+  on Excel on candidate heads; the exact final source is certified under
+  [#49](https://github.com/danielep71/VBA-EXCEL_UI/issues/49) before the tag. See the release boundaries in
   [INSTALLATION.md](INSTALLATION.md).
 - **Best-effort Ribbon and frame behavior.** Excel, Windows, add-ins, and window mode can affect visible results.
 - **No durable transaction.** Process termination can prevent restoration.
@@ -1050,6 +1054,35 @@ No third-party DLL, COM component, package manager, or non-standard VBA referenc
 ---
 
 ## 🧭 Release status
+
+### v1.1.3 — correctness & hardening release
+
+Corrects wrong-target and native-frame identity failures, strengthens snapshot
+ownership, and makes cleanup, mandatory-case, public-API, exact-source,
+documentation and exact-head evidence release gates. The public API is
+unchanged: no procedure, enum or parameter was added, removed or renamed, and no
+existing call site requires modification.
+
+- Ribbon snapshot restore fails closed when the captured window is closed or
+  not active ([#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23));
+- title-bar capture and frame state pair each native hWnd with the Excel
+  `Window` that owns it, so a recycled handle cannot reuse stale state
+  ([#45](https://github.com/danielep71/VBA-EXCEL_UI/issues/45), [#32](https://github.com/danielep71/VBA-EXCEL_UI/issues/32));
+- a show uses a stored baseline only when it carries the complete caption
+  mask, and reports success only when the live style reads back with it
+  ([#6](https://github.com/danielep71/VBA-EXCEL_UI/issues/6));
+- the quiet-update scope claims only a suppression confirmed by readback
+  ([#26](https://github.com/danielep71/VBA-EXCEL_UI/issues/26)), and title-bar WinAPI failures report the error their own
+  call left ([#27](https://github.com/danielep71/VBA-EXCEL_UI/issues/27));
+- destructive test runners preserve a caller-owned snapshot
+  ([#43](https://github.com/danielep71/VBA-EXCEL_UI/issues/43));
+- diagnostics degrade explicitly when the first failure-list entry cannot be
+  allocated ([#38](https://github.com/danielep71/VBA-EXCEL_UI/issues/38)), and a structured-result function no longer loops
+  when the caller's `FailureList` cannot take the list ([#276](https://github.com/danielep71/VBA-EXCEL_UI/issues/276)).
+
+[CHANGELOG.md](CHANGELOG.md) lists every change, and
+[INSTALLATION.md](INSTALLATION.md#current-release-boundaries) states what the
+release certifies.
 
 ### v1.1.2 — correctness release
 
@@ -1087,7 +1120,7 @@ it had not done:
 > is a consistency check, not proof of identity, and
 > [#32](https://github.com/danielep71/VBA-EXCEL_UI/issues/32) is open. The
 > v1.1.2 self-test refused a caller's snapshot, but its unconditional cleanup
-> still cleared that snapshot; `release/v1.1.3` corrects this under
+> still cleared that snapshot; v1.1.3 corrects this under
 > [#43](https://github.com/danielep71/VBA-EXCEL_UI/issues/43) at
 > `32baef384ee306082483ea5dcaf40abfe3224118`. The erratum to v1.1.2 and the
 > review finding crosswalk in [CHANGELOG.md](CHANGELOG.md) give the current
@@ -1101,9 +1134,8 @@ The public API is unchanged: no procedure, enum or parameter was added, removed
 or renamed, and no existing call site requires modification.
 
 - title-bar snapshot restoration moved from collection-index targeting to a
-  retained `Window` object; `release/v1.1.3` pairs that object with its own
-  native hWnd, and the proof of that pairing remains open under
-  [#45](https://github.com/danielep71/VBA-EXCEL_UI/issues/45);
+  retained `Window` object; v1.1.3 pairs that object with its own native hWnd
+  ([#45](https://github.com/danielep71/VBA-EXCEL_UI/issues/45));
 - title-bar frame state keyed per window rather than once per process, and the
   baseline re-read while the component does not own a hidden state;
 - a failed non-client frame refresh recorded and retried rather than
@@ -1126,7 +1158,7 @@ or renamed, and no existing call site requires modification.
 
 ### Known limitations carried forward
 
-- Ribbon restoration is not window-identity-safe. On `release/v1.1.3` a
+- Ribbon restoration is not window-identity-safe. From v1.1.3, a
   restore to a window other than the active one fails closed instead of
   writing to the wrong window; see
   [docs/RIBBON_SDI_BEHAVIOR.md](docs/RIBBON_SDI_BEHAVIOR.md).
@@ -1141,10 +1173,10 @@ or renamed, and no existing call site requires modification.
 ## 📌 Status
 
 Stable. Every public `UI_...` procedure and enum member established in `1.0.1`
-is preserved through `1.1.2`. `1.1.0` added backward-compatible window
+is preserved through `1.1.3`. `1.1.0` added backward-compatible window
 targeting and structured snapshot results to that surface, alongside
 object-identity snapshots, per-window title-bar ownership and a four-module
-internal architecture. The current v1.1.2
+internal architecture. The current v1.1.3
 runtime and assurance boundaries are tracked in
 [INSTALLATION.md](INSTALLATION.md#current-release-boundaries).
 
