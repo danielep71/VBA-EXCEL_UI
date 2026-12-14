@@ -21,11 +21,11 @@ Guides: [CONTRIBUTING](../CONTRIBUTING.md) · [SECURITY](../SECURITY.md) · [REL
 ## 🔗 Related issues
 
 ```text
-Closes #
+Refs #
 Related to #
 ```
 
-Use a closing keyword only when this pull request satisfies the issue's complete acceptance criteria.
+Into `release/vX.Y.Z`, write `Refs #N`, never a closing keyword (`Closes`, `Fixes`, `Resolves` and their other forms): a merge into a release branch closes no issue, and a keyword in a commit would close it later, when the release reaches `main`. I close the issue by hand after the merge. Use a closing keyword only in a pull request into `main` that satisfies the issue's complete acceptance criteria. See [closing issues](../CONTRIBUTING.md#closing-issues).
 
 ## 🧭 Classification and affected surface
 

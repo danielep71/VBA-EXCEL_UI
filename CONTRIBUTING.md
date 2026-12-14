@@ -141,9 +141,10 @@ docs: clarify supported Office environments
 chore: harden repository validation
 ```
 
-Keep commits reviewable. Reference the issue when one exists. Do not include
-secrets, private links, generated attribution boilerplate, or unverifiable test
-claims in commit messages.
+Keep commits reviewable. Reference the issue when one exists, as `Refs #N`
+in a commit for a release branch; see [closing issues](#closing-issues). Do not
+include secrets, private links, generated attribution boilerplate, or
+unverifiable test claims in commit messages.
 
 ---
 
@@ -908,6 +909,29 @@ documentation, or evidence. Discussion must remain technical and respectful
 under the [Code of Conduct](CODE_OF_CONDUCT.md). The rulesets a pull request
 must satisfy before it merges, including resolved review threads, are in
 [docs/GOVERNANCE.md](docs/GOVERNANCE.md#rulesets).
+
+<a id="closing-issues"></a>
+
+### Closing issues
+
+GitHub closes an issue from a closing keyword — `close`, `fix` or `resolve` in
+any of their forms, followed by an issue reference — only when the pull request
+or the commit reaches the default branch, `main`.
+
+| Base branch | Cite the issue as | How the issue closes |
+|---|---|---|
+| `release/vX.Y.Z` | `Refs #N`, in the description and in every commit | I close it by hand after the merge, with a *Resolution* section, once its acceptance criteria are met; for a VBA change, after the Excel check |
+| `main` | `Closes #N` when the pull request meets every acceptance criterion, otherwise `Refs #N` | GitHub closes it at the merge |
+
+A closing keyword in a pull request into a release branch closes nothing at the
+merge. In the description it is ignored. In a commit message it is not inert:
+when the release merges into `main`, the keyword in the commit closes the issue
+then, whether or not the work it describes is complete. The *Closing keywords* workflow
+(`.github/workflows/closing-keywords.yml`, running `tools/closing_keywords.py`)
+reads the description and the commit messages of every pull request into
+`release/**` and adds a warning for each closing reference. It does not block
+the merge. Reword the description, or the commit before it is merged, with
+`Refs #N`.
 
 <a id="pull-request-reference"></a>
 
