@@ -542,6 +542,16 @@ measured against that baseline.
   uses it, so a result that cannot name its wiki commit is not release
   evidence. The self-test builds a clone and a linked worktree and checks
   both. Tooling only; no Excel run is needed.
+- **Checked on Excel 16.0 build 20527, 64-bit (2026-12-14).** The truncation
+  marker of a failure list that cannot grow is written in place through the
+  caller's `Variant` ([#277](https://github.com/danielep71/VBA-EXCEL_UI/issues/277)).
+  `UI_RuntimeMarkFailureListTruncated` copied the list into a local `String`
+  array and back, two full allocations under the memory pressure that had just
+  stopped the list from growing, so the marker could be lost and the list look
+  complete. `TST_Case_FailureAccumulatorDegradesSafely` now also marks a
+  one-slot `Variant()` list, which the old copy could not take. The README and
+  the module header describe the in-place write. Certification on
+  `2644f45` passed with all 63 cases of the six units.
 - **Checked on Excel 16.0 build 20527, 64-bit (2026-12-13).** `UI_SetExcelUI_WithResult`,
   `UI_CaptureExcelUIState_WithResult` and `UI_ResetExcelUIToSnapshot_WithResult`
   no longer loop when the caller's `FailureList` variable cannot take the list

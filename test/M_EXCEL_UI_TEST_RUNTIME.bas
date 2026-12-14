@@ -94,6 +94,9 @@ Option Private Module
 '   1.1.3
 '
 ' HISTORY
+'   2026-12-14 - TST_Case_FailureAccumulatorDegradesSafely asserts
+'                that the truncation marker is written in place into a
+'                Variant() list (#277).
 '   2026-12-13 - Added TST_Case_WithResult_ListPublishFailure: a FailureList
 '                that cannot take the list is counted, and the call returns
 '                (#276).
@@ -104,7 +107,7 @@ Option Private Module
 '                here unchanged apart from visibility (#90).
 '
 ' UPDATED
-'   2026-12-13
+'   2026-12-14
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -2113,6 +2116,9 @@ Public Sub TST_Case_FailureAccumulatorDegradesSafely()
 '     not grow, and a truncation marker was written into the existing slot.
 '   - Repeats the growth failure against an empty buffer and asserts the count
 '     still advances, the list stays exactly Empty and nothing raises.
+'   - Repeats it against a one-slot Variant() list and asserts the marker is
+'     written into that slot. A marker written by copying the list into a
+'     String() array fails on that list, so only an in-place write passes.
 '
 ' ERROR POLICY
 '   - Raises on assertion failure, after disarming the seam.
@@ -2131,11 +2137,13 @@ Public Sub TST_Case_FailureAccumulatorDegradesSafely()
 '   it out of the external automation namespace.
 '
 ' HISTORY
+'   2026-12-14 - Asserts the marker is written in place into a Variant()
+'                list (#277).
 '   2026-11-14 - Asserts the exact marker text and an Empty list (#38).
 '   2026-08-19
 '
 ' UPDATED
-'   2026-11-14
+'   2026-12-14
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -2144,10 +2152,11 @@ Public Sub TST_Case_FailureAccumulatorDegradesSafely()
     'The value is deliberate: it stays the bare procedure name, without the module prefix
     Const PROC_NAME As String = "TST_Case_FailureAccumulatorDegradesSafely"
 
-    Dim Succeeded       As Boolean  'Result contract success flag
-    Dim FailureCount    As Long     'Result contract failure count
-    Dim FailureList     As Variant  'Result contract failure list
-    Dim MarkerText      As String   'Final entry after truncation
+    Dim Succeeded               As Boolean  'Result contract success flag
+    Dim FailureCount            As Long     'Result contract failure count
+    Dim FailureList             As Variant  'Result contract failure list
+    Dim MarkerText              As String   'Final entry after truncation
+    Dim VariantSlots(1 To 1)    As Variant  'One-slot list of another element type
 
     Dim HasFailure      As Boolean  'TRUE when a test failure occurred
     Dim FailNumber      As Long     'Captured failure number
@@ -2248,6 +2257,36 @@ Public Sub TST_Case_FailureAccumulatorDegradesSafely()
 
         TST_AssertTrue _
             (VarType(FailureList) = vbEmpty), "FailureAccumulator.EmptyBufferListEmpty"
+
+'------------------------------------------------------------------------------
+' FAIL A GROWTH ON A VARIANT LIST
+'------------------------------------------------------------------------------
+    'A Variant() list cannot be copied into a String() array, so the marker
+    'reaches it only when it is written in place through the Variant (#277)
+        Succeeded = True
+        UI_RuntimeClearResultBuffer FailureCount, FailureList, True
+
+        VariantSlots(1) = "StageFour | existing entry"
+        FailureList = VariantSlots
+        FailureCount = 1
+
+        UI_InternalInjectFailureListGrowthFailure True
+
+        UI_RuntimeHandleFailure _
+            PROC_NAME, False, Succeeded, FailureCount, FailureList, True, _
+            "StageFive", "fifth failure detail"
+
+        TST_AssertTrue _
+            (FailureCount = 2), "FailureAccumulator.VariantListCountAdvanced"
+
+        TST_AssertTrue _
+            (UBound(FailureList) = 1), "FailureAccumulator.VariantListDidNotGrow"
+
+        MarkerText = CStr(FailureList(1))
+
+        TST_AssertTrue _
+            (StrComp(MarkerText, MARKER_TEXT, vbBinaryCompare) = 0), _
+            "FailureAccumulator.VariantListMarkedInPlace"
 
 '------------------------------------------------------------------------------
 ' LOG PASS
