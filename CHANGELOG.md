@@ -541,6 +541,14 @@ measured against that baseline.
 
 ### 🐛 Fixed
 
+- *Keep milestones issue-only* starts again on pull-request events
+  ([#232](https://github.com/danielep71/VBA-EXCEL_UI/issues/232)). GitHub
+  blocks `pull_request_target` on public repositories by default, and every
+  run on that event had ended in `startup_failure` since 2026-12-07. The
+  workflow now triggers on `pull_request` with the same types. A pull request
+  from a fork or from Dependabot runs with a read-only token, so its run
+  reports a warning instead of failing and the daily scan removes the
+  milestone. `docs/ISSUE_LABELS.md` and `SECURITY.md` describe the trigger.
 - `tools/wiki_badges.py` reads the wiki revision from a linked Git worktree
   as well as from a clone
   ([#53](https://github.com/danielep71/VBA-EXCEL_UI/issues/53)). It accepted

@@ -357,9 +357,10 @@ The issue workflows are documented in
 [docs/ISSUE_LABELS.md](docs/ISSUE_LABELS.md). Only **Sync issue labels** has
 `issues: write`, and it reconciles labels only from the default branch; its
 push trigger runs only on `main` and `release/**`. Only
-**Keep milestones issue-only** has `pull-requests: write`, runs from the base
-branch through `pull_request_target`, and never checks out or runs
-pull-request code. **Detect issue-label drift** and **Issue triage** are
+**Keep milestones issue-only** has `pull-requests: write`, runs on the
+`pull_request` event, and never checks out or runs pull-request code. A pull
+request from a fork or from Dependabot receives a read-only token, so its run
+only warns and the daily scan removes the milestone. **Detect issue-label drift** and **Issue triage** are
 read-only.
 
 **Ruleset drift** compares the live repository rulesets with
