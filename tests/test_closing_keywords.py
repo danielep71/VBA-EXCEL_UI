@@ -45,6 +45,8 @@ class Findings(unittest.TestCase):
         self.assertIn("the pull request description says 'Closes #7'", found[0])
         self.assertIn("commit abcdef1 says 'Fixes #8'", found[1])
         self.assertIn("Refs #N", found[0])
+        self.assertNotIn("reaches main", found[0])
+        self.assertIn("when the release reaches main", found[1])
 
     def test_a_pull_request_into_main_is_not_checked(self) -> None:
         self.assertEqual(ck.findings("main", "Closes #7", [("abc", "Fixes #8")]), [])

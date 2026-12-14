@@ -6,9 +6,10 @@ GitHub closes an issue from a closing keyword (close, fix or resolve, in any of
 their forms, followed by an issue reference) only when the pull request or the
 commit reaches the default branch. Pull requests here merge into
 release/vX.Y.Z, so a keyword there closes nothing at the merge: the issue stays
-open until I close it by hand, and the keyword closes it later, unannounced,
-when the release reaches main. Release pull requests and their commits
-therefore cite issues with "Refs #N".
+open until I close it by hand. A keyword in a commit message also travels with
+the commit and closes the issue later, unannounced, when the release reaches
+main. Release pull requests and their commits therefore cite issues with
+"Refs #N".
 
 The check reads the pull_request event GitHub wrote for the run and, when
 given, the pull request's commits as JSON lines of {"sha", "message"}. It
@@ -49,21 +50,23 @@ def findings(base_ref: str, body: str, commits: list[tuple[str, str]]) -> list[s
     """Return one message per closing reference, or none when base_ref is not a release."""
     if not base_ref.startswith(RELEASE_PREFIX):
         return []
+    advice = "Use 'Refs #N' and close the issue by hand after the merge."
+    # GitHub reads a description only for the pull request's own base, so a
+    # description keyword is simply ignored; a commit keyword travels with the
+    # commit and closes the issue when the release merges into main.
     found = [
-        f"the pull request description says '{ref}'"
+        f"the pull request description says '{ref}'; a merge into {base_ref} "
+        f"closes no issue. {advice}"
         for ref in closing_references(body)
     ]
     for sha, message in commits:
         found += [
-            f"commit {sha[:7]} says '{ref}'"
+            f"commit {sha[:7]} says '{ref}'; a merge into {base_ref} closes no "
+            f"issue, and the keyword would close it later, when the release "
+            f"reaches main. {advice}"
             for ref in closing_references(message)
         ]
-    return [
-        f"{where}; a merge into {base_ref} closes no issue, and the keyword "
-        f"would close it later, when the release reaches main. Use 'Refs #N' "
-        f"and close the issue by hand after the merge."
-        for where in found
-    ]
+    return found
 
 
 def read_commits(path: Path) -> list[tuple[str, str]]:

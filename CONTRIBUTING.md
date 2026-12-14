@@ -924,9 +924,9 @@ or the commit reaches the default branch, `main`.
 | `main` | `Closes #N` when the pull request meets every acceptance criterion, otherwise `Refs #N` | GitHub closes it at the merge |
 
 A closing keyword in a pull request into a release branch closes nothing at the
-merge. It is not inert either: when the release merges into `main`, the keyword
-in the commit closes the issue then, whether or not the work it describes is
-complete. The *Closing keywords* workflow
+merge. In the description it is ignored. In a commit message it is not inert:
+when the release merges into `main`, the keyword in the commit closes the issue
+then, whether or not the work it describes is complete. The *Closing keywords* workflow
 (`.github/workflows/closing-keywords.yml`, running `tools/closing_keywords.py`)
 reads the description and the commit messages of every pull request into
 `release/**` and adds a warning for each closing reference. It does not block

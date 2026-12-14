@@ -2,8 +2,8 @@ name: Closing keywords
 
 # Warns when a pull request into a release branch uses an issue-closing keyword
 # (close, fix or resolve followed by an issue reference) in its description or
-# in a commit message. A merge into release/** closes no issue; the keyword
-# would close it later, when the release reaches main. Cite issues with
+# in a commit message. A merge into release/** closes no issue; a keyword in a
+# commit would close it later, when the release reaches main. Cite issues with
 # "Refs #N" and close them by hand after the merge (CONTRIBUTING.md).
 #
 # This is not a required check: tools/closing_keywords.py prints warning
