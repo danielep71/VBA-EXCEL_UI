@@ -146,7 +146,7 @@ Option Private Module
 '   Daniele Penza
 '
 ' VERSION
-'   1.1.0
+'   1.1.3
 '
 ' HISTORY
 '   2026-12-13 - The three WithResult functions publish FailureList through

@@ -166,7 +166,7 @@ Option Private Module
 '   Daniele Penza
 '
 ' VERSION
-'   1.1.1
+'   1.1.3
 '
 ' HISTORY
 '   2026-12-13 - Added UI_RuntimePublishFailureList, which copies a failure

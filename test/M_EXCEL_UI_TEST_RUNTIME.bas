@@ -91,7 +91,7 @@ Option Private Module
 '   Daniele Penza
 '
 ' VERSION
-'   1.1.2
+'   1.1.3
 '
 ' HISTORY
 '   2026-12-13 - Added TST_Case_WithResult_ListPublishFailure: a FailureList

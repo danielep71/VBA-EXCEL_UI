@@ -124,7 +124,7 @@ Option Private Module
 '   Daniele Penza
 '
 ' VERSION
-'   1.1.2
+'   1.1.3
 '
 ' HISTORY
 '   2026-12-13 - TEST_CERT_MANIFEST_VERSION is 3: the manifest gains

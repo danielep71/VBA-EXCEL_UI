@@ -201,6 +201,9 @@ Option Explicit
 ' AUTHOR
 '   Daniele Penza
 '
+' VERSION
+'   1.1.3
+'
 ' HISTORY
 '   2026-12-13 - The header matches the v1.1.3 behavior: scenarios of one
 '                kind share a procedure, EVIDENCE lists the checks of each
