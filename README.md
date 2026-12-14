@@ -595,8 +595,9 @@ Output buffers are cleared deterministically on entry.
 
 When a later growth fails, the last existing entry is replaced with a
 `Diagnostics | failure list could not be grown; …` marker, so the list does
-not grow. Writing the marker still copies the list, so under the same memory
-pressure it can fail and leave the list as it was. A failed first allocation
+not grow. The marker is written in place, without copying the list; composing
+its text still needs one short string, so under the same memory pressure it can
+fail and leave the list as it was. A failed first allocation
 has no entry to replace, so the list stays `Empty` and the count still reports
 every failure. Neither case guarantees any
 diagnostic text when Excel runs out of memory; the count is the reliable signal.
