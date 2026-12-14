@@ -91,4 +91,6 @@ jobs:
         run: python3 tools/wiki_badges.py --selftest
 
       - name: Check the wiki against VERSION
-        run: python3 tools/wiki_badges.py "${RUNNER_TEMP}/wiki"
+        # --require-revision: a result that cannot name the wiki commit it read
+        # is not release evidence, even when every badge agrees (#53).
+        run: python3 tools/wiki_badges.py --require-revision "${RUNNER_TEMP}/wiki"

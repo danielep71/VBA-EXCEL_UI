@@ -9,6 +9,7 @@ breaking the rule their fixtures exercise and expecting the self-test to say so.
 
 import hashlib
 import json
+import os
 import re
 import unittest
 from collections.abc import Callable
@@ -886,6 +887,15 @@ class WikiBadgeSelfTest(GateTestCase):
     def test_fails_when_navigation_pages_need_a_badge(self) -> None:
         with patch.object(wiki_badges, "NAVIGATION_PAGES", ()):
             self.assertFails("a navigation page needs no badge")
+
+    def test_fails_when_a_linked_worktree_has_no_revision(self) -> None:
+        def clone_only(path: str) -> str | None:
+            if not os.path.isdir(os.path.join(path, ".git")):
+                return None
+            return wiki_badges._git(path, "rev-parse", "HEAD")
+
+        with patch.object(wiki_badges, "wiki_revision", clone_only):
+            self.assertFails("wiki_revision() must read HEAD from a linked worktree")
 
 
 class ReleaseState(GateTestCase):

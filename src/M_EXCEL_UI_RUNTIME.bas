@@ -143,8 +143,9 @@ Option Private Module
 '   hold fewer entries than the count. When the list cannot be grown, a
 '   truncation marker overwrites its last existing entry instead of adding
 '   one, so the list never needs to grow to report that growth failed.
-'   Writing the marker still copies the list and composes the marker text, so
-'   it can fail under the same pressure; the list is then left as it was.
+'   The marker is written in place through the Variant, without copying the
+'   list. Composing the marker text still allocates one short string, so it
+'   can fail under the same pressure; the list is then left as it was.
 '
 '   When the FIRST entry cannot be allocated, no slot exists to hold a marker.
 '   The list is then left Empty - never a partial array, and never whatever
@@ -169,6 +170,9 @@ Option Private Module
 '   1.1.3
 '
 ' HISTORY
+'   2026-12-14 - Writes the truncation marker in place through the
+'                Variant instead of copying the failure list into a local
+'                array and back (#277).
 '   2026-12-13 - Added UI_RuntimePublishFailureList, which copies a failure
 '                list into the caller's argument without raising (#276).
 '   2026-12-13 - Module header reviewed against the v1.1.3 behavior: the
@@ -188,7 +192,7 @@ Option Private Module
 '   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
 ' UPDATED
-'   2026-12-13
+'   2026-12-14
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -871,9 +875,9 @@ Private Sub UI_RuntimeMarkFailureListTruncated( _
 '
 '   The marker is written into a slot that ALREADY EXISTS. That is the whole
 '   point: the report has to survive the condition that caused the growth to
-'   fail, so it must not itself allocate. Overwriting the final entry costs one
-'   diagnostic and buys the knowledge that diagnostics were lost, which is the
-'   better trade.
+'   fail, so it must not copy or grow the list. Overwriting the final entry
+'   costs one diagnostic and buys the knowledge that diagnostics were lost,
+'   which is the better trade.
 '
 ' INPUTS
 '   FailureList
@@ -886,8 +890,10 @@ Private Sub UI_RuntimeMarkFailureListTruncated( _
 '   Nothing
 '
 ' BEHAVIOR
-'   - Overwrites the last existing element with the truncation marker.
-'   - Does nothing when the buffer holds no array to write into.
+'   - Overwrites the last existing element with the truncation marker,
+'     indexing the caller's Variant directly so that the list is not copied.
+'   - Does nothing when the buffer holds no array to write into, or an array
+'     whose upper bound is below 1.
 '
 ' ERROR POLICY
 '   - Does not raise.
@@ -900,11 +906,15 @@ Private Sub UI_RuntimeMarkFailureListTruncated( _
 '   be composed the procedure leaves the list alone rather than raising, and
 '   FailureCount remains the caller's signal that failures occurred.
 '
+'   Until 2026-12-14 the procedure copied the list into a local String array
+'   and back, two full allocations under the memory pressure that had just
+'   stopped the list from growing (#277).
+'
 ' CALLED FROM
 '   - UI_RuntimeAddFailure
 '
 ' UPDATED
-'   2026-08-19
+'   2026-12-14
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -912,7 +922,7 @@ Private Sub UI_RuntimeMarkFailureListTruncated( _
 '------------------------------------------------------------------------------
     Const PROC_NAME As String = "M_EXCEL_UI_RUNTIME.UI_RuntimeMarkFailureListTruncated"
 
-    Dim Arr()   As String   'Working failure-list buffer
+    Dim LastIndex   As Long 'Upper bound of the caller's failure list
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
@@ -929,21 +939,22 @@ Private Sub UI_RuntimeMarkFailureListTruncated( _
             GoTo SafeExit
         End If
 
-        Arr = FailureList
+    'Read the bound from the Variant itself; an unallocated array raises here
+    'and leaves through the error handler
+        LastIndex = UBound(FailureList)
 
-        If UBound(Arr) < 1 Then
+        If LastIndex < 1 Then
             GoTo SafeExit
         End If
 
 '------------------------------------------------------------------------------
 ' WRITE MARKER
 '------------------------------------------------------------------------------
-    'Overwrite the final entry in place; no element is added
-        Arr(UBound(Arr)) = _
+    'Overwrite the final entry in place through the Variant; the list is
+    'neither copied nor grown
+        FailureList(LastIndex) = _
             "Diagnostics | failure list could not be grown; " & _
             CStr(FailureCount) & " failures were counted and fewer are listed"
-
-        FailureList = Arr
 
 '------------------------------------------------------------------------------
 ' EXIT PROCEDURE

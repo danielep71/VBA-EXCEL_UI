@@ -770,6 +770,13 @@ and an ordered inventory naming each page and the badge it carried. A passing ru
 that records nothing cannot be tied to anything later, and a wiki of fourteen
 agreeing pages would be indistinguishable from a wiki of one.
 
+The revision is read from an ordinary clone and from a linked Git worktree,
+whose `.git` is a file rather than a directory. A copy with no Git metadata
+still gets a badge verdict, but its revision reads `(not a Git working copy)`.
+The workflow runs the check with `--require-revision`, which turns that case
+into a failure: a result that cannot name the wiki commit it read is not
+release evidence.
+
 #### What the badge means, and when the two legitimately disagree
 
 `wiki_tracks-v1.1.3` means *this page was written against the v1.1.3 contract*.
