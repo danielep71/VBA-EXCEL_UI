@@ -3,14 +3,20 @@ name: Keep milestones issue-only
 # Milestones belong to issues only (docs/ISSUE_LABELS.md).
 # Removes any milestone set on a pull request: on each pull-request event, and
 # for every pull request on a daily scan, a manual run, or a change to this
-# file on the default branch. pull_request_target runs this file from the
-# base branch; the job never checks out or runs pull-request code.
+# file on the default branch. The job never checks out or runs pull-request
+# code.
+#
+# The event trigger is pull_request, not pull_request_target: GitHub blocks
+# pull_request_target on public repositories by default (#232). A pull request
+# from a fork or from Dependabot gets a read-only token, so its run cannot
+# remove the milestone; it reports a warning and leaves the removal to the
+# daily scan, which runs with this file's write permission.
 
 on:
   push:
     paths:
       - .github/workflows/pr-milestones.yml
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - reopened
@@ -33,7 +39,7 @@ jobs:
     name: Remove PR milestone assignments
     # Pushes and manual runs use only the default branch's reviewed copy.
     if: >-
-      github.event_name == 'pull_request_target' ||
+      github.event_name == 'pull_request' ||
       github.event_name == 'schedule' ||
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
@@ -53,6 +59,7 @@ jobs:
           import json
           import os
           from pathlib import Path
+          from urllib.error import HTTPError
           from urllib.request import Request, urlopen
 
           def reconcile(request, repository, event):
@@ -68,7 +75,16 @@ jobs:
                       print(f"Removed milestone from PR #{number}")
 
               if "pull_request" in event:
-                  clear(int(event["number"]))
+                  number = int(event["number"])
+                  try:
+                      clear(number)
+                  except HTTPError as exc:
+                      # A fork or Dependabot pull request runs with a read-only
+                      # token. The daily scan removes the milestone instead.
+                      if exc.code != 403:
+                          raise
+                      print(f"::warning::Cannot remove the milestone from PR #{number} "
+                            "with this run's read-only token; the daily scan removes it")
                   return
               # Traverse the full unfiltered PR collection so mutations cannot
               # shift pagination. This includes closed and merged PRs and bots.
