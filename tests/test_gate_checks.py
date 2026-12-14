@@ -906,8 +906,25 @@ class ReleaseState(GateTestCase):
         self.assertFails("VERSION does not hold a release number: 'v1.1.2'")
 
     def test_fails_when_version_is_not_the_newest_release(self) -> None:
-        self.repo.write("VERSION", "1.1.3\n")
-        self.assertFails("VERSION is 1.1.3, but the newest release in CHANGELOG.md is [1.1.2]")
+        self.repo.write("VERSION", "1.1.4\n")
+        self.assertFails("VERSION is 1.1.4, but the newest release in CHANGELOG.md is [1.1.3]",
+                         "src/M_EXCEL_UI.bas:")
+
+    def test_fails_when_a_module_names_another_release(self) -> None:
+        self.repo.replace("src/M_EXCEL_UI_RUNTIME.bas", "' VERSION\r\n'   1.1.3\r\n",
+                          "' VERSION\r\n'   1.1.2\r\n")
+        self.assertFails("src/M_EXCEL_UI_RUNTIME.bas:",
+                         "VERSION is 1.1.2, but the root VERSION is 1.1.3")
+
+    def test_fails_when_a_module_has_no_version_field(self) -> None:
+        self.repo.replace("demo/M_DEMO_CLEANUP_TESTS.bas", "' VERSION\r\n'   1.1.3\r\n'\r\n", "")
+        self.assertFails("demo/M_DEMO_CLEANUP_TESTS.bas: has no module VERSION field; "
+                         "it must name 1.1.3")
+
+    def test_fails_when_a_module_has_two_version_fields(self) -> None:
+        field = "' VERSION\r\n'   1.1.3\r\n'\r\n"
+        self.repo.replace("test/M_EXCEL_UI_TEST_HARNESS.bas", field, field + field)
+        self.assertFails("test/M_EXCEL_UI_TEST_HARNESS.bas: has 2 VERSION fields")
 
     def test_fails_when_unreleased_is_not_the_first_version_section(self) -> None:
         self.repo.replace("CHANGELOG.md", "## [Unreleased]\n", "## [Unreleased] - 2026-11-01\n")

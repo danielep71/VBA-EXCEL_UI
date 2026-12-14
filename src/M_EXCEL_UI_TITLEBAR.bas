@@ -229,7 +229,7 @@ Option Private Module
 '   Daniele Penza
 '
 ' VERSION
-'   1.1.2
+'   1.1.3
 '
 ' HISTORY
 '   2026-12-13 - Module header reviewed against the v1.1.3 behavior: entry

@@ -176,7 +176,7 @@ Option Private Module
 '   Daniele Penza
 '
 ' VERSION
-'   1.1.2
+'   1.1.3
 '
 ' HISTORY
 '   2026-12-13 - Registers, dispatches and runs

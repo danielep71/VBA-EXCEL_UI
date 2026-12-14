@@ -125,6 +125,58 @@ def version_findings(raw: str) -> list[str]:
     return findings
 
 
+def module_version_findings(version: str, modules: dict[str, list[str]]) -> list[str]:
+    """Return every module whose header VERSION field does not name VERSION.
+
+    A module header names the package release its source belongs to in one
+    field: a line holding only "' VERSION", followed by "'   X.Y.Z". UPDATED
+    and HISTORY dates are separate and are not read here, so a release never
+    requires rewriting them. modules maps each path to its lines.
+    """
+    findings: list[str] = []
+    for rel in sorted(modules):
+        lines = modules[rel]
+        labels = [n for n, line in enumerate(lines) if line == "' VERSION"]
+        if not labels:
+            findings.append(f"{rel}: has no module VERSION field; it must name {version}")
+            continue
+        if len(labels) > 1:
+            where = ", ".join(str(n + 1) for n in labels)
+            findings.append(f"{rel}: has {len(labels)} VERSION fields (lines {where}); "
+                            "a module names one release")
+            continue
+        n = labels[0] + 1
+        value_line = lines[n] if n < len(lines) else ""
+        m = re.match(r"^'   (\S+)$", value_line)
+        value = m.group(1) if m else value_line
+        if not m or not VERSION_RE.match(value):
+            findings.append(f"{rel}:{n + 1}: the VERSION field does not hold a release "
+                            f"number: {value!r}")
+        elif value != version:
+            findings.append(f"{rel}:{n + 1}: VERSION is {value}, but the root VERSION is "
+                            f"{version}")
+    return findings
+
+
+def module_version_fixture(*fields: str) -> list[str]:
+    """Lines of a module header holding the given VERSION values."""
+    lines = ["'", "' AUTHOR", "'   Daniele Penza", "'"]
+    for value in fields:
+        lines += ["' VERSION", f"'   {value}", "'"]
+    return lines + ["' UPDATED", "'   2026-01-01"]
+
+
+MODULE_VERSION_SELFTEST_CASES = [
+    ("a module naming VERSION passes", module_version_fixture("1.1.3"), 0),
+    ("a module naming another release is rejected", module_version_fixture("1.1.2"), 1),
+    ("a module without a VERSION field is rejected", module_version_fixture(), 1),
+    ("a module with two VERSION fields is rejected",
+     module_version_fixture("1.1.3", "1.1.3"), 1),
+    ("a malformed VERSION field is rejected", module_version_fixture("v1.1.3"), 1),
+    ("a VERSION field with no value is rejected", ["' VERSION"], 1),
+]
+
+
 VERSION_SELFTEST_CASES = [
     ("a plain release number passes", "1.1.2\n", 0),
     ("a pre-release suffix passes", "1.2.0-rc.1\n", 0),
@@ -776,6 +828,12 @@ def check_release_state_selftest() -> None:
     """
     for label, raw, expected in VERSION_SELFTEST_CASES:
         found = version_findings(raw)
+        if len(found) != expected:
+            fail("release-state-selftest",
+                 f"{label}: expected {expected} finding(s), got {len(found)}"
+                 + (f" | {found}" if found else ""))
+    for label, lines, expected in MODULE_VERSION_SELFTEST_CASES:
+        found = module_version_findings("1.1.3", {"src/M_FIXTURE.bas": lines})
         if len(found) != expected:
             fail("release-state-selftest",
                  f"{label}: expected {expected} finding(s), got {len(found)}"
@@ -2932,10 +2990,10 @@ def check_release_state() -> None:
     if "_Nothing yet._" in changelog:
         fail("release-state", "CHANGELOG.md contains an unfilled placeholder section")
 
-    # The root VERSION file is the repository's release authority and the wiki
-    # badge check derives its expected value from it. Module-header alignment is
-    # separate release work; this check must not imply those stamps already
-    # derive from VERSION. A malformed value must fail here explicitly.
+    # The root VERSION file is the repository's release authority. The wiki
+    # badge check derives its expected value from it, and every module header's
+    # VERSION field must name it (#36). A malformed value must fail here
+    # explicitly.
     #
     # Read it defensively. required-files already reports a missing VERSION one
     # check earlier, and reading it unconditionally here turned that finding
@@ -2955,6 +3013,11 @@ def check_release_state() -> None:
 
     for finding in changelog_findings(changelog, version):
         fail("release-state", finding)
+
+    if version is not None:
+        modules = {rel: read_lines(rel) for rel in ALL_MODULES}
+        for finding in module_version_findings(version, modules):
+            fail("release-state", finding)
 
 
 # --------------------------------------------------------------------------

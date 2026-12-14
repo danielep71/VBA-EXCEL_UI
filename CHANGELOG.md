@@ -100,25 +100,31 @@ Use only the categories needed by a release.
 
 ## [Unreleased]
 
+No change since v1.1.3.
 
-> 🩹 **Planned patch** · v1.1.3 correctness and hardening · not yet certified
+---
+
+<a id="v113"></a>
+
+## [1.1.3] - 2026-12-17
+
+> 🩹 **Patch** · correctness and hardening release · public API unchanged
 
 > [!NOTE]
-> This section describes the work merged into `release/v1.1.3`. I merge the
-> release branch into `main` whenever it moves, so `main` already holds this
-> work; it becomes v1.1.3 only when the version is certified and tagged.
+> I dated this section in the change that moved `VERSION` to `1.1.3` (#36).
+> The tag follows the certification of the release pull request on its final
+> head (#49), and the table *At a glance* below states what was still open
+> when the section was dated.
 
 ### 🧭 Release intent
 
-Development toward **v1.1.3 — correctness & hardening**.
+**v1.1.3 — correctness & hardening.**
 
-The release is intended to correct wrong-target and native-frame identity
-failures, strengthen snapshot ownership, and make cleanup, mandatory-case,
-public-API, exact-source, documentation and exact-head evidence genuine release
-gates.
+The release corrects wrong-target and native-frame identity failures,
+strengthens snapshot ownership, and makes cleanup, mandatory-case, public-API,
+exact-source, documentation and exact-head evidence genuine release gates.
 
-Work completed so far includes the repository and contract gates and these
-corrections:
+It contains the repository and contract gates and these corrections:
 
 - destructive test runners preserve caller-owned snapshots (#43), and the
   quiet-update scope claims only a suppression confirmed by readback (#26);
@@ -142,22 +148,26 @@ corrections:
   window generation (#32), certification fails closed when it cannot store a
   record (#50), the regression module is split into a harness and four suite
   modules (#90), and one command runs every Excel check (#197); all were
-  checked on Excel 16.0 build 20430, 64-bit, on 2026-11-17.
+  checked on Excel 16.0 build 20430, 64-bit, on 2026-11-17;
+- the structured-result functions no longer loop when the caller's
+  `FailureList` cannot take the list (#276), certified on Excel 16.0 build
+  20527, 64-bit, on 2026-12-13.
 
 Title-bar capture and persistent frame state now pair each native hWnd with the
-Excel Window that owns it. Show now uses baseline state and readback, but the
+Excel Window that owns it. Show now uses baseline state and readback, and the
 complete caption-mask correction (#6) is in place and certified. The bounded
 control (#66), the untouched-frame evidence (#45), the same-hWnd generation
 proof (#32) and the complete caption mask (#6) are complete.
 
 `M_EXCEL_UI_RUNTIME`, `M_EXCEL_UI_SNAPSHOT`, `M_EXCEL_UI_TITLEBAR`, the
 regression tests and the demo modules have therefore changed; `M_EXCEL_UI`
-changed in its comments only, `M_DEMO_CLEANUP_TESTS` is new, and the
+changed only in the exit path of its three `WithResult` functions (#276),
+`M_DEMO_CLEANUP_TESTS` is new, and the
 regression module is split into a harness and four suite modules (#90). The supported
 public facade remains unchanged.
 
 The API contract gate was implemented first and deliberately. It records the
-shipped v1.1.2 declarations while the production tree is still byte-identical to
+shipped v1.1.2 declarations while the production tree was still byte-identical to
 the tag, so the recorded contract is the one that was released rather than one
 reconstructed from partly edited source. Every later correctness change is
 measured against that baseline.
@@ -169,16 +179,16 @@ measured against that baseline.
 | Production VBA | Runtime quiet-scope ownership, Ribbon fail-closed restore and title-bar WinAPI error capture implemented; title-bar Window/hWnd identity, registry generation and show verification implemented; #45, #32 and #6 closed |
 | Public API | Unchanged from v1.1.2, and now recorded declaration by declaration |
 | Supported API contract | Unchanged from the `[baseline v1.1.2]` facade |
-| Runtime correctness fixes | #26, #27, #45, #32 and #6 complete; #23 certified and open until the README and Wiki describe it; #38 certified and open until the Wiki describes it |
+| Runtime correctness fixes | #26, #27, #45, #32, #6 and #276 complete; #23 certified and open until the README and Wiki describe it; #38 certified and open until the Wiki describes it |
 | Regression and certification fixes | #43, #135, #50, #35, #42, #31 and #28 complete; exact-source evidence (#46) and the exact-head release gate (#49) open |
 | Regression VBA | Caller-owned snapshot refusal, ownership-failure, Ribbon wrong-window refusal, WinAPI error-capture and certification unit-isolation coverage added; split into a harness and four suite modules (#90); certified |
 | Demo VBA | Template and sheet-reset cleanup corrected with its own Excel harness (#71); buttons without a macro corrected (#129); fast-mode state (#70), ActiveX check boxes (#73) and template validation (#74) corrected and checked on Excel with harness scenarios S15-S44 (2026-11-14); title-bar error capture (#144) and printer-free demo build (#187) checked on Excel with scenarios S45-S48 (2026-11-17) |
 | Repository hygiene | Strengthened on `release/v1.1.3` |
 | Governance and contributor documentation | Rebuilt on `release/v1.1.3` |
 | Static validation | `python3 tools/verify.py --ci` runs every static check, including the 40 checks of `tools/check_repo.py`; the release branch passes |
-| Wiki | Last recorded track is v1.1.2; the badge workflow runs from the default branch, with final evidence still pending under #53 |
-| Excel runtime certification | Candidate heads certified on Excel 16.0, 64-bit: build 20430 (2026-11-06, 2026-11-14 and 2026-11-17) and build 20527 (2026-11-27 and 2026-12-07); the final v1.1.3 head is not yet certified |
-| Release status | Not releasable while P1/P2 blockers remain open |
+| Wiki | Tracks v1.1.3; the badge gate reruns on the final repository and Wiki commits under #53 |
+| Excel runtime certification | Candidate heads certified on Excel 16.0, 64-bit: build 20430 (2026-11-06, 2026-11-14 and 2026-11-17) and build 20527 (2026-11-27, 2026-12-07 and 2026-12-13); the final v1.1.3 head is not yet certified |
+| Release status | Dated 2026-12-17; tagged only after the open P1/P2 issues (#23, #46, #48, #49) close |
 
 ### ➕ Added
 
@@ -386,6 +396,14 @@ measured against that baseline.
 
 ### 🔧 Changed
 
+- `VERSION` is `1.1.3`, and the header `VERSION` field of every `src/`,
+  `test/` and `demo/` module names it
+  ([#36](https://github.com/danielep71/VBA-EXCEL_UI/issues/36)). `M_DEMO_CLEANUP_TESTS` gained the field it lacked. The
+  release-state check of `tools/check_repo.py` now fails when a module has no
+  `VERSION` field, has more than one, or names a release other than the root
+  `VERSION`; `UPDATED` and `HISTORY` dates are not read. The Dependabot entries
+  for `release/v1.1.3` are removed, as the branch-coverage check requires once
+  `VERSION` names that release.
 - `RELEASING.md` now binds the Excel certification to the release tag
   ([#46](https://github.com/danielep71/VBA-EXCEL_UI/issues/46)). Section 9 runs
   `tools/release.py evidence` on the local tag before it is pushed, section 11
@@ -735,6 +753,11 @@ measured against that baseline.
   result, and the exported source holds no `ThisWorkbook` code. The headers
   and the README also say that writing the truncation marker copies the
   failure list and can fail. Only comments changed; no VBA statement did.
+- The README, INSTALLATION and CONTRIBUTING describe v1.1.3 as the current
+  release instead of the state of `release/v1.1.3` (#36). The README adds a
+  v1.1.3 section under *Release status*, counts 63 cases in its regression
+  badge, and states that #45 and #32 are closed; the release boundaries in
+  INSTALLATION compare v1.1.2 with v1.1.3.
 - The README, INSTALLATION, CONTRIBUTING and the title-bar headers describe the
   complete-mask rule for a title bar, `(style And WS_CAPTION) = WS_CAPTION`
   ([#6](https://github.com/danielep71/VBA-EXCEL_UI/issues/6)).
@@ -863,20 +886,24 @@ certified (#51). Disposable source belongs in `/.mutation-scratch/`.
 
 ### 🔗 Compatibility
 
-| Question | Current Unreleased answer |
+| Question | Answer |
 |---|---|
-| Existing VBA calls affected | None so far |
+| Existing VBA calls affected | None |
 | Public API changed | No |
-| Production modules changed | Yes — runtime, snapshot and title-bar modules; `M_EXCEL_UI` in comments only |
+| Production modules changed | Yes — runtime, snapshot and title-bar modules; `M_EXCEL_UI` only in the exit path of its three `WithResult` functions (#276) and in comments |
 | Demo modules changed | Yes — `M_DEMO_BUILDER` (#70, #71, #73, #74, #129); `M_EXCEL_UI_DEMO` (#70, #73); `M_DEMO_CLEANUP_TESTS` is new (#71) and extended (#70, #73, #74) |
-| Runtime behavior changed | Quiet-update ownership; Ribbon restore fails closed when the captured window is closed or not active (#23); title-bar WinAPI failure text names the API, the operation, `LastDllError` and the hWnd (#27); title-bar identity/recovery paths; remaining title-bar corrections and proof are tracked explicitly |
-| Workbook migration required for this batch | Replace all four production modules together; no caller-code edit |
+| Runtime behavior changed | Quiet-update ownership; Ribbon restore fails closed when the captured window is closed or not active (#23); title-bar WinAPI failure text names the API, the operation, `LastDllError` and the hWnd (#27); title-bar Window/hWnd identity, registry generation and show verification (#45, #32, #6); a `FailureList` the caller cannot receive is counted as a failure instead of looping (#276) |
+| Workbook migration required | Replace all four production modules together; no caller-code edit |
 | Developer tooling behavior changed | Yes — repository hygiene evaluates the Git index, and the public API gate now protects full declarations |
-| Intended release type | Patch |
+| Release type | Patch |
 
-The remaining v1.1.3 runtime corrections can change defective behavior while
-remaining backward-compatible. Their final compatibility assessment belongs to
-the commits that implement and certify them, not to this documentation batch.
+- No public procedure was added, removed or renamed.
+- No existing parameter changed name, position, type or default.
+- No enum member or value changed.
+- The runtime corrections change only defective behavior. A caller that passes
+  a `FailureList` it cannot receive, such as a scalar `String`, now gets
+  `False` from the `WithResult` function instead of a hang; declare that
+  argument `As Variant`.
 
 ### 🔎 Review finding crosswalk
 
@@ -1845,7 +1872,8 @@ All three regression runners completed successfully.
 - No executable VBA behavior was intentionally changed.
 - GitHub Actions workflows are intentionally not included in this release.
 
-[Unreleased]: https://github.com/danielep71/VBA-EXCEL_UI/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/danielep71/VBA-EXCEL_UI/compare/v1.1.3...HEAD
+[1.1.3]: https://github.com/danielep71/VBA-EXCEL_UI/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/danielep71/VBA-EXCEL_UI/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/danielep71/VBA-EXCEL_UI/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/danielep71/VBA-EXCEL_UI/compare/v1.0.1...v1.1.0
