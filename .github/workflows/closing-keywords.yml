@@ -1,0 +1,58 @@
+name: Closing keywords
+
+# Warns when a pull request into a release branch uses an issue-closing keyword
+# (close, fix or resolve followed by an issue reference) in its description or
+# in a commit message. A merge into release/** closes no issue; a keyword in a
+# commit would close it later, when the release reaches main. Cite issues with
+# "Refs #N" and close them by hand after the merge (CONTRIBUTING.md).
+#
+# This is not a required check: tools/closing_keywords.py prints warning
+# annotations and always succeeds. The job has read access only.
+
+on:
+  pull_request:
+    types:
+      - opened
+      - edited
+      - reopened
+      - synchronize
+    branches:
+      - 'release/**'
+
+permissions: {}
+
+# One group per pull request: a newer event supersedes a pending check of the
+# same pull request.
+concurrency:
+  group: closing-keywords-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  keywords:
+    name: Warn on closing keywords
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+
+    steps:
+      - name: Check out the exact SHA under review
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: List the pull request's commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: >-
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/commits"
+          --jq '.[] | {sha: .sha, message: .commit.message}'
+          > "${RUNNER_TEMP}/commits.jsonl"
+
+      - name: Warn on closing keywords
+        run: >-
+          python3 tools/closing_keywords.py
+          --event "$GITHUB_EVENT_PATH"
+          --commits "${RUNNER_TEMP}/commits.jsonl"

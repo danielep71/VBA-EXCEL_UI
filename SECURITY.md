@@ -314,6 +314,7 @@ The repository currently contains these workflows:
 
 ~~~text
 .github/workflows/actionlint.yml
+.github/workflows/closing-keywords.yml
 .github/workflows/codeql.yml
 .github/workflows/daily-traffic.yml
 .github/workflows/external-links.yml
@@ -356,9 +357,10 @@ The issue workflows are documented in
 [docs/ISSUE_LABELS.md](docs/ISSUE_LABELS.md). Only **Sync issue labels** has
 `issues: write`, and it reconciles labels only from the default branch; its
 push trigger runs only on `main` and `release/**`. Only
-**Keep milestones issue-only** has `pull-requests: write`, runs from the base
-branch through `pull_request_target`, and never checks out or runs
-pull-request code. **Detect issue-label drift** and **Issue triage** are
+**Keep milestones issue-only** has `pull-requests: write`, runs on the
+`pull_request` event, and never checks out or runs pull-request code. A pull
+request from a fork or from Dependabot receives a read-only token, so its run
+only warns and the daily scan removes the milestone. **Detect issue-label drift** and **Issue triage** are
 read-only.
 
 **Ruleset drift** compares the live repository rulesets with
@@ -403,6 +405,10 @@ the three badges show no value.
 
 **External links** requests the public URLs already published in the tracked
 Markdown files, weekly and on demand, with a read-only token and no secrets.
+
+**Closing keywords** reads the description and the commit messages of a pull
+request into `release/**` with `contents: read` and `pull-requests: read`, and
+only adds warning annotations; it writes nothing and uses no secret.
 
 **Wiki badges** checks the separately hosted Wiki against the root `VERSION`
 file and clones the public Wiki without credentials. It declares a weekly

@@ -192,6 +192,14 @@ measured against that baseline.
 
 ### ➕ Added
 
+- A *Closing keywords* workflow warns when a pull request into `release/**`
+  uses an issue-closing keyword in its description or in a commit message
+  ([#237](https://github.com/danielep71/VBA-EXCEL_UI/issues/237)). A merge
+  into a release branch closes no issue, and a keyword in a commit closes it
+  later, when the release reaches `main`, as happened to #276. `tools/closing_keywords.py`
+  reads the event and the commits and only adds warnings. The pull request
+  template now asks for `Refs #`, and CONTRIBUTING has a *Closing issues*
+  section that states how an issue closes for each base branch.
 - The README opens with two badge rows: the project (Excel VBA, platform, API,
   production modules, release, Excel certification, regression, licence) and
   its activity (last commit, clones, visitors over 14 days, visits, downloads,
@@ -533,6 +541,14 @@ measured against that baseline.
 
 ### 🐛 Fixed
 
+- *Keep milestones issue-only* starts again on pull-request events
+  ([#232](https://github.com/danielep71/VBA-EXCEL_UI/issues/232)). GitHub
+  blocks `pull_request_target` on public repositories by default, and every
+  run on that event had ended in `startup_failure` since 2026-12-07. The
+  workflow now triggers on `pull_request` with the same types. A pull request
+  from a fork or from Dependabot runs with a read-only token, so its run
+  reports a warning instead of failing and the daily scan removes the
+  milestone. `docs/ISSUE_LABELS.md` and `SECURITY.md` describe the trigger.
 - `tools/wiki_badges.py` reads the wiki revision from a linked Git worktree
   as well as from a clone
   ([#53](https://github.com/danielep71/VBA-EXCEL_UI/issues/53)). It accepted
