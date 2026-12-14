@@ -26,6 +26,11 @@ below rather than matched by a leading-underscore pattern. A path pattern would
 silently exempt any future page someone happened to name that way.
 
 --selftest exercises the rules against fixtures on a temporary directory.
+
+--require-revision makes an unreadable wiki revision a failure. The badges can
+agree on a copy with no Git metadata, and that result stays valid as a badge
+check, but it cannot be tied to a wiki commit, so the workflow that produces
+release evidence asks for the revision as well.
 """
 
 import os
@@ -103,7 +108,11 @@ def wiki_revision(wiki_path: str) -> str | None:
     the wiki made that claim is the other half, and without it a passing run
     cannot be tied to anything later.
     """
-    if not os.path.isdir(os.path.join(wiki_path, ".git")):
+    # A clone has a .git directory; a linked worktree has a .git file that
+    # points at the main clone. Either one makes the path its own working copy.
+    # Without either, git would answer for whatever repository encloses the
+    # path, which is not the wiki.
+    if not os.path.lexists(os.path.join(wiki_path, ".git")):
         return None
     try:
         out = subprocess.run(
@@ -294,9 +303,42 @@ SELFTEST_CASES: list[tuple[str, dict[str, str], str, int]] = [
 ]
 
 
+def _git(cwd: str, *args: str) -> str:
+    out = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True,
+                         timeout=30, check=True)
+    return out.stdout.strip()
+
+
+def revision_selftest() -> list[str]:
+    """Check that the revision is read from a clone and a linked worktree only."""
+    failures: list[str] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        plain = _write_wiki(os.path.join(tmp, "plain"), GOOD)
+        if wiki_revision(plain) is not None:
+            failures.append("wiki_revision() must return None for a copy without .git")
+        clone = _write_wiki(os.path.join(tmp, "clone"), GOOD)
+        worktree = os.path.join(tmp, "worktree")
+        try:
+            _git(clone, "init", "-q")
+            _git(clone, "add", "-A")
+            _git(clone, "-c", "user.name=selftest", "-c", "user.email=selftest@invalid",
+                 "-c", "commit.gpgsign=false", "commit", "-q", "-m", "fixture")
+            head = _git(clone, "rev-parse", "HEAD")
+            _git(clone, "worktree", "add", "-q", "--detach", worktree)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return failures + [f"the revision fixture could not be built with git: {exc}"]
+        if wiki_revision(clone) != head:
+            failures.append("wiki_revision() must read HEAD from a clone")
+        if not os.path.isfile(os.path.join(worktree, ".git")):
+            failures.append("the linked worktree fixture has no .git file")
+        elif wiki_revision(worktree) != head:
+            failures.append("wiki_revision() must read HEAD from a linked worktree")
+    return failures
+
+
 def selftest() -> list[str]:
     """Return a list of failure descriptions; empty means the rules hold."""
-    failures: list[str] = []
+    failures: list[str] = revision_selftest()
 
     with tempfile.TemporaryDirectory() as tmp:
         for i, (label, pages, expected, count) in enumerate(SELFTEST_CASES):
@@ -339,7 +381,7 @@ def selftest() -> list[str]:
 def run_selftest() -> int:
     failures = selftest()
     if not failures:
-        print(f"ok   self-test: {len(SELFTEST_CASES) + 2} wiki-badge rules hold")
+        print(f"ok   self-test: {len(SELFTEST_CASES) + 3} wiki-badge rules hold")
         return 0
     print(f"FAIL self-test: {len(failures)} rule(s) broken\n")
     for f in failures:
@@ -350,6 +392,8 @@ def run_selftest() -> int:
 # --------------------------------------------------------------------------
 USAGE = """usage:
   wiki_badges.py <wiki-path>   check a wiki working copy against VERSION
+  wiki_badges.py --require-revision <wiki-path>
+                               also fail when the wiki commit cannot be read
   wiki_badges.py --selftest    verify the rules against their own fixtures
   wiki_badges.py --help        print this message and exit
 """
@@ -365,6 +409,10 @@ def main(argv: list[str] | None = None) -> int:
     if args and args[0] == "--selftest":
         return run_selftest()
 
+    require_revision = bool(args) and args[0] == "--require-revision"
+    if require_revision:
+        args = args[1:]
+
     if len(args) != 1:
         print(USAGE, file=sys.stderr)
         return 2
@@ -376,6 +424,12 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     findings = check_wiki(args[0], expected)
+
+    if require_revision and os.path.isdir(args[0]) and wiki_revision(args[0]) is None:
+        findings.append(
+            f"the wiki revision of {args[0]} cannot be read; the badges may agree, "
+            f"but a result without the wiki commit is not release evidence"
+        )
 
     if os.path.isdir(args[0]):
         for line in render_evidence(args[0], expected):
