@@ -186,9 +186,9 @@ measured against that baseline.
 | Repository hygiene | Strengthened on `release/v1.1.3` |
 | Governance and contributor documentation | Rebuilt on `release/v1.1.3` |
 | Static validation | `python3 tools/verify.py --ci` runs every static check, including the 40 checks of `tools/check_repo.py`; the release branch passes |
-| Wiki | Tracks v1.1.3; the badge gate reruns on the final repository and Wiki commits under #53 |
+| Wiki | Tracks v1.1.3; reviewed against the final README and INSTALLATION at Wiki commit `5731bad` (#48), where the badge gate passes (#53) |
 | Excel runtime certification | Candidate heads certified on Excel 16.0, 64-bit: build 20430 (2026-11-06, 2026-11-14 and 2026-11-17) and build 20527 (2026-11-27, 2026-12-07 and 2026-12-13); the final head `76db32c` certified on build 20527 (2026-12-16) |
-| Release status | Dated 2026-12-17; tagged only after the open P2 issues (#46, #48, #49) close |
+| Release status | Dated 2026-12-17; tagged after #48 closes; #46, #49 and #53 close on the evidence bound to the tag |
 
 ### ➕ Added
 
@@ -807,8 +807,9 @@ measured against that baseline.
   runner and entry point, and record the limitations #22 leaves in the demo:
   sync replaces the check-box selection, the demo does not show a partial
   result, and the exported source holds no `ThisWorkbook` code. The headers
-  and the README also say that writing the truncation marker copies the
-  failure list and can fail. Only comments changed; no VBA statement did.
+  and the README also said that writing the truncation marker copies the
+  failure list and can fail; since #277 the marker is written in place. Only
+  comments changed; no VBA statement did.
 - The README, INSTALLATION and CONTRIBUTING describe v1.1.3 as the current
   release instead of the state of `release/v1.1.3` (#36). The README adds a
   v1.1.3 section under *Release status*, counts 63 cases in its regression
@@ -829,6 +830,16 @@ measured against that baseline.
   2026-12-07 (#48). Every disposition starts with its issue's state, and the
   README carries an erratum to its v1.1.2 release notes: #43 corrected the
   self-test at `32baef384ee306082483ea5dcaf40abfe3224118`.
+- Reviewed the Wiki against the final README and INSTALLATION (#48). Wiki
+  commit `5731badb0039dd0991f15b5174b125974a252c79` states the Ribbon restore
+  exception, that `ScreenUpdating` is restored only after a confirmed
+  suppression (#26), that the failure-list contract applies when you pass
+  `FailureList` (#38, #276), the import order and the v1.1.3 compatibility
+  note; the badge gate passes there (#53). The README states that v1.1.3
+  closes #32 and documents when the three setters and capture refuse to write:
+  no active window, or an `Application.hWnd` that names another frame than
+  `Application.ActiveWindow.hWnd`. INSTALLATION lists the
+  `FailureList` type and the quiet-update readback among the upgrade notes.
 - `docs/GOVERNANCE.md` states when a merge of `main` into the release branch
   needs no new automated review: only when its diff against the release branch
   is empty (#189).
@@ -975,7 +986,7 @@ tag; `tools/release.py evidence` checks that at the tag.
 | Existing VBA calls affected | None |
 | Public API changed | No |
 | Production modules changed | Yes — runtime, snapshot and title-bar modules; `M_EXCEL_UI` only in the exit path of its three `WithResult` functions (#276) and in comments |
-| Demo modules changed | Yes — `M_DEMO_BUILDER` (#70, #71, #73, #74, #129); `M_EXCEL_UI_DEMO` (#70, #73); `M_DEMO_CLEANUP_TESTS` is new (#71) and extended (#70, #73, #74) |
+| Demo modules changed | Yes — `M_DEMO_BUILDER` (#70, #71, #73, #74, #129, #187, #223, #224, #225, #226, #227); `M_EXCEL_UI_DEMO` (#70, #73, #144, #224, #227); `M_DEMO_CLEANUP_TESTS` is new (#71) and extended (#70, #73, #74, #187, #225) |
 | Runtime behavior changed | Quiet-update ownership; Ribbon restore fails closed when the captured window is closed or not active (#23); title-bar WinAPI failure text names the API, the operation, `LastDllError` and the hWnd (#27); title-bar Window/hWnd identity, registry generation and show verification (#45, #32, #6); a `FailureList` the caller cannot receive is counted as a failure instead of looping (#276) |
 | Workbook migration required | Replace all four production modules together; no caller-code edit |
 | Developer tooling behavior changed | Yes — repository hygiene evaluates the Git index, and the public API gate now protects full declarations |
@@ -1048,7 +1059,7 @@ Dispositions are as of 2026-12-10 and are updated with the issues.
 | `ICR-UI-112-P2-06` | v1.1.2 | [#42](https://github.com/danielep71/VBA-EXCEL_UI/issues/42) | — | Closed (v1.1.3); mandatory case inventory certified on Excel 16.0 build 20527 x64 (2026-11-27) |
 | `ICR-UI-112-P2-07` | v1.1.2 | [#46](https://github.com/danielep71/VBA-EXCEL_UI/issues/46) | — | Open (v1.1.3) |
 | `ICR-UI-112-P2-08` | v1.1.2 | [#47](https://github.com/danielep71/VBA-EXCEL_UI/issues/47) | — | Closed (v1.1.3); the v1.1.2 and v1.1.3 supported facades are identical at `398c1ec`; the comparison is repeated against the tagged head under #49 |
-| `ICR-UI-112-P2-11` | v1.1.2 | [#48](https://github.com/danielep71/VBA-EXCEL_UI/issues/48) | — | Open (v1.1.3); this crosswalk and the erratum below are part of it |
+| `ICR-UI-112-P2-11` | v1.1.2 | [#48](https://github.com/danielep71/VBA-EXCEL_UI/issues/48) | — | Closed (v1.1.3); this crosswalk and the erratum below are part of it, and the Wiki was reviewed at `5731bad` |
 | `ICR-UI-112-P2-12` | v1.1.2 | [#49](https://github.com/danielep71/VBA-EXCEL_UI/issues/49) | — | Open (v1.1.3) |
 | `ICR-UI-112-P3-01` | v1.1.2 | [#36](https://github.com/danielep71/VBA-EXCEL_UI/issues/36) | — | Closed |
 | `ICR-UI-112-P3-02` | v1.1.2 | [#31](https://github.com/danielep71/VBA-EXCEL_UI/issues/31) | — | Closed (v1.1.3); unresolved-call analysis and manifest resolution in the gate; tooling only, no Excel run needed |
@@ -1117,11 +1128,11 @@ practical closure status of any item that has since been reopened.
 |:---:|---|---|
 | [#35](https://github.com/danielep71/VBA-EXCEL_UI/issues/35) | Full cleanup proof | Closed; certified on Excel 16.0 build 20527 x64 (2026-11-27) |
 | [#42](https://github.com/danielep71/VBA-EXCEL_UI/issues/42) | Mandatory certification case inventory | Closed; certified on Excel 16.0 build 20527 x64 (2026-11-27) |
-| [#46](https://github.com/danielep71/VBA-EXCEL_UI/issues/46) | Exact-source certification evidence | Open |
+| [#46](https://github.com/danielep71/VBA-EXCEL_UI/issues/46) | Exact-source certification evidence | Implemented; the final head `76db32c` is certified, and the issue closes when `tools/release.py evidence` binds that run to the tag |
 | [#37](https://github.com/danielep71/VBA-EXCEL_UI/issues/37) | Tag CI and immutable Action pins | Implemented; open until the v1.1.3 tag run and ruleset evidence exist |
 | [#47](https://github.com/danielep71/VBA-EXCEL_UI/issues/47) | Full public API contract gate | Closed; supported facade unchanged from v1.1.2 at `398c1ec`; repeated on the tagged head under #49 |
-| [#48](https://github.com/danielep71/VBA-EXCEL_UI/issues/48) | Accurate v1.1.2/v1.1.3 closure documentation | Open |
-| [#49](https://github.com/danielep71/VBA-EXCEL_UI/issues/49) | Exact-head review and certification gate | Open |
+| [#48](https://github.com/danielep71/VBA-EXCEL_UI/issues/48) | Accurate v1.1.2/v1.1.3 closure documentation | Closed; Wiki reviewed at `5731bad` |
+| [#49](https://github.com/danielep71/VBA-EXCEL_UI/issues/49) | Exact-head review and certification gate | Implemented; `tools/release_readiness.py` reported READY on the final head; open until the tag is checked against the reviewed merge commit |
 | [#150](https://github.com/danielep71/VBA-EXCEL_UI/issues/150) | Markdown scanner handles fenced code inside list containers | Closed (#185) |
 | [#175](https://github.com/danielep71/VBA-EXCEL_UI/issues/175) | Release guides verify the tag before pushing it and name `tools/verify.py` and 64-bit-only certification | Closed (#179) |
 
