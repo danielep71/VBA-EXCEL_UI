@@ -171,6 +171,16 @@ def snapshot(api: ReadinessApi, repository: str, number: int) -> dict[str, Any]:
     head = str(pull["head"]["sha"])
     base = str(pull["base"]["ref"])
     rules = api.get_json(f"/repos/{repository}/rules/branches/{urllib.parse.quote(base, safe='')}")
+    comments = issue_comments(api, repository, number)
+    threads = review_threads(api, repository, number)
+    runs = release.required_check_runs(api, repository, head)  # type: ignore[arg-type]
+    # A push while the evidence is read would leave it judging an earlier
+    # head, so the pull request is read again and must not have moved.
+    again = api.get_json(f"/repos/{repository}/pulls/{number}")
+    if str(again["head"]["sha"]) != head or str(again["base"]["ref"]) != base:
+        raise release.ReleaseError(f"the pull request moved from {head} into {base} to "
+                                   f"{again['head']['sha']} into {again['base']['ref']} "
+                                   "while it was read; run the check again")
     return {
         "schema": SNAPSHOT_SCHEMA,
         "repository": repository,
@@ -181,9 +191,9 @@ def snapshot(api: ReadinessApi, repository: str, number: int) -> dict[str, Any]:
         "head_sha": head,
         "head_ref": pull["head"]["ref"],
         "base_ref": base,
-        "codex": codex_states(issue_comments(api, repository, number)),
-        "threads": review_threads(api, repository, number),
-        "check_runs": release.required_check_runs(api, repository, head),  # type: ignore[arg-type]
+        "codex": codex_states(comments),
+        "threads": threads,
+        "check_runs": runs,
         "rules": rules,
     }
 

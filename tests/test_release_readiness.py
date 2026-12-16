@@ -74,6 +74,7 @@ class FakeApi:
         self.thread_pages = threads
         self.paths: list[str] = []
         self.cursors: list[Any] = []
+        self.pushed: str | None = None
 
     def get_json(self, path: str) -> Any:
         self.paths.append(path)
@@ -81,10 +82,13 @@ class FakeApi:
             return {"state": "open", "head": {"sha": self.head, "ref": "release/v9.9.9"},
                     "base": {"ref": "main"}}
         if path.startswith(f"/repos/{REPOSITORY}/issues/{NUMBER}/comments?"):
+            if self.pushed is not None:
+                self.head = self.pushed
             page = int(path.rsplit("page=", 1)[1])
             return self.comments[(page - 1) * readiness.PAGE:page * readiness.PAGE]
-        if path.startswith(f"/repos/{REPOSITORY}/commits/{self.head}/check-runs?"):
-            return {"total_count": 1, "check_runs": [check_run(self.head)]}
+        if path.startswith(f"/repos/{REPOSITORY}/commits/") and "/check-runs?" in path:
+            sha = path.split("/commits/", 1)[1].split("/", 1)[0]
+            return {"total_count": 1, "check_runs": [check_run(sha)]}
         if path == f"/repos/{REPOSITORY}/rules/branches/main":
             return RULES
         raise release.NotFound(path)
@@ -272,6 +276,12 @@ class Readiness(unittest.TestCase):
         self.assertEqual(len(data["codex"]), 1)
         self.assertEqual(data["rules"], RULES)
         self.assertEqual(self.findings(data), ["unresolved review thread (b:2) u2"])
+
+    def test_snapshot_refuses_a_head_that_moved_while_read(self) -> None:
+        api = FakeApi(self.certified, [codex_comment(self.certified)], [[]])
+        api.pushed = self.head
+        with self.assertRaisesRegex(release.ReleaseError, "moved .* while it was read"):
+            readiness.snapshot(api, REPOSITORY, NUMBER)
 
     def run_main(self, *args: str, api: FakeApi | None = None) -> tuple[int, str]:
         out = io.StringIO()
