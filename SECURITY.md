@@ -414,8 +414,8 @@ only adds warning annotations; it writes nothing and uses no secret.
 file and clones the public Wiki without credentials. It declares a weekly
 schedule and relevant-change triggers and cannot write to the Wiki. Its
 scheduled runs use the workflow as it is on the default branch, `main`.
-#53 and #49 retain the requirement for a runnable final-repository/final-Wiki
-check before release readiness.
+Before release readiness, `tools/release_readiness.py` runs the same badge
+check on a clone at the recorded final Wiki commit (#53, #49).
 
 Six jobs hold a write permission, each confined to that job: **Sync issue
 labels** (`issues: write`, reconciling only from the default branch), **Keep

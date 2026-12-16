@@ -1,0 +1,335 @@
+"""Tests for the release-readiness check (tools/release_readiness.py).
+
+Every repository here is a temporary Git repository and every GitHub response
+is a fixture, so no test needs the network or this repository's history. The
+fixtures demonstrate the three failures the check exists for: a stale review,
+an unresolved thread and a stale certification.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+
+import release  # noqa: E402
+import release_readiness as readiness  # noqa: E402
+import wiki_badges  # noqa: E402
+
+GIT_ENV = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_AUTHOR_NAME="Test", GIT_AUTHOR_EMAIL="test@example.invalid",
+               GIT_COMMITTER_NAME="Test", GIT_COMMITTER_EMAIL="test@example.invalid")
+for _name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
+    GIT_ENV.pop(_name, None)
+
+REPOSITORY = "example-org/sample-project"
+NUMBER = 12
+
+RULES: list[dict[str, Any]] = [
+    {"type": "pull_request",
+     "parameters": {"required_approving_review_count": 0, "dismiss_stale_reviews_on_push": True,
+                    "require_last_push_approval": False, "required_review_thread_resolution": True}},
+    {"type": "required_status_checks",
+     "parameters": {"strict_required_status_checks_policy": True,
+                    "required_status_checks": [{"context": release.REQUIRED_CHECK}]}},
+]
+
+
+def git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=root, env=GIT_ENV, check=True,
+                          capture_output=True, text=True).stdout.strip()
+
+
+def codex_comment(sha: str, status: str = "completed", unresolved: bool = False,
+                  updated: str = "2026-01-02T10:00:00Z", login: str = readiness.CODEX_LOGIN) -> dict[str, Any]:
+    state = {"code_review": {"commit_sha": sha, "has_any_findings": unresolved,
+                             "has_unresolved_findings": unresolved, "status": status},
+             "security_review": {"commit_sha": None, "status": None}}
+    return {"user": {"login": login}, "updated_at": updated,
+            "body": f"Summary\n<!-- codex-review-state:v1 {json.dumps(state)} -->\n"}
+
+
+def check_run(sha: str, conclusion: str = "success") -> dict[str, Any]:
+    return {"name": release.REQUIRED_CHECK, "head_sha": sha, "status": "completed",
+            "conclusion": conclusion, "app": {"slug": release.CHECK_APP}}
+
+
+class FakeApi:
+    """Serves a pull request, its comments, check runs, rules and threads."""
+
+    def __init__(self, head: str, comments: list[dict[str, Any]],
+                 threads: list[list[dict[str, Any]]]) -> None:
+        self.head = head
+        self.comments = comments
+        self.thread_pages = threads
+        self.paths: list[str] = []
+        self.cursors: list[Any] = []
+        self.pushed: str | None = None
+
+    def get_json(self, path: str) -> Any:
+        self.paths.append(path)
+        if path == f"/repos/{REPOSITORY}/pulls/{NUMBER}":
+            return {"state": "open", "merged": False, "merge_commit_sha": "f" * 40,
+                    "head": {"sha": self.head, "ref": "release/v9.9.9"}, "base": {"ref": "main"}}
+        if path.startswith(f"/repos/{REPOSITORY}/issues/{NUMBER}/comments?"):
+            if self.pushed is not None:
+                self.head = self.pushed
+            page = int(path.rsplit("page=", 1)[1])
+            return self.comments[(page - 1) * readiness.PAGE:page * readiness.PAGE]
+        if path.startswith(f"/repos/{REPOSITORY}/commits/") and "/check-runs?" in path:
+            sha = path.split("/commits/", 1)[1].split("/", 1)[0]
+            return {"total_count": 1, "check_runs": [check_run(sha)]}
+        if path == f"/repos/{REPOSITORY}/rules/branches/main":
+            return RULES
+        raise release.NotFound(path)
+
+    def graphql(self, query: str, variables: dict[str, Any]) -> Any:
+        self.cursors.append(variables["after"])
+        index = 0 if variables["after"] is None else int(variables["after"])
+        nodes = self.thread_pages[index]
+        more = index + 1 < len(self.thread_pages)
+        return {"repository": {"pullRequest": {"reviewThreads": {
+            "pageInfo": {"hasNextPage": more, "endCursor": str(index + 1) if more else None},
+            "nodes": nodes}}}}
+
+
+class Readiness(unittest.TestCase):
+    """A repository with a certified commit and a later head."""
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name) / "repository"
+        self.root.mkdir()
+        git(self.root, "init", "-q", "-b", "main")
+        self.certified = self.commit({"src/M_A.bas": "Option Explicit\r\n", "README.md": "one\n",
+                                      "VERSION": "9.9.9\n"})
+        self.head = self.commit({"README.md": "two\n", "docs/NOTES.md": "notes\n"})
+        self.wiki = Path(directory.name) / "wiki"
+        self.wiki.mkdir()
+        git(self.wiki, "init", "-q", "-b", "master")
+        self.wiki_revision = self.commit({"Home.md": wiki_badges._badge("v9.9.9") + "# Home\n",
+                                          "_Sidebar.md": "- [Home](Home)\n"}, self.wiki)
+
+    def commit(self, files: dict[str, str], root: Path | None = None) -> str:
+        where = root or self.root
+        for path, text in files.items():
+            target = where / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text, encoding="utf-8")
+        git(where, "add", "-A")
+        git(where, "commit", "-q", "-m", "change")
+        return git(where, "rev-parse", "HEAD")
+
+    def data(self, **changes: Any) -> dict[str, Any]:
+        data: dict[str, Any] = {
+            "schema": readiness.SNAPSHOT_SCHEMA, "repository": REPOSITORY, "pull_request": NUMBER,
+            "captured_at": "2026-01-02T11:00:00Z", "state": "open", "merged": False, "head_sha": self.head,
+            "head_ref": "release/v9.9.9", "base_ref": "main",
+            "codex": readiness.codex_states([codex_comment(self.head)]),
+            "threads": [{"resolved": True, "outdated": False, "path": "src/M_A.bas", "line": 3}],
+            "check_runs": [check_run(self.head)], "rules": RULES,
+        }
+        data.update(changes)
+        return data
+
+    def findings(self, data: dict[str, Any], certified: str | None = None,
+                 tag_candidate: str | None = None, wiki_revision: str | None = None) -> list[str]:
+        found, _ = readiness.evaluate(self.root, data, certified or self.certified, tag_candidate,
+                                      self.wiki, wiki_revision or self.wiki_revision)
+        return found
+
+    def test_ready_when_only_documentation_changed_after_certification(self) -> None:
+        self.assertEqual(self.findings(self.data()), [])
+
+    def test_stale_review_of_an_earlier_head(self) -> None:
+        found = self.findings(self.data(codex=readiness.codex_states([codex_comment(self.certified)])))
+        self.assertEqual(len(found), 1)
+        self.assertIn("the Codex review is stale", found[0])
+
+    def test_the_latest_review_state_counts(self) -> None:
+        comments = [codex_comment(self.head, updated="2026-01-02T10:00:00Z"),
+                    codex_comment(self.certified, updated="2026-01-02T12:00:00Z")]
+        self.assertIn("stale", " ".join(self.findings(self.data(codex=readiness.codex_states(comments)))))
+
+    def test_a_running_review_is_not_ready(self) -> None:
+        found = self.findings(self.data(codex=readiness.codex_states([codex_comment(self.head, "in_progress")])))
+        self.assertEqual(len(found), 1)
+        self.assertIn("has not completed", found[0])
+
+    def test_no_review_is_not_silence(self) -> None:
+        other = codex_comment(self.head, login="someone-else")
+        found = self.findings(self.data(codex=readiness.codex_states([other])))
+        self.assertIn("no Codex review state", found[0])
+
+    def test_unresolved_review_findings(self) -> None:
+        found = self.findings(self.data(codex=readiness.codex_states([codex_comment(self.head, unresolved=True)])))
+        self.assertIn("unresolved findings", found[0])
+
+    def test_unresolved_thread_blocks_even_when_outdated(self) -> None:
+        threads = [{"resolved": False, "outdated": True, "path": "src/M_A.bas", "line": 9,
+                    "url": "https://example.invalid/r1"}]
+        found = self.findings(self.data(threads=threads))
+        self.assertEqual(found, ["unresolved review thread (outdated, src/M_A.bas:9) https://example.invalid/r1"])
+
+    def test_stale_certification_after_a_tool_change(self) -> None:
+        head = self.commit({"tools/build.py": "print()\n"})
+        found = self.findings(self.data(head_sha=head, codex=readiness.codex_states([codex_comment(head)]),
+                                        check_runs=[check_run(head)]))
+        self.assertEqual(len(found), 1)
+        self.assertIn("the certification is stale", found[0])
+        self.assertIn("tools/build.py", found[0])
+
+    def test_certification_of_a_commit_outside_the_head(self) -> None:
+        git(self.root, "checkout", "-q", "-b", "side", self.certified)
+        side = self.commit({"README.md": "side\n"})
+        found = self.findings(self.data(), certified=side)
+        self.assertIn("is not an ancestor", found[0])
+
+    def test_failed_check_on_the_head(self) -> None:
+        found = self.findings(self.data(check_runs=[check_run(self.head, "failure")]))
+        self.assertTrue(any("concluded failure" in finding for finding in found))
+
+    def test_weakened_rules(self) -> None:
+        rules = [{"type": "pull_request", "parameters": {"dismiss_stale_reviews_on_push": False}},
+                 {"type": "required_status_checks",
+                  "parameters": {"strict_required_status_checks_policy": False,
+                                 "required_status_checks": [{"context": release.REQUIRED_CHECK}]}}]
+        found = self.findings(self.data(rules=rules))
+        self.assertEqual(len(found), 3)
+
+    def test_closed_pull_request(self) -> None:
+        self.assertIn("closed without a merge", self.findings(self.data(state="closed"))[0])
+        self.assertEqual(self.findings(self.data(state="closed", merged=True)), [])
+
+    def test_tag_candidate_must_be_the_merge_commit_with_the_reviewed_tree(self) -> None:
+        git(self.root, "checkout", "-q", "-b", "target", self.certified)
+        git(self.root, "merge", "-q", "--no-ff", "-m", "merge", self.head)
+        merge = git(self.root, "rev-parse", "HEAD")
+        merged = self.data(state="closed", merged=True, merge_commit_sha=merge)
+        self.assertEqual(self.findings(merged, tag_candidate=merge), [])
+        # The head itself has the reviewed tree but is not the merge commit.
+        found = self.findings(merged, tag_candidate=self.head)
+        self.assertEqual(found, [f"the tag candidate {self.head} is not the merge commit {merge} "
+                                 "of the pull request"])
+        # Nor is a later commit, and its tree differs as well.
+        later = self.commit({"README.md": "after review\n"})
+        found = self.findings(self.data(state="closed", merged=True, merge_commit_sha=later), tag_candidate=later)
+        self.assertEqual(len(found), 1)
+        self.assertIn("has tree", found[0])
+        found = self.findings(merged, tag_candidate=self.certified)
+        self.assertIn("is not the merge commit", found[0])
+        self.assertIn("does not contain the head", found[1])
+
+    def test_tag_candidate_of_an_open_pull_request(self) -> None:
+        found = self.findings(self.data(), tag_candidate=self.head)
+        self.assertEqual(found, ["the pull request is not merged; tag only its merge commit on main"])
+        found = self.findings(self.data(base_ref="release/v9.9.9", merged=True, merge_commit_sha=self.head),
+                              tag_candidate=self.head)
+        self.assertEqual(found, ["the pull request merges into release/v9.9.9, not main"])
+
+    def test_stale_wiki_badges(self) -> None:
+        self.commit({"Examples.md": wiki_badges._badge("v9.9.8") + "# Examples\n"}, self.wiki)
+        found = self.findings(self.data())
+        self.assertTrue(found)
+        self.assertTrue(all(finding.startswith("Wiki:") or "not at the recorded" in finding
+                            for finding in found), found)
+
+    def test_wiki_at_another_commit(self) -> None:
+        found = self.findings(self.data(), wiki_revision="1" * 40)
+        self.assertEqual(len(found), 1)
+        self.assertIn("not at the recorded final Wiki commit", found[0])
+
+    def test_wiki_with_uncommitted_pages(self) -> None:
+        (self.wiki / "Draft.md").write_text(wiki_badges._badge("v9.9.9"), encoding="utf-8")
+        found = self.findings(self.data())
+        self.assertEqual(len(found), 1)
+        self.assertIn("uncommitted changes", found[0])
+
+    def test_wiki_without_a_revision_or_clone(self) -> None:
+        copy = self.root.parent / "copy"
+        copy.mkdir()
+        (copy / "Home.md").write_text(wiki_badges._badge("v9.9.9"), encoding="utf-8")
+        found, _ = readiness.evaluate(self.root, self.data(), self.certified, None, copy, self.wiki_revision)
+        self.assertEqual(len(found), 1)
+        self.assertIn("cannot be read", found[0])
+        found, _ = readiness.evaluate(self.root, self.data(), self.certified, None,
+                                      self.root.parent / "absent", self.wiki_revision)
+        self.assertIn("does not exist", found[0])
+
+    def test_missing_head_commit(self) -> None:
+        found = self.findings(self.data(head_sha="0" * 40, codex=readiness.codex_states([codex_comment("0" * 40)]),
+                                        check_runs=[check_run("0" * 40)]))
+        self.assertEqual(found, [f"the head {'0' * 40} is not in the local clone; fetch it"])
+
+    def test_codex_states_ignore_malformed_comments(self) -> None:
+        comments = [{"user": {"login": readiness.CODEX_LOGIN}, "body": "<!-- codex-review-state:v1 {bad} -->"},
+                    {"user": {"login": readiness.CODEX_LOGIN}, "body": "no state"}]
+        self.assertEqual(readiness.codex_states(comments), [])
+
+    def test_snapshot_reads_every_page(self) -> None:
+        comments = [{"user": {"login": "person"}, "body": "hi", "updated_at": "2026-01-01T00:00:00Z"}] * 100
+        comments.append(codex_comment(self.head))
+        pages = [[{"isResolved": True, "isOutdated": False, "path": "a", "line": 1,
+                   "comments": {"nodes": [{"url": "u1"}]}}],
+                 [{"isResolved": False, "isOutdated": False, "path": "b", "line": 2,
+                   "comments": {"nodes": [{"url": "u2"}]}}]]
+        api = FakeApi(self.head, comments, pages)
+        data = readiness.snapshot(api, REPOSITORY, NUMBER)
+        self.assertEqual(api.cursors, [None, "1"])
+        self.assertEqual(len(data["codex"]), 1)
+        self.assertEqual(data["rules"], RULES)
+        self.assertEqual(self.findings(data), ["unresolved review thread (b:2) u2"])
+        # An open pull request's merge_commit_sha is a test merge, never a tag candidate.
+        self.assertIsNone(data["merge_commit_sha"])
+
+    def test_snapshot_refuses_a_head_that_moved_while_read(self) -> None:
+        api = FakeApi(self.certified, [codex_comment(self.certified)], [[]])
+        api.pushed = self.head
+        with self.assertRaisesRegex(release.ReleaseError, "moved .* while it was read"):
+            readiness.snapshot(api, REPOSITORY, NUMBER)
+
+    def run_main(self, *args: str, api: FakeApi | None = None) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = readiness.main([str(NUMBER), "--repository", REPOSITORY, "--certified", self.certified,
+                                   "--wiki", str(self.wiki), "--wiki-revision", self.wiki_revision,
+                                   "--root", str(self.root), *args], api=api)
+        return code, out.getvalue()
+
+    def test_command_line_saves_and_rejudges_a_snapshot(self) -> None:
+        api = FakeApi(self.head, [codex_comment(self.head)], [[]])
+        saved = self.root.parent / f"{self.root.name}-snapshot.json"
+        self.addCleanup(lambda: saved.unlink(missing_ok=True))
+        code, out = self.run_main("--save-snapshot", str(saved), api=api)
+        self.assertEqual(code, 0, out)
+        self.assertIn("RESULT: READY", out)
+        self.assertIn(f"reviewed:       {self.head}", out)
+        code, out = self.run_main("--snapshot", str(saved))
+        self.assertEqual(code, 0, out)
+        stale = self.commit({"src/M_A.bas": "Option Explicit\r\n' changed\r\n"})
+        code, out = self.run_main("--snapshot", str(saved), "--certified", stale)
+        self.assertEqual(code, 1, out)
+        self.assertIn("RESULT: NOT READY", out)
+
+    def test_command_line_refuses_a_snapshot_of_another_pull_request(self) -> None:
+        saved = self.root.parent / f"{self.root.name}-other.json"
+        self.addCleanup(lambda: saved.unlink(missing_ok=True))
+        saved.write_text(json.dumps(self.data(pull_request=NUMBER + 1)), encoding="utf-8")
+        code, out = self.run_main("--snapshot", str(saved))
+        self.assertEqual(code, 2)
+        self.assertIn("not example-org/sample-project #12", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

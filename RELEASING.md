@@ -36,9 +36,12 @@ A release is valid only when all of these statements are true:
 5. VBA compiles and project-specific certification passes on that candidate.
 6. Every binary artifact is built from that candidate, then tested as packaged.
 7. Hashes and evidence bind artifacts to the candidate and tool environment.
-8. The annotated lower-case tag points to the certified commit.
-9. The GitHub Release uses that tag and the reviewed notes and assets.
-10. Post-publication checks confirm that a new user can retrieve and validate it.
+8. The release pull request merges only after a completed review of its exact
+   final head, with every review thread resolved (section 8).
+9. The annotated lower-case tag points to the reviewed merge commit, which is
+   the certified commit or carries only documentation changes after it.
+10. The GitHub Release uses that tag and the reviewed notes and assets.
+11. Post-publication checks confirm that a new user can retrieve and validate it.
 
 If an invariant is false, stop and repair the candidate. Never compensate by editing an already-tested artifact manually.
 
@@ -92,8 +95,9 @@ These steps stay manual, and each must be complete before the tag is pushed:
   that includes them (section 11);
 - any workbook artifact (section 7), which the workflow neither builds nor
   uploads, and the `verify-published` run that includes it (section 11);
-- the merge into `main` (section 8), and creating and verifying the annotated
-  tag (section 9);
+- the readiness check of the release pull request
+  (`tools/release_readiness.py`) and the merge into `main` (section 8), and
+  creating and verifying the annotated tag (section 9);
 - the post-publication checks the workflow cannot run (section 11).
 
 <a id="versioning"></a>
@@ -131,6 +135,8 @@ never after the tag.
 - Security-sensitive work has completed private handling where necessary.
 - The working tree and exported VBA sources are reproducible.
 - I am available for the release, together with any required reviewers.
+- I hold the release pull request until the final exact-head review has
+  completed and every P1 and P2 finding is fixed or deferred (section 8).
 
 I certify releases on 64-bit Office only; 32-bit Office is not certified ([#51](https://github.com/danielep71/VBA-EXCEL_UI/issues/51)). Record which Windows versions and Excel builds were exercised; do not generalize beyond them.
 
@@ -314,6 +320,56 @@ Where policy requires a pull request, make these items easy to verify:
 - compatibility, migration, and security notes;
 - remaining limitations.
 
+The pull request template has a *Release pull request* table for the final
+head SHA, the reviewed SHA, the certified SHA and tree, the final Wiki SHA and
+the tag candidate.
+
+### Release readiness
+
+The release pull request merges `release/vX.Y.Z` into `main`. Merge it only
+when `tools/release_readiness.py` ends with `RESULT: READY` on its final head.
+Run it from a clone that has fetched that head, with a token in `GITHUB_TOKEN`
+(the review threads are read with the GraphQL API, which refuses anonymous
+requests), and save what it read:
+
+```bash
+git fetch origin
+python3 tools/release_readiness.py <pr-number> --repository danielep71/VBA-EXCEL_UI \
+  --certified <certified-sha> --wiki <wiki-clone> --wiki-revision <wiki-sha> \
+  --save-snapshot VBA-EXCEL_UI-X.Y.Z-readiness.json
+```
+
+It prints the head, the reviewed, certified and Wiki commits, and ends with
+`RESULT: NOT READY` and a finding for each of these:
+
+- the latest Codex review state on the pull request has not completed, names a
+  commit other than the head, or reports unresolved findings;
+- a review thread is unresolved, outdated or not;
+- **Repository and module checks** has not concluded success on the head;
+- a path other than documentation changed between the certified commit and
+  the head, or the certified commit is not an ancestor of the head;
+- the Wiki clone is missing, has uncommitted changes, is not at the recorded
+  final Wiki commit, or fails a badge rule of `tools/wiki_badges.py` against
+  `VERSION` at the head;
+- the rules GitHub applies to `main` no longer dismiss stale approvals, require
+  resolved threads, or require **Repository and module checks** as a strict
+  check.
+
+A review applies to the commit it read. A new commit of any kind makes the
+review stale, and a commit that changes anything other than documentation also
+makes the certification stale, so run the command again after every push.
+Waiting until no new review comment arrives is not a completed review: the
+review may still be running, may have failed, or may have read an earlier
+head. Only a review state that has completed on the exact head counts.
+
+The saved file records the rules in force on `main` before the merge, together
+with the head, the review state, the threads and the check runs it judged. It
+is attached to the GitHub Release with the evidence files (section 11). The
+rules require no approving review, because I am the only maintainer and no
+reviewer other than the pusher is eligible; the completed Codex review of the
+exact head stands in for that approval. Requiring an independent approval of
+the last push is [#307](https://github.com/danielep71/VBA-EXCEL_UI/issues/307).
+
 Require configured checks and record the resulting `main` SHA. The merge must
 leave `main` identical to the certified release branch:
 `git diff --stat main release/vX.Y.Z` prints nothing. A difference means `main`
@@ -334,7 +390,23 @@ the merge commit as its source identity.
 
 ## 9. Create the annotated tag
 
-Tag a commit on `main` that is the certified commit, or a later one whose only
+Tag the merge commit of the release pull request on `main`. It contains the
+reviewed head and carries exactly its tree, because `main` equalled the release
+branch before the merge. Check both relations before tagging:
+
+```bash
+git fetch origin main
+python3 tools/release_readiness.py <pr-number> --repository danielep71/VBA-EXCEL_UI \
+  --certified <certified-sha> --wiki <wiki-clone> --wiki-revision <wiki-sha> \
+  --tag-candidate origin/main
+```
+
+It accepts the merged pull request and adds a finding when the pull request is
+not merged into `main`, when the tag candidate is not the pull request's merge
+commit, and when it does not contain the reviewed head or has a different tree. Record the merge
+commit and the reviewed head in the evidence record.
+
+The tagged commit must be the certified commit, or a later one whose only
 changes since it are documentation (section 6). A pushed `v*` tag cannot be deleted
 or moved, and pushing it starts publication, so create the tag in your clone
 and verify it there first:
@@ -412,6 +484,8 @@ hand. Retain in addition at least:
 - version and tag
 - previous release tag
 - release-preparation pull request
+- the reviewed head, the merge commit and the tag, and the
+  `release_readiness.py` result on each of the two runs of sections 8 and 9
 - artifact filenames and sizes
 - validation timestamps
 - known deviations and approving reviewer
@@ -459,13 +533,16 @@ Repeat `--asset` for each additional asset. The check fails when an asset is
 missing, when a hash differs, or when the release holds an asset that is neither
 in `SHA256SUMS` nor declared.
 
-Attach the evidence files of section 9 the same way, and declare each one from
-the checksum file the evidence command wrote, so no hash is copied by hand:
+Attach the evidence files of section 9 and the readiness file of section 8
+the same way, and declare each one from the file itself or from the checksum
+file the evidence command wrote, so no hash is copied by hand:
 
 ```bash
-gh release upload vX.Y.Z evidence/* --repo danielep71/VBA-EXCEL_UI
+readiness=VBA-EXCEL_UI-X.Y.Z-readiness.json
+gh release upload vX.Y.Z evidence/* "$readiness" --repo danielep71/VBA-EXCEL_UI
 sums=evidence/VBA-EXCEL_UI-X.Y.Z-evidence-SHA256SUMS.txt
 assets=(--asset "$(basename "$sums")=$(sha256sum "$sums" | cut -d ' ' -f 1)")
+assets+=(--asset "$readiness=$(sha256sum "$readiness" | cut -d ' ' -f 1)")
 while read -r hash name; do assets+=(--asset "$name=$hash"); done < "$sums"
 python3 tools/release.py verify-published vX.Y.Z \
   --repository danielep71/VBA-EXCEL_UI --dir dist "${assets[@]}"
@@ -480,7 +557,7 @@ about.
 | Tag resolves to the certified SHA, or to a later one with documentation-only changes recorded in the evidence manifest | ☐ |
 | `VERSION` and changelog match the tag (`verify`) | ☐ |
 | Assets download and hashes match (`verify-published`) | ☐ |
-| Evidence files attached and declared with `--asset` | ☐ |
+| Evidence files and the readiness file attached and declared with `--asset` | ☐ |
 | Installation links and examples work | ☐ |
 | Packaged artifact opens and passes its smoke test | ☐ |
 | Source archive contains expected release files | ☐ |
@@ -531,8 +608,8 @@ Do not silently replace assets or move the tag.
 | 6 | Excel certification passes | ☐ |
 | 7 | Artifacts built and packaged-tested | ☐ |
 | 8 | Hashes and evidence recorded; `release.py evidence` passes on the tag | ☐ |
-| 9 | Required pull request merged; `main` equals the release branch | ☐ |
-| 10 | Annotated tag targets the certified `main` SHA, or one whose later changes are documentation only | ☐ |
+| 9 | `release_readiness.py` READY on the final head; release pull request merged; `main` equals the release branch | ☐ |
+| 10 | Annotated tag targets the reviewed merge commit, which is the certified `main` SHA or one whose later changes are documentation only | ☐ |
 | 11 | GitHub Release published by the Release workflow | ☐ |
 | 12 | Post-publication checks pass | ☐ |
 
