@@ -1042,10 +1042,10 @@ No third-party DLL, COM component, package manager, or non-standard VBA referenc
 - **Retained identity, in memory only.** Window identity is retained by object reference; from v1.1.3 the title bar also pairs that object with its `Window.hWnd`. Snapshots do not survive VBA reset or Excel restart.
 - **Changed window set after capture.** New windows are unchanged; missing captured windows produce diagnostics.
 - **Ribbon restoration is not window-identity-safe.** Every Ribbon mechanism acts on the active window and accepts no window argument. In v1.1.2, a snapshot restored while a different window is active applied the captured value to that window. From v1.1.3, that restore fails closed instead: it reports a Ribbon failure and writes nothing ([#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23)). Restoring the Ribbon to its captured window by activating it is [#44](https://github.com/danielep71/VBA-EXCEL_UI/issues/44). See [docs/RIBBON_SDI_BEHAVIOR.md](docs/RIBBON_SDI_BEHAVIOR.md).
-- **Native frame corrections are certified on candidate heads.** v1.1.3 carries corrections
+- **Native frame corrections are certified.** v1.1.3 carries corrections
   for [#32](https://github.com/danielep71/VBA-EXCEL_UI/issues/32), [#45](https://github.com/danielep71/VBA-EXCEL_UI/issues/45) and [#6](https://github.com/danielep71/VBA-EXCEL_UI/issues/6). All three were certified
-  on Excel on candidate heads; the exact final source is certified under
-  [#49](https://github.com/danielep71/VBA-EXCEL_UI/issues/49) before the tag. See the release boundaries in
+  on Excel on candidate heads, and the final source on Excel 16.0 build 20527 (64-bit) on 2026-12-16
+  ([#49](https://github.com/danielep71/VBA-EXCEL_UI/issues/49)). See the release boundaries in
   [INSTALLATION.md](INSTALLATION.md).
 - **Best-effort Ribbon and frame behavior.** Excel, Windows, add-ins, and window mode can affect visible results.
 - **No durable transaction.** Process termination can prevent restoration.

@@ -187,7 +187,7 @@ measured against that baseline.
 | Governance and contributor documentation | Rebuilt on `release/v1.1.3` |
 | Static validation | `python3 tools/verify.py --ci` runs every static check, including the 40 checks of `tools/check_repo.py`; the release branch passes |
 | Wiki | Tracks v1.1.3; the badge gate reruns on the final repository and Wiki commits under #53 |
-| Excel runtime certification | Candidate heads certified on Excel 16.0, 64-bit: build 20430 (2026-11-06, 2026-11-14 and 2026-11-17) and build 20527 (2026-11-27, 2026-12-07 and 2026-12-13); the final v1.1.3 head is not yet certified |
+| Excel runtime certification | Candidate heads certified on Excel 16.0, 64-bit: build 20430 (2026-11-06, 2026-11-14 and 2026-11-17) and build 20527 (2026-11-27, 2026-12-07 and 2026-12-13); the final head `76db32c` certified on build 20527 (2026-12-16) |
 | Release status | Dated 2026-12-17; tagged only after the open P2 issues (#46, #48, #49) close |
 
 ### ➕ Added
@@ -914,11 +914,10 @@ This is **static validation**, not release certification:
 
 - hosted static checks are not an exact-source certification of a release head;
 - hosted static checks do not execute Excel or VBA;
-- the Excel certifications recorded below cover candidate heads, not the final
-  v1.1.3 head;
+- the Excel certification of the final v1.1.3 head is recorded below, under
+  *Final head certification*;
 - no claim is made for Win32 or Office 32-bit runtime execution, and none is
-  planned (#51);
-- final evidence must be regenerated against the exact reviewed release head.
+  planned (#51).
 
 #### Excel runtime evidence
 
@@ -943,9 +942,31 @@ cases; the bounded rerun of 2026-11-14 failed at
 usable. The mutant variants added later for #6 and #32 were checked against
 models, not run on Excel.
 
-This is runtime evidence for candidate heads, not final release certification.
-No frozen v1.1.3 head is certified by these results, and 32-bit Office is not
-certified (#51). Disposable source belongs in `/.mutation-scratch/`.
+These runs are runtime evidence for candidate heads; the final head is
+certified below. 32-bit Office is not certified (#51). Disposable source
+belongs in `/.mutation-scratch/`.
+
+#### Final head certification
+
+On 2026-12-16 `tools/Certify-EXCEL_UI.ps1 -Unattended` certified the final
+release head `76db32c07567abf2eb101de8ff5863106893417e` (tree
+`2c23d4b18c9bee04a60f947b5802030a6f3a329d`) from a clean checkout, on Excel
+16.0 build 20527, 64-bit, Windows 11 Enterprise 10.0.26200 build 26200.9974
+([#49](https://github.com/danielep71/VBA-EXCEL_UI/issues/49)):
+
+~~~text
+RESULT: PASS | COMPLETE | units=6 failed=0 skipped=0 cleanup=OK
+~~~
+
+`tools/check_excel_evidence.py` accepted the bundle: 63 cases of six units
+under manifest version 3, each started once and passed; 70 achieved-state
+observations read back; the ten development modules of the workbook and its
+VBA export match the commit. On the same day `tools/release_readiness.py`
+reported `RESULT: READY` for that head: the Codex review completed on it with
+no unresolved findings, no review thread was open, **Repository and module
+checks** passed, and the Wiki at `9d40ec79d2ddb827f1e4623b5405fb42718e90ec`
+tracked v1.1.3. Only documentation may change between this commit and the
+tag; `tools/release.py evidence` checks that at the tag.
 
 ### 🔗 Compatibility
 

@@ -46,9 +46,9 @@ the release notes before installation.
 ### Current release boundaries
 
 Known defects of v1.1.2 and how v1.1.3 corrects them. Each correction was
-certified on Excel on a candidate head; the exact final v1.1.3 head is certified
-under [#49](https://github.com/danielep71/VBA-EXCEL_UI/issues/49) before the
-tag, because certification requires a real Windows Excel host.
+certified on Excel on a candidate head, and the final v1.1.3 head `76db32c` was
+certified on Excel 16.0 build 20527 (64-bit) on 2026-12-16
+([#49](https://github.com/danielep71/VBA-EXCEL_UI/issues/49)).
 
 | Area | v1.1.2 boundary | v1.1.3 state |
 |---|---|---|
