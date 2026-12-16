@@ -79,8 +79,8 @@ class FakeApi:
     def get_json(self, path: str) -> Any:
         self.paths.append(path)
         if path == f"/repos/{REPOSITORY}/pulls/{NUMBER}":
-            return {"state": "open", "head": {"sha": self.head, "ref": "release/v9.9.9"},
-                    "base": {"ref": "main"}}
+            return {"state": "open", "merged": False, "merge_commit_sha": "f" * 40,
+                    "head": {"sha": self.head, "ref": "release/v9.9.9"}, "base": {"ref": "main"}}
         if path.startswith(f"/repos/{REPOSITORY}/issues/{NUMBER}/comments?"):
             if self.pushed is not None:
                 self.head = self.pushed
@@ -212,17 +212,31 @@ class Readiness(unittest.TestCase):
         self.assertIn("closed without a merge", self.findings(self.data(state="closed"))[0])
         self.assertEqual(self.findings(self.data(state="closed", merged=True)), [])
 
-    def test_tag_candidate_must_carry_the_reviewed_tree(self) -> None:
+    def test_tag_candidate_must_be_the_merge_commit_with_the_reviewed_tree(self) -> None:
         git(self.root, "checkout", "-q", "-b", "target", self.certified)
         git(self.root, "merge", "-q", "--no-ff", "-m", "merge", self.head)
         merge = git(self.root, "rev-parse", "HEAD")
-        self.assertEqual(self.findings(self.data(), tag_candidate=merge), [])
+        merged = self.data(state="closed", merged=True, merge_commit_sha=merge)
+        self.assertEqual(self.findings(merged, tag_candidate=merge), [])
+        # The head itself has the reviewed tree but is not the merge commit.
+        found = self.findings(merged, tag_candidate=self.head)
+        self.assertEqual(found, [f"the tag candidate {self.head} is not the merge commit {merge} "
+                                 "of the pull request"])
+        # Nor is a later commit, and its tree differs as well.
         later = self.commit({"README.md": "after review\n"})
-        found = self.findings(self.data(), tag_candidate=later)
+        found = self.findings(self.data(state="closed", merged=True, merge_commit_sha=later), tag_candidate=later)
         self.assertEqual(len(found), 1)
         self.assertIn("has tree", found[0])
-        found = self.findings(self.data(), tag_candidate=self.certified)
-        self.assertIn("does not contain the head", found[0])
+        found = self.findings(merged, tag_candidate=self.certified)
+        self.assertIn("is not the merge commit", found[0])
+        self.assertIn("does not contain the head", found[1])
+
+    def test_tag_candidate_of_an_open_pull_request(self) -> None:
+        found = self.findings(self.data(), tag_candidate=self.head)
+        self.assertEqual(found, ["the pull request is not merged; tag only its merge commit on main"])
+        found = self.findings(self.data(base_ref="release/v9.9.9", merged=True, merge_commit_sha=self.head),
+                              tag_candidate=self.head)
+        self.assertEqual(found, ["the pull request merges into release/v9.9.9, not main"])
 
     def test_stale_wiki_badges(self) -> None:
         self.commit({"Examples.md": wiki_badges._badge("v9.9.8") + "# Examples\n"}, self.wiki)
@@ -276,6 +290,8 @@ class Readiness(unittest.TestCase):
         self.assertEqual(len(data["codex"]), 1)
         self.assertEqual(data["rules"], RULES)
         self.assertEqual(self.findings(data), ["unresolved review thread (b:2) u2"])
+        # An open pull request's merge_commit_sha is a test merge, never a tag candidate.
+        self.assertIsNone(data["merge_commit_sha"])
 
     def test_snapshot_refuses_a_head_that_moved_while_read(self) -> None:
         api = FakeApi(self.certified, [codex_comment(self.certified)], [[]])
