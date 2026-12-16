@@ -533,6 +533,13 @@ state for a window, the live owned bits are re-read on every call, so a
 legitimate frame change made by Excel or another add-in is adopted rather than
 reverted on the next show.
 
+From v1.1.3, `UI_SetExcelUI`, `UI_HideExcelUI`, `UI_ShowExcelUI` and capture
+read the title-bar handle from `Application.ActiveWindow.hWnd`. They refuse,
+writing nothing, when no window is active (`no active Excel Window is
+available`) or when `Application.hWnd` names another frame (`the active Excel
+Window is not the active native frame`). This narrows an activation race
+between the two reads; it does not close it.
+
 A style write and its non-client frame refresh are treated as one unit of work.
 If the style is written but Windows declines to repaint the frame, the
 outstanding repaint is recorded against that window and retried before the next
@@ -1118,8 +1125,8 @@ it had not done:
 > ([#48](https://github.com/danielep71/VBA-EXCEL_UI/issues/48)).** Two of the
 > v1.1.2 corrections above were incomplete. The frame registry still lets a
 > recycled handle with the same owned bits reuse stale state; style equality
-> is a consistency check, not proof of identity, and
-> [#32](https://github.com/danielep71/VBA-EXCEL_UI/issues/32) is open. The
+> is a consistency check, not proof of identity; v1.1.3 closes this under
+> [#32](https://github.com/danielep71/VBA-EXCEL_UI/issues/32). The
 > v1.1.2 self-test refused a caller's snapshot, but its unconditional cleanup
 > still cleared that snapshot; v1.1.3 corrects this under
 > [#43](https://github.com/danielep71/VBA-EXCEL_UI/issues/43) at
