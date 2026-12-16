@@ -192,6 +192,26 @@ measured against that baseline.
 
 ### ➕ Added
 
+- `tools/release_readiness.py` decides whether the release pull request may
+  merge ([#49](https://github.com/danielep71/VBA-EXCEL_UI/issues/49)). It
+  reports NOT READY when the latest Codex review state has not completed,
+  names an earlier head or reports unresolved findings; when a review thread is
+  unresolved; when **Repository and module checks** has not passed on the
+  head; when anything other than documentation changed after the certified
+  commit; when the Wiki clone is missing, dirty, at another commit than the
+  recorded final Wiki SHA or fails a badge rule; and when the rules on `main`
+  stop dismissing stale approvals, requiring resolved threads or requiring the
+  strict check. `--tag-candidate` checks that the merge commit to tag contains
+  the reviewed head and carries its tree. `--save-snapshot` records the rules in
+  force before the merge for the release evidence. Fixtures in
+  `tests/test_release_readiness.py` show the stale-review, unresolved-thread
+  and stale-certification failures. The pull request template gained a
+  *Release pull request* table, RELEASING a *Release readiness* section, and
+  CONTRIBUTING the difference between a completed review and receiving no new
+  comment, and how to defer a P1 or P2 finding. Requiring an approval of the
+  last push by someone other than the pusher moves to
+  [#307](https://github.com/danielep71/VBA-EXCEL_UI/issues/307) (v1.2.0),
+  because no second reviewer is eligible.
 - A *Closing keywords* workflow warns when a pull request into `release/**`
   uses an issue-closing keyword in its description or in a commit message
   ([#237](https://github.com/danielep71/VBA-EXCEL_UI/issues/237)). A merge
