@@ -524,8 +524,13 @@ that copy this repository into a temporary Git repository, plant one defect,
 and run one check against it:
 
 ```text
-python3 -m unittest discover -s tests
+python3 tools/run_tests.py
 ```
+
+`tools/run_tests.py` runs the same tests as `python3 -m unittest discover -s tests`,
+one test class per worker process, and lists the slowest classes; `--jobs 1`
+runs them in one process. `tools/verify.py` uses it. To run one module, use
+`python3 -m unittest discover -s tests -p test_release.py`.
 
 Every entry in `CHECKS` in `tools/check_repo.py` has a passing fixture (the
 current tree) and at least one failing fixture (a named defect).

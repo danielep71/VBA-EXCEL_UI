@@ -105,7 +105,7 @@ class RunOrder(unittest.TestCase):
             "node .github/scripts/labels-sync.mjs --self-test",
             "node .github/scripts/labels-drift.mjs --self-test",
             "tools/check_issues.py --check-config",
-            "-m unittest",
+            "tools/run_tests.py",
             "ruff check tools",
             "mypy --strict tools",
             "mypy --strict tests",

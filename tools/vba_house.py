@@ -11,6 +11,7 @@ procedure whose blocks the indenter cannot pair up keeps its indentation and
 is reported. The caller (reformat.py) compares the ordered executable tokens
 before and after, so a defect here cannot change what the code does.
 """
+import functools
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -140,13 +141,24 @@ def ensure_blanks(out: list[Ln], count: int) -> None:
 # Renames
 
 
+JUMP_WORD_RE = re.compile(r"GoTo|Resume", re.I)
+
+
+@functools.lru_cache(maxsize=1024)
+def jump_re(old: str) -> re.Pattern[str]:
+    return re.compile(r"\b(GoTo|Resume)\s+" + old + r"\b", re.I)
+
+
 def rename_label_text(text: str, label_map: dict[str, str]) -> str:
     """Rewrite GoTo/Resume targets in one run of code or comment prose."""
+    # Most runs name no jump at all, and then no rename can apply.
+    if JUMP_WORD_RE.search(text) is None:
+        return text
     for old, rep in label_map.items():
         def renamed(m: re.Match[str], r: str = rep) -> str:
             return m.group(1) + " " + r
 
-        text = re.sub(r"\b(GoTo|Resume)\s+" + old + r"\b", renamed, text, flags=re.I)
+        text = jump_re(old).sub(renamed, text)
     return text
 
 
@@ -172,6 +184,11 @@ def rename_labels(lines: list[str], label_map: dict[str, str]) -> list[str]:
 CONST_PROC_RE = re.compile(r"\s*Const\s+" + hs.PROC_CONSTANT_OLD + r"\s+As\b", re.I)
 
 
+@functools.lru_cache(maxsize=1024)
+def word_re(word: str) -> re.Pattern[str]:
+    return re.compile(r"(?<!\w)" + re.escape(word) + r"(?!\w)", re.I)
+
+
 def standalone(code: str, word: str) -> list[re.Match[str]]:
     """The places where ``word`` stands as a name of its own in masked code, in any letter case.
 
@@ -183,7 +200,7 @@ def standalone(code: str, word: str) -> list[re.Match[str]]:
     by the name that starts the next.
     """
     found = []
-    for m in re.finditer(r"(?<!\w)" + re.escape(word) + r"(?!\w)", code, re.I):
+    for m in word_re(word).finditer(code):
         before = code[:m.start()].rstrip()
         if before.endswith((".", "!")) or code[m.end():].lstrip().startswith(":="):
             continue
@@ -479,6 +496,9 @@ def locate_header(lines: list[Ln], first: int, stop: int) -> HeaderAt | None:
 # Banners and blank lines
 
 
+BANNER_TITLE_RE = re.compile(r"^' \S")
+
+
 def banner_title(lines: list[Ln], n: int) -> str | None:
     """The title when lines n..n+2 are a section banner (rule, ' TITLE, rule)."""
     if n + 2 >= len(lines):
@@ -486,7 +506,7 @@ def banner_title(lines: list[Ln], n: int) -> str | None:
     a, b, c = lines[n], lines[n + 1], lines[n + 2]
     if a.fixed or b.fixed or c.fixed or not is_rule(a.text) or not is_rule(c.text):
         return None
-    if re.match(r"^' \S", b.text) is None:
+    if BANNER_TITLE_RE.match(b.text) is None:
         return None
     return b.text[2:].strip()
 

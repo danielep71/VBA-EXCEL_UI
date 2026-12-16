@@ -11,7 +11,7 @@ added here runs everywhere at once:
    tools/vba-projects.json, tools/render_docs.py --check;
 4. labels: the self-tests of the two Node.js label scripts;
 5. check-issues: the issue forms against the label catalogue (Node.js);
-6. unittest: the unit tests under tests/;
+6. unittest: the unit tests under tests/, in parallel (tools/run_tests.py);
 7. ruff: Ruff on tools/ and tests/;
 8. mypy: mypy --strict on tools/, then on tests/.
 
@@ -110,7 +110,7 @@ def declared_checks(root: Path, python: str = sys.executable) -> list[Check]:
         ),
         Check("check-issues", "Issue forms against the label catalogue",
               ((python, "tools/check_issues.py", "--check-config"),), tool="node"),
-        Check("unittest", "Unit tests", ((python, "-m", "unittest", "discover", "-s", "tests"),)),
+        Check("unittest", "Unit tests, in parallel", ((python, "tools/run_tests.py"),)),
         Check("ruff", "Ruff", (("ruff", "check", "tools", "tests"),), tool="ruff"),
         Check("mypy", "mypy --strict",
               (("mypy", "--strict", "tools"), ("mypy", "--strict", "tests")), tool="mypy"),
