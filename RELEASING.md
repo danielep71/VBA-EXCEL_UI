@@ -401,8 +401,9 @@ python3 tools/release_readiness.py <pr-number> --repository danielep71/VBA-EXCEL
   --tag-candidate origin/main
 ```
 
-It accepts the merged pull request and adds a finding when the tag candidate
-does not contain the reviewed head or has a different tree. Record the merge
+It accepts the merged pull request and adds a finding when the pull request is
+not merged into `main`, when the tag candidate is not the pull request's merge
+commit, and when it does not contain the reviewed head or has a different tree. Record the merge
 commit and the reviewed head in the evidence record.
 
 The tagged commit must be the certified commit, or a later one whose only

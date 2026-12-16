@@ -23,8 +23,9 @@ reports NOT READY when any one no longer applies:
   Wiki commit (--wiki-revision), and pass every badge rule of
   tools/wiki_badges.py against VERSION at the head. A missing, failed, stale or
   unreadable Wiki result blocks readiness;
-- tag candidate (--tag-candidate, optional): the commit must contain the head
-  and have the same tree, so the tag names exactly the reviewed source.
+- tag candidate (--tag-candidate, optional): the pull request must be merged
+  into main, and the commit must be its merge commit, contain the head and
+  have the same tree, so the tag names exactly the reviewed source.
 
 The tool reads the pull request, its comments, the check runs and the branch
 rules with the GitHub REST API, and the review threads with the GraphQL API,
@@ -188,6 +189,7 @@ def snapshot(api: ReadinessApi, repository: str, number: int) -> dict[str, Any]:
         "captured_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "state": pull.get("state"),
         "merged": pull.get("merged") is True,
+        "merge_commit_sha": pull.get("merge_commit_sha") if pull.get("merged") is True else None,
         "head_sha": head,
         "head_ref": pull["head"]["ref"],
         "base_ref": base,
@@ -273,9 +275,16 @@ def certification_findings(root: Path, certified: str, head: str) -> list[str]:
     return []
 
 
-def tag_findings(root: Path, candidate: str, head: str) -> list[str]:
-    """A tag candidate must contain the head and carry exactly its tree."""
+def tag_findings(root: Path, candidate: str, head: str, data: dict[str, Any]) -> list[str]:
+    """A tag candidate must be the merge commit of the pull request on main, with the head's tree."""
     findings: list[str] = []
+    merge = data.get("merge_commit_sha")
+    if data.get("merged") is not True or not merge:
+        findings.append("the pull request is not merged; tag only its merge commit on main")
+    elif candidate != merge:
+        findings.append(f"the tag candidate {candidate} is not the merge commit {merge} of the pull request")
+    if data.get("base_ref") != "main":
+        findings.append(f"the pull request merges into {data.get('base_ref')}, not main")
     if release.git(root, "merge-base", "--is-ancestor", head, candidate).returncode != 0:
         findings.append(f"the tag candidate {candidate} does not contain the head {head}")
     candidate_tree = release.git_text(root, "rev-parse", f"{candidate}^{{tree}}").strip()
@@ -351,7 +360,7 @@ def evaluate(root: Path, data: dict[str, Any], certified: str, tag_candidate: st
             findings.append(f"the tag candidate {tag_candidate!r} is not in the local clone")
         else:
             identities["tag candidate"] = candidate_sha
-            findings += tag_findings(root, candidate_sha, head)
+            findings += tag_findings(root, candidate_sha, head, data)
     return findings, identities
 
 

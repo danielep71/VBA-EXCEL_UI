@@ -201,8 +201,9 @@ measured against that baseline.
   commit; when the Wiki clone is missing, dirty, at another commit than the
   recorded final Wiki SHA or fails a badge rule; and when the rules on `main`
   stop dismissing stale approvals, requiring resolved threads or requiring the
-  strict check. `--tag-candidate` checks that the merge commit to tag contains
-  the reviewed head and carries its tree. `--save-snapshot` records the rules in
+  strict check. `--tag-candidate` checks that the commit to tag is the pull
+  request's merge commit on `main`, contains the reviewed head and carries its
+  tree. `--save-snapshot` records the rules in
   force before the merge for the release evidence. Fixtures in
   `tests/test_release_readiness.py` show the stale-review, unresolved-thread
   and stale-certification failures. The pull request template gained a
