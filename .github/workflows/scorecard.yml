@@ -5,8 +5,9 @@ name: OpenSSF Scorecard
 # protection and security policy. It is not a required check; it reports a
 # regression of that hardening instead of blocking a merge.
 #
-# Scorecard reads the default branch only, so it runs from main: weekly, on
-# pushes to main, when branch protection changes, and on demand. The results
+# Scorecard reads the default branch only, so it runs from main: weekly and on
+# demand. A weekly score is enough to spot a regression; a run on every push
+# to main repeated the same score several times a day. The results
 # go to Security -> Code scanning and are kept as an artifact. The job runs
 # only while the repository is public, because Scorecard can publish only
 # public results.
@@ -17,10 +18,6 @@ name: OpenSSF Scorecard
 # other write permissions or runs steps other than its own.
 
 on:
-  branch_protection_rule:
-  push:
-    branches:
-      - main
   schedule:
     - cron: '29 5 * * 3'
   workflow_dispatch:
