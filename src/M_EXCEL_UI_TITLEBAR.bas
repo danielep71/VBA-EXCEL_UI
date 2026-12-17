@@ -220,10 +220,11 @@ Option Private Module
 '
 ' PLATFORM / COMPATIBILITY
 '   - Windows only.
-'   - Supports 32-bit and 64-bit Office through conditional compilation:
+'   - Compiles for 32-bit and 64-bit Office through conditional compilation:
 '       VBA7 + Win64  => GetWindowLongPtr / SetWindowLongPtr
 '       VBA7 + Win32  => GetWindowLong / SetWindowLong with LongPtr handles
 '       pre-VBA7      => GetWindowLong / SetWindowLong with Long handles
+'     Releases are certified on 64-bit Office only.
 '
 ' AUTHOR
 '   Daniele Penza
@@ -232,6 +233,9 @@ Option Private Module
 '   1.1.3
 '
 ' HISTORY
+'   2026-12-17 - The platform note says the module compiles for 32-bit
+'                Office, not that it supports it: releases are certified on
+'                64-bit Office only (#318). No behavior change.
 '   2026-12-13 - Module header reviewed against the v1.1.3 behavior: entry
 '                reuse is proved by the retained Window, entries are created
 '                only for an open Excel Window, the production UI_Internal
@@ -281,7 +285,7 @@ Option Private Module
 '   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
 ' UPDATED
-'   2026-12-13
+'   2026-12-17
 '==============================================================================
 
 '------------------------------------------------------------------------------
