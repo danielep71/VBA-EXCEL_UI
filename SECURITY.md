@@ -339,9 +339,10 @@ The static workflow:
 - does not execute Excel or VBA;
 - does not package or publish a release workbook.
 
-**CodeQL** analyses the Python tooling, the label scripts and the workflows. Its
-pull-request job is read-only and uploads nothing; only the push and scheduled job has
-`security-events: write`.
+**CodeQL** analyses the Python tooling, the label scripts and the workflows. Every
+job uploads its results to code scanning and holds `security-events: write`;
+a pull request from a fork or from Dependabot receives a read-only token, so
+its job analyses without uploading.
 Dependabot (`.github/dependabot.yml`) proposes updates to the pinned Actions and
 to the hash-locked Python quality tools, on `main`; nothing merges automatically. The actionlint version and SHA-256 in
 `.github/workflows/static-checks.yml` are outside Dependabot and are updated by
@@ -405,11 +406,11 @@ scheduled runs use the workflow as it is on the default branch, `main`.
 Before release readiness, `tools/release_readiness.py` runs the same badge
 check on a clone at the recorded final Wiki commit (#53, #49).
 
-Six jobs hold a write permission, each confined to that job: **Sync issue
+Seven jobs hold a write permission, each confined to that job: **Sync issue
 labels** (`issues: write`, reconciling only from the default branch), **Keep
 milestones issue-only** (`pull-requests: write`), the **Daily traffic export**
-job (`contents: write`, pushing only to `traffic-history`), the push and scheduled
-**CodeQL** job (`security-events: write`), the **OpenSSF Scorecard** job
+job (`contents: write`, pushing only to `traffic-history`), the two
+**CodeQL** jobs (`security-events: write`), the **OpenSSF Scorecard** job
 (`security-events: write` and `id-token: write`), and the **Release** publish
 job (`contents: write`). Only the Release publish job publishes release
 artifacts, and none of these permissions may be copied into static or Wiki
