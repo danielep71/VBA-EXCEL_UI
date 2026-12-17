@@ -67,11 +67,8 @@ If the project has not yet published a functional release, development code is
 pre-release and no production version is security-supported.
 
 Security fixes follow the
-[base-branch rule](docs/GOVERNANCE.md#base-branch): they start from **main**, except
-that while a release branch `release/vX.Y.Z` is open they target the release
-branch and reach **main** with the release. A fix that cannot wait for the
-release goes to **main** directly, and **main** is then merged into the release
-branch. Each fix is included in a new tagged release. Older releases are not
+[base-branch rule](docs/GOVERNANCE.md#base-branch): they start from **main**,
+and each fix is included in a new tagged release. Older releases are not
 normally patched in place unless I state otherwise.
 
 Reports must identify an exact release tag or full commit SHA. Descriptions such
@@ -314,7 +311,6 @@ The repository currently contains these workflows:
 
 ~~~text
 .github/workflows/actionlint.yml
-.github/workflows/closing-keywords.yml
 .github/workflows/codeql.yml
 .github/workflows/daily-traffic.yml
 .github/workflows/external-links.yml
@@ -332,8 +328,8 @@ The repository currently contains these workflows:
 The static workflow:
 
 - runs on a GitHub-hosted Ubuntu runner;
-- runs on every pull request, whatever its base, and on pushes to `main`,
-  `release/**` and `v*` tags only;
+- runs on every pull request, whatever its base, and on pushes to `main` and
+  `v*` tags only;
 - checks exported source as text;
 - uses the repository’s Python tooling;
 - sets up a pinned Node.js release and installs only Ruff, mypy and their
@@ -356,7 +352,7 @@ hand.
 The issue workflows are documented in
 [docs/ISSUE_LABELS.md](docs/ISSUE_LABELS.md). Only **Sync issue labels** has
 `issues: write`, and it reconciles labels only from the default branch; its
-push trigger runs only on `main` and `release/**`. Only
+push trigger runs only on `main`. Only
 **Keep milestones issue-only** has `pull-requests: write`, runs on the
 `pull_request` event, and never checks out or runs pull-request code. A pull
 request from a fork or from Dependabot receives a read-only token, so its run
@@ -405,10 +401,6 @@ the three badges show no value.
 
 **External links** requests the public URLs already published in the tracked
 Markdown files, weekly and on demand, with a read-only token and no secrets.
-
-**Closing keywords** reads the description and the commit messages of a pull
-request into `release/**` with `contents: read` and `pull-requests: read`, and
-only adds warning annotations; it writes nothing and uses no secret.
 
 **Wiki badges** checks the separately hosted Wiki against the root `VERSION`
 file and clones the public Wiki without credentials. It declares a weekly

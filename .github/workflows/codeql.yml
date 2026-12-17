@@ -6,7 +6,7 @@ name: CodeQL
 #
 # Pull requests run a read-only analysis: the job has no write permission and
 # does not upload results, so a pull request from a fork never receives a
-# token that can write security events. Pushes to main and release/** and the
+# token that can write security events. Pushes to main and the
 # weekly schedule upload results to Security -> Code scanning; only that job
 # has security-events: write.
 #
@@ -17,11 +17,9 @@ on:
   pull_request:
     branches:
       - main
-      - 'release/**'
   push:
     branches:
       - main
-      - 'release/**'
   schedule:
     - cron: '41 4 * * 2'
   workflow_dispatch:
@@ -32,8 +30,8 @@ permissions:
 # Pull requests share one group per ref, so a newer push cancels the run it
 # supersedes. Every other run gets a group of its own (its run id): GitHub
 # replaces a pending run when a newer one joins the same group, even without
-# cancel-in-progress, and a shared group would let a later push to main,
-# release/** or a tag drop an earlier commit's queued run and its evidence.
+# cancel-in-progress, and a shared group would let a later push to main
+# or a tag drop an earlier commit's queued run and its evidence.
 concurrency:
   group: codeql-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

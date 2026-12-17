@@ -734,96 +734,30 @@ class WorkflowPolicySelfTest(GateTestCase):
 
 
 class BranchCoverage(GateTestCase):
-    """The branch coverage check, independent of whether a release is open.
-
-    The tracked configuration has release entries while a release is open and
-    none after it ships. Each test that needs release entries builds them from
-    the tracked default-branch entries, so the tests hold in both states.
-    """
+    """The branch coverage check: Dependabot and the workflows cover main."""
 
     check = "branch coverage"
     DEPENDABOT = ".github/dependabot.yml"
     CODEQL = ".github/workflows/codeql.yml"
     LABELS_SYNC = ".github/workflows/labels-sync.yml"
-    ENTRY =re.compile(r"^  - package-ecosystem:", re.M)
-
-    def version(self) -> str:
-        return self.repo.read_text("VERSION").strip()
-
-    def next_release(self) -> str:
-        branches = check_repo.open_release_branches(self.version())
-        assert branches is not None, "VERSION does not hold a release number"
-        return branches[0]
-
-    def configuration(self, release: str | None) -> str:
-        """Return the tracked configuration with release entries for one branch.
-
-        Every tracked release entry is dropped. With a release, each default
-        entry is followed by a copy that targets it.
-        """
-        text = self.repo.read_text(self.DEPENDABOT)
-        starts = [m.start() for m in self.ENTRY.finditer(text)]
-        self.assertTrue(starts, "the tracked configuration has no entries")
-        chunks = [text[i:j].rstrip("\n") + "\n"
-                  for i, j in zip(starts, [*starts[1:], len(text)], strict=True)]
-        defaults = [c for c in chunks if "target-branch:" not in c]
-        entries: list[str] = []
-        for chunk in defaults:
-            entries.append(chunk)
-            if release:
-                directory = re.search(r"^    directory: .*\n", chunk, re.M)
-                assert directory is not None
-                entries.append(chunk.replace(
-                    directory[0], directory[0] + f"    target-branch: {release}\n", 1))
-        return text[:starts[0]] + "\n".join(entries)
-
-    def write_configuration(self, release: str | None) -> str:
-        text = self.configuration(release)
-        self.repo.write(self.DEPENDABOT, text)
-        return text
 
     def test_passes_on_the_current_tree(self) -> None:
         self.assertPasses()
 
-    def test_passes_without_release_entries(self) -> None:
-        self.write_configuration(None)
-        self.assertPasses()
+    def test_fails_on_a_target_branch(self) -> None:
+        self.repo.replace(self.DEPENDABOT, "    directory: /tools\n",
+                          "    directory: /tools\n    target-branch: release/v9.9.9\n")
+        self.assertFails("(pip) names a target-branch")
 
-    def test_passes_with_entries_for_the_next_release(self) -> None:
-        self.write_configuration(self.next_release())
-        self.assertPasses()
-
-    def test_fails_on_a_missing_release_entry(self) -> None:
-        release = self.next_release()
-        text = self.write_configuration(release)
-        head, _, tail = text.rpartition(f"    target-branch: {release}\n")
-        self.repo.write(self.DEPENDABOT, head + tail)
-        self.assertFails(f"pip has no entry for {release}",
-                         "pip has 2 entries without target-branch")
-
-    def test_fails_on_a_stale_release_branch(self) -> None:
-        stale = f"release/v{self.version()}"
-        self.write_configuration(stale)
-        self.assertFails(f"targets {stale}, but VERSION is {self.version()}")
-
-    def test_fails_on_an_extra_branch(self) -> None:
-        self.write_configuration("develop")
-        self.assertFails("(github-actions) targets develop, which is not a release")
-
-    def test_fails_on_a_mismatched_schedule(self) -> None:
-        release = self.next_release()
-        text = self.write_configuration(release)
-        head, _, tail = text.rpartition("interval: monthly")
-        self.repo.write(self.DEPENDABOT, head + "interval: weekly" + tail)
-        self.assertFails(f"pip entry for {release}: schedule differs")
-
-    def test_fails_when_codeql_skips_release_pull_requests(self) -> None:
-        self.repo.replace(self.CODEQL, "      - 'release/**'\n  push:", "  push:")
-        self.assertFails("on.pull_request.branches does not include 'release/**'")
+    def test_fails_on_a_second_entry_for_an_ecosystem(self) -> None:
+        text = self.repo.read_text(self.DEPENDABOT)
+        start = text.index("  - package-ecosystem: pip")
+        self.repo.write(self.DEPENDABOT, text.rstrip("\n") + "\n\n" + text[start:])
+        self.assertFails("pip has 2 entries; it needs exactly one")
 
     def test_fails_when_codeql_excludes_main_after_including_it(self) -> None:
-        self.repo.replace(self.CODEQL, "      - 'release/**'\n  push:",
-                          "      - 'release/**'\n      - '!main'\n  push:")
+        self.repo.replace(self.CODEQL, "      - main\n  push:",
+                          "      - main\n      - '!main'\n  push:")
         self.assertFails("on.pull_request.branches has the negative pattern '!main'")
 
     def test_fails_when_a_file_is_missing(self) -> None:
@@ -840,10 +774,10 @@ class BranchCoverage(GateTestCase):
                           "  push:\n    branches:\n")
         self.assertFails(f"{self.LABELS_SYNC}: on.push.branches does not include 'main'")
 
-    def test_fails_when_the_required_check_push_omits_release_branches(self) -> None:
-        self.repo.replace(WORKFLOW, "      - main\n      - 'release/**'\n    tags:",
-                          "      - main\n    tags:")
-        self.assertFails(f"{WORKFLOW}: on.push.branches does not include 'release/**'")
+    def test_fails_when_the_required_check_push_omits_main(self) -> None:
+        self.repo.replace(WORKFLOW, "    branches:\n      - main\n    tags:",
+                          "    branches:\n      - 'feature/**'\n    tags:")
+        self.assertFails(f"{WORKFLOW}: on.push.branches does not include 'main'")
 
     def test_fails_when_the_required_check_push_omits_tags(self) -> None:
         self.repo.replace(WORKFLOW, "    tags:\n      - 'v*'\n", "")
@@ -858,16 +792,16 @@ class BranchCoverageSelfTest(GateTestCase):
 
     def test_fails_when_the_required_check_push_is_not_read(self) -> None:
         with patch.object(check_repo, "STATIC_CHECKS_PUSH",
-                          {"branches": ("main",), "tags": ("v*",)}):
-            self.assertFails("a push filter without release/** is rejected")
+                          {"branches": (), "tags": ("v*",)}):
+            self.assertFails("a push filter without main is rejected")
 
     def test_fails_when_any_push_filter_is_accepted(self) -> None:
         with patch.object(check_repo, "push_branch_findings", lambda rel, text: []):
             self.assertFails("a push filter without main is rejected")
 
-    def test_fails_when_no_setting_is_compared(self) -> None:
-        with patch.object(check_repo, "MIRRORED_KEYS", ()):
-            self.assertFails("a mismatched schedule is rejected: expected 1 finding(s), got 0")
+    def test_fails_when_a_target_branch_is_accepted(self) -> None:
+        with patch.object(check_repo, "dependabot_findings", lambda rel, text: []):
+            self.assertFails("a target-branch is rejected: expected 1 finding(s), got 0")
 
     def test_fails_when_negative_patterns_are_ignored(self) -> None:
         with patch.object(check_repo, "NEGATIVE_PATTERN_PREFIX", "\0"):

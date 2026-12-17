@@ -20,7 +20,7 @@ name: Static checks
 # A pull request runs the checks whatever its base, so a pull request stacked
 # on another task branch is checked before it is retargeted. The trigger
 # carries no branch filter, and the job no `if`: a skipped run of a required
-# check counts as passing. Pushes run only on main, release/** and v* tags, so
+# check counts as passing. Pushes run only on main and v* tags, so
 # a push to a task branch does not repeat its pull-request run. The push run
 # on main is the one tools/release.py verify finds on a tag's commit. The
 # gate's "branch coverage" check in tools/check_repo.py enforces these
@@ -51,7 +51,6 @@ on:
   push:
     branches:
       - main
-      - 'release/**'
     tags:
       - 'v*'
   workflow_dispatch:
@@ -62,15 +61,15 @@ permissions:
 # Pull requests share one group per ref, so a newer push cancels the run it
 # supersedes. Every other run gets a group of its own (its run id): GitHub
 # replaces a pending run when a newer one joins the same group, even without
-# cancel-in-progress, and a shared group would let a later push to main,
-# release/** or a tag drop an earlier commit's queued run and its evidence.
+# cancel-in-progress, and a shared group would let a later push to main
+# or a tag drop an earlier commit's queued run and its evidence.
 concurrency:
   group: static-checks-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   static:
-    # The ruleset on main and release/** requires this job by name.
+    # The ruleset on main requires this job by name.
     name: Repository and module checks
     runs-on: ubuntu-24.04
     timeout-minutes: 15

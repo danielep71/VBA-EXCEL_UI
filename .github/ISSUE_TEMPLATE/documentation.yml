@@ -100,7 +100,7 @@ body:
     attributes:
       label: "☑️ Submission checks"
       options:
-        - label: I checked the current documentation on the default branch or the active release branch.
+        - label: I checked the current documentation on the default branch.
           required: true
         - label: This request contains no secrets, private links, or confidential workbook data.
           required: true

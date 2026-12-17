@@ -25,7 +25,7 @@ Refs #
 Related to #
 ```
 
-Into `release/vX.Y.Z`, write `Refs #N`, never a closing keyword (`Closes`, `Fixes`, `Resolves` and their other forms): a merge into a release branch closes no issue, and a keyword in a commit would close it later, when the release reaches `main`. I close the issue by hand after the merge. Use a closing keyword only in a pull request into `main` that satisfies the issue's complete acceptance criteria. See [closing issues](../CONTRIBUTING.md#closing-issues).
+Write `Closes #N` only when this pull request meets every acceptance criterion of the issue, including the Excel check for a VBA change; otherwise write `Refs #N`. See [closing issues](../CONTRIBUTING.md#closing-issues).
 
 ## 🧭 Classification and affected surface
 
@@ -90,7 +90,7 @@ Evidence from another commit does not certify this candidate.
 
 ### Release pull request
 
-Only for the pull request that merges `release/vX.Y.Z` into `main`; otherwise write N/A. See [release readiness](../RELEASING.md#release-readiness).
+Only for the last pull request into `main` before a release tag; otherwise write N/A. See [release readiness](../RELEASING.md#release-readiness).
 
 | Evidence | Result |
 | --- | --- |
