@@ -367,8 +367,7 @@ with the head, the review state, the threads and the check runs it judged. It
 is attached to the GitHub Release with the evidence files (section 11). The
 rules require no approving review, because I am the only maintainer and no
 reviewer other than the pusher is eligible; the completed Codex review of the
-exact head stands in for that approval. Requiring an independent approval of
-the last push is [#307](https://github.com/danielep71/VBA-EXCEL_UI/issues/307).
+exact head stands in for that approval.
 
 Require configured checks and record the resulting `main` SHA. The merge must
 leave `main` identical to the certified release branch:

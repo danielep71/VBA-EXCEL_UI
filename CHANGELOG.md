@@ -115,6 +115,11 @@ Use only the categories needed by a release.
   count means the first entry could not be allocated, and that storing the
   first array in the buffer is part of allocating it. Only comments changed;
   no VBA statement did.
+- RELEASING no longer points to
+  [#307](https://github.com/danielep71/VBA-EXCEL_UI/issues/307), which I closed
+  as not planned: with no second maintainer, an independent approval of the
+  last push cannot be required. The completed Codex review of the exact head
+  stays the stand-in for an approval.
 
 ### 🔧 Changed
 
