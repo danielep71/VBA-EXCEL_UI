@@ -142,6 +142,17 @@ Use only the categories needed by a release.
   description, as RELEASING describes, and CONTRIBUTING drops the
   classification and surface lists that only the old template used.
 
+- Issue triage is lighter
+  ([#326](https://github.com/danielep71/VBA-EXCEL_UI/issues/326)).
+  `tools/check_issues.py` still requires an assignee, one priority, an open
+  milestone and a target end date before its due date, and rejects labels
+  outside the catalogue. It no longer requires a dependency section or checks
+  the `blocked` label against the issues a section names, so closing a
+  prerequisite no longer fails the issues that named it. The Dependencies field
+  of the issue forms is optional, `--repo-name` is gone, and the **Issue
+  triage** workflow runs only by hand instead of on every issue and milestone
+  event.
+
 - The unit tests run in parallel and the checks they exercise run faster
   ([#309](https://github.com/danielep71/VBA-EXCEL_UI/issues/309)). The
   *unittest* step of `tools/verify.py` took about ten minutes in one process.

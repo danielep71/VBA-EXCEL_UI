@@ -23,11 +23,11 @@ body:
   - type: textarea
     id: dependencies
     attributes:
-      label: "🔗 Dependencies and blocking status"
+      label: "🔗 Dependencies"
       description: Leave "None" unless something must happen before I can reply.
       value: None
     validations:
-      required: true
+      required: false
 
   - type: checkboxes
     id: checks
