@@ -134,6 +134,14 @@ Use only the categories needed by a release.
   exactly that. The rulesets still protect a `release/**` branch if one is ever
   needed to patch an older version.
 
+- The pull request template has 38 lines instead of 215
+  ([#325](https://github.com/danielep71/VBA-EXCEL_UI/issues/325)). It asks
+  what changes and why, the issue, the `tools/verify.py --ci` result, whether
+  VBA changed and, if it did, the certification verdict line, and whether the
+  supported API changed. The release pull request records its SHAs in its
+  description, as RELEASING describes, and CONTRIBUTING drops the
+  classification and surface lists that only the old template used.
+
 - The unit tests run in parallel and the checks they exercise run faster
   ([#309](https://github.com/danielep71/VBA-EXCEL_UI/issues/309)). The
   *unittest* step of `tools/verify.py` took about ten minutes in one process.
