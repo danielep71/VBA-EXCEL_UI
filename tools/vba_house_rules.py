@@ -159,9 +159,11 @@ def header_findings(lines: list[Ln], rule: tuple[int, int, int, int] | None, whe
     return out
 
 
-def section_findings(lines: list[Ln], view: ProcedureView) -> list[Finding]:
+def section_findings(lines: list[Ln], view: ProcedureView,
+                     banners: list[tuple[int, str]] | None = None) -> list[Finding]:
     out: list[Finding] = []
-    marks = [(n, t) for n, t in banner_positions(lines) if view.body_first <= n < view.end]
+    every = banner_positions(lines) if banners is None else banners
+    marks = [(n, t) for n, t in every if view.body_first <= n < view.end]
     prev, rank = "", -1
     for n, title in marks:
         current = hs.SECTION_RANK.get(title, hs.TASK_RANK)
@@ -192,8 +194,9 @@ def section_findings(lines: list[Ln], view: ProcedureView) -> list[Finding]:
     return out
 
 
-def proc_name_findings(lines: list[Ln], view: ProcedureView, module: str) -> list[Finding]:
-    marks = banner_positions(lines)
+def proc_name_findings(lines: list[Ln], view: ProcedureView, module: str,
+                       banners: list[tuple[int, str]] | None = None) -> list[Finding]:
+    marks = banner_positions(lines) if banners is None else banners
     declare = next((n for n, t in marks if t == hs.DECLARE and view.body_first <= n < view.end), None)
     body = range(view.body_first, view.end)
     has_local = any(re.match(r"(?:Dim|Static)\s+\w", code_of(lines[n].text), re.I) for n in body)
@@ -310,13 +313,15 @@ def findings(text: str, module: str) -> list[Finding]:
     for n, ln in enumerate(lines):
         if n not in skip and re.fullmatch(r"'={5,}", ln.text.rstrip()):
             out.append(Finding(n + 1, "banners", module, "banner rule uses '=' outside the component header"))
+    # The rules only read the lines, so the banners are located once per module.
+    banners = banner_positions(lines)
     for view in read_procedures(lines):
         compact = view.visibility == "Private" and view.code_lines <= hs.COMPACT_MAX_CODE_LINES
         required = hs.COMPACT_FIELDS if compact else hs.FIELDS
         out.extend(header_findings(lines, view.header, view.name, required, view.kind == "Sub", view.sig))
         out.extend(statement_findings(lines, view))
-        out.extend(section_findings(lines, view))
-        out.extend(proc_name_findings(lines, view, module))
+        out.extend(section_findings(lines, view, banners))
+        out.extend(proc_name_findings(lines, view, module, banners))
     return sorted(out, key=lambda f: (f.line, f.rule, f.message))
 
 

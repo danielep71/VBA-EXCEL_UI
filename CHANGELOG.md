@@ -110,6 +110,15 @@ Use only the categories needed by a release.
 
 ### 🔧 Changed
 
+- The unit tests run in parallel and the checks they exercise run faster
+  ([#309](https://github.com/danielep71/VBA-EXCEL_UI/issues/309)). The
+  *unittest* step of `tools/verify.py` took about ten minutes in one process.
+  It now runs `tools/run_tests.py`, which gives each test class to a worker
+  process and lists the slowest classes; on four cores the step takes about
+  90 seconds. The VBA lexer caches the regions of a line and no longer slices
+  it for each match, the formatter compiles its label and word patterns once,
+  and the style rules locate a module's banners once rather than once per
+  procedure. What the checks report is unchanged.
 - A gate test of the review finding crosswalk reads the disposition of its
   row instead of expecting `Open (v1.1.3)`, so it holds after the issue
   closes.

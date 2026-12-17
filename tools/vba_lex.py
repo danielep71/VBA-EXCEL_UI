@@ -3,6 +3,7 @@
 Regions preserve their original spelling. Strings and bracketed identifiers
 are opaque. Rem starts a comment only at a statement boundary.
 """
+import functools
 import re
 from collections.abc import Callable
 
@@ -14,17 +15,28 @@ class LexicalError(ValueError):
     """Input cannot safely be transformed."""
 
 
+REM_RE = re.compile(r'Rem(?:\s|$)', re.I)
+WORD_RE = re.compile(r'[A-Za-z_]\w*')
+
+
 def regions(line: str) -> list[Region]:
+    return list(_regions(line))
+
+
+@functools.lru_cache(maxsize=1 << 16)
+def _regions(line: str) -> tuple[Region, ...]:
+    # The gate lexes the same lines many times over, so the regions of a line
+    # are cached; a cached tuple cannot be changed by a caller.
     out: list[Region] = []
     start, i = 0, 0
     boundary = True
     while i < len(line):
         ch = line[i]
-        if ch == "'" or (boundary and re.match(r'Rem(?:\s|$)', line[i:], re.I)):
+        if ch == "'" or (boundary and REM_RE.match(line, i)):
             if i > start:
                 out.append(('code', line[start:i]))
             out.append(('comment', line[i:]))
-            return out
+            return tuple(out)
         if ch in '\"[':
             kind = 'literal' if ch != '[' else 'identifier'
             close = {'"': '"', '[': ']'}[ch]
@@ -49,7 +61,7 @@ def regions(line: str) -> list[Region]:
         elif not ch.isspace():
             # A word at a statement boundary consumes that boundary. Then/Else
             # open an inline statement; member names never do.
-            m = re.match(r'[A-Za-z_]\w*', line[i:])
+            m = WORD_RE.match(line, i)
             if m:
                 word = m.group()
                 boundary = word.lower() in ('then', 'else') and (i == 0 or line[i-1] != '.')
@@ -59,18 +71,20 @@ def regions(line: str) -> list[Region]:
         i += 1
     if start < len(line):
         out.append(('code', line[start:]))
-    return out
+    return tuple(out)
 
 
+@functools.lru_cache(maxsize=1 << 16)
 def split_code_comment(line: str) -> tuple[str, str]:
-    parts = regions(line)
+    parts = _regions(line)
     return (''.join(s for k, s in parts if k != 'comment'),
             ''.join(s for k, s in parts if k == 'comment'))
 
 
+@functools.lru_cache(maxsize=1 << 16)
 def code_only(line: str) -> str:
     """Mask literals/comments without changing column offsets for analysis."""
-    return ''.join(s if k == 'code' else ' ' * len(s) for k, s in regions(line))
+    return ''.join(s if k == 'code' else ' ' * len(s) for k, s in _regions(line))
 
 
 def transform_code(line: str, fn: Callable[[str], str]) -> str:
