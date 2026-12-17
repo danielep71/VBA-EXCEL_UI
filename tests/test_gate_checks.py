@@ -585,8 +585,10 @@ class CertificationManifest(GateTestCase):
         self.assertFails("TST_Case_TitleBarFrameRefreshDebtRetried is not a mandatory case of any unit")
 
     def test_fails_when_the_registered_version_differs(self) -> None:
-        self.repo.replace(TESTS, "TEST_CERT_MANIFEST_VERSION As Long = 3", "TEST_CERT_MANIFEST_VERSION As Long = 4")
-        self.assertFails("TEST_CERT_MANIFEST_VERSION is 4, the manifest's manifest_version is 3")
+        version = json.loads(self.repo.read_text(self.MANIFEST))["manifest_version"]
+        self.repo.replace(TESTS, f"TEST_CERT_MANIFEST_VERSION As Long = {version}",
+                          f"TEST_CERT_MANIFEST_VERSION As Long = {version + 1}")
+        self.assertFails(f"TEST_CERT_MANIFEST_VERSION is {version + 1}, the manifest's manifest_version is {version}")
 
     def test_fails_when_the_policy_names_no_manifest(self) -> None:
         policy = json.loads(self.repo.read_text(self.POLICY))
@@ -680,27 +682,63 @@ class PublicApiSelfTest(GateTestCase):
             self.assertFails("recorded identically", "should record")
 
 
+def freeze_current_facade(case: GateTestCase) -> None:
+    """Record the [supported] facade of the checkout as its frozen [baseline].
+
+    The tests below need a facade that has not moved since the baseline, which
+    the checkout has only between a release and the first change to the
+    facade. Rewriting the baseline from the recorded facade gives them that
+    state whatever the checkout holds.
+    """
+    _recorded, version = vba_api.parse_manifest(str(case.repo.path(MANIFEST)))
+    sections, findings = vba_api.surface(str(case.repo.root))
+    if findings:
+        raise AssertionError(findings)
+    case.repo.write(MANIFEST, vba_api.render_manifest(sections, version, sections["supported"]))
+
+
+def set_declaration_row(case: GateTestCase, row: str) -> None:
+    """Replace every '| Supported API contract |' row of CHANGELOG.md with ``row``."""
+    text = case.repo.read_text("CHANGELOG.md")
+    case.repo.write("CHANGELOG.md", check_repo.SEMVER_ROW_RE.sub(lambda _match: row, text))
+
+
 class SupportedApiDeclaration(GateTestCase):
     check = "supported API declaration"
-    ROW = "| Supported API contract | Unchanged from the `[baseline v1.1.2]` facade |"
+    UNCHANGED = "| Supported API contract | Unchanged from the `[baseline v1.1.2]` facade |"
 
     def test_passes_on_the_current_tree(self) -> None:
         self.assertPasses()
 
+    def test_passes_when_an_unchanged_facade_is_declared_unchanged(self) -> None:
+        freeze_current_facade(self)
+        set_declaration_row(self, self.UNCHANGED)
+        self.assertPasses()
+
     def test_fails_when_an_unchanged_facade_is_declared_changed(self) -> None:
-        self.repo.replace("CHANGELOG.md", self.ROW, "| Supported API contract | Minor: adds a member |")
+        freeze_current_facade(self)
+        set_declaration_row(self, "| Supported API contract | Minor: adds a member |")
         self.assertFails("is identical to [baseline")
 
+    def test_fails_when_a_changed_facade_names_no_release_type(self) -> None:
+        declare_constant(self, FACADE, '"a b"')
+        set_declaration_row(self, "| Supported API contract | Adds a member |")
+        self.assertFails("must name the release type")
+
     def test_fails_when_a_facade_literal_changes_only_in_its_spaces(self) -> None:
+        freeze_current_facade(self)
+        set_declaration_row(self, self.UNCHANGED)
         declare_constant(self, FACADE, '"a  b"', baseline='"a b"')
         self.assertFails("[supported] differs from [baseline", "still claims")
 
     def test_passes_when_a_facade_literal_matches_the_baseline_exactly(self) -> None:
+        freeze_current_facade(self)
+        set_declaration_row(self, self.UNCHANGED)
         declare_constant(self, FACADE, '"a  b"', baseline='"a  b"')
         self.assertPasses()
 
     def test_fails_without_a_declaration_row(self) -> None:
-        self.repo.replace("CHANGELOG.md", self.ROW, "")
+        set_declaration_row(self, "")
         self.assertFails("CHANGELOG.md has no '| Supported API contract | ... |' row")
 
 

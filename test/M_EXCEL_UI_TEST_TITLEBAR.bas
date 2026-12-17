@@ -27,8 +27,8 @@ Option Private Module
 '     twelve title-bar cases directly and restores the host; it records no
 '     case inventory and is not release certification
 '   - Test_EXCEL_UI_RunTitleBarSdiIdentity, the TitleBarSdiIdentity
-'     certification unit, runs the six SDI identity cases through
-'     TST_CertRunCase: four title-bar cases of this module and two Ribbon
+'     certification unit, runs the eleven SDI identity cases through
+'     TST_CertRunCase: four title-bar cases of this module and seven Ribbon
 '     cases of M_EXCEL_UI_TEST_SNAPSHOT
 '   - A case that changes a frame reads the frame's entry style first,
 '     drives the title-bar API under test, asserts, and puts the entry
@@ -267,6 +267,10 @@ Public Sub Test_EXCEL_UI_RunTitleBarSdiIdentity()
 '   - Runs the public-path pair-refusal case and the closed-and-reopened-frame
 '     case, which assert that a refused title bar leaves every frame exactly
 '     as it was.
+'   - Runs the five Ribbon restore policy cases: the activation policy's
+'     restore, its refusal of a closed window, its ordered failures and its
+'     guard against calls from activation handlers, and the leave-unchanged
+'     and invalid policies.
 '   - Puts the anchor frame's entry style back through the harness before
 '     returning, and fails when it cannot.
 '
@@ -282,6 +286,11 @@ Public Sub Test_EXCEL_UI_RunTitleBarSdiIdentity()
 '   - TST_Case_RibbonRestoreRefusesClosedWindow
 '   - TST_Case_TitleBarPairRefusalLeavesFrameUntouched
 '   - TST_Case_TitleBarClosedFrameReopenedIsRefused
+'   - TST_Case_RibbonActivatePolicyRestoresCapturedWindow
+'   - TST_Case_RibbonActivatePolicyRefusesClosedWindow
+'   - TST_Case_RibbonActivatePolicyReportsEachFailure
+'   - TST_Case_RibbonPolicyLeaveUnchangedAndInvalid
+'   - TST_Case_RibbonActivatePolicyGuardsReentry
 '
 ' NOTES
 '   Destructive: creates and closes temporary workbooks. It is deliberately a
@@ -296,6 +305,7 @@ Public Sub Test_EXCEL_UI_RunTitleBarSdiIdentity()
 '   Public so that the dispatcher of the certification module can run them.
 '
 ' HISTORY
+'   2026-12-17 - Runs the five Ribbon restore policy cases (#44).
 '   2026-11-27 - Runs its cases through TST_CertRunCase, which records them
 '                during certification (#42).
 '   2026-11-06 - Restored the anchor frame through the harness instead of
@@ -305,7 +315,7 @@ Public Sub Test_EXCEL_UI_RunTitleBarSdiIdentity()
 '   2026-08-19
 '
 ' UPDATED
-'   2026-11-27
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -398,6 +408,15 @@ Public Sub Test_EXCEL_UI_RunTitleBarSdiIdentity()
     'opened in its place
         TST_CertRunCase "TST_Case_TitleBarPairRefusalLeavesFrameUntouched", True
         TST_CertRunCase "TST_Case_TitleBarClosedFrameReopenedIsRefused", True
+
+    'The activation policy must restore the captured window's Ribbon and
+    'return focus, refuse a closed window, and report each failure in order;
+    'the leave-unchanged policy skips the Ribbon and an unknown one is refused
+        TST_CertRunCase "TST_Case_RibbonActivatePolicyRestoresCapturedWindow", True
+        TST_CertRunCase "TST_Case_RibbonActivatePolicyRefusesClosedWindow", True
+        TST_CertRunCase "TST_Case_RibbonActivatePolicyReportsEachFailure", True
+        TST_CertRunCase "TST_Case_RibbonPolicyLeaveUnchangedAndInvalid", True
+        TST_CertRunCase "TST_Case_RibbonActivatePolicyGuardsReentry", True
 
     'Log successful completion before cleanup
         TST_Log PROC_NAME, "PASS", _

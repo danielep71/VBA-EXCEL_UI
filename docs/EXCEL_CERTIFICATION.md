@@ -331,7 +331,7 @@ replaced that case, so the manifest carries
 | `OwnershipCleanupChecks` | isolated | `Test_EXCEL_UI_RunOwnershipCleanupChecks` |
 | `RegressionPack` | live | the 46 cases of `TST_RunRegressionPack` |
 | `SnapshotIdentity` | live | `Test_EXCEL_UI_RunSnapshotIdentity` |
-| `TitleBarSdiIdentity` | live | the six cases of `Test_EXCEL_UI_RunTitleBarSdiIdentity` |
+| `TitleBarSdiIdentity` | live | the eleven cases of `Test_EXCEL_UI_RunTitleBarSdiIdentity` |
 | `AchievedStateVerification` | live | the eight cases of `Test_EXCEL_UI_RunAchievedStateVerification` |
 
 **One list, proved equal.** The VBA cannot read the manifest, so the

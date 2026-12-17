@@ -46,16 +46,17 @@
 #   detect it without any Git history.
 
 [supported]
+M_EXCEL_UI	Enum	UIRibbonRestorePolicy(UI_RibbonRefuseInactiveWindow = 0, UI_RibbonActivateCapturedWindow = 1, UI_RibbonLeaveUnchanged = 2)
 M_EXCEL_UI	Enum	UIVisibility(UI_LeaveUnchanged = -1, UI_Hide = 0, UI_Show = 1)
 M_EXCEL_UI	Enum	UIWindowTargetScope(UI_TargetAllExcelWindows = 0, UI_TargetActiveWindow = 1, UI_TargetActiveWorkbookWindows = 2)
 M_EXCEL_UI	Function	UI_CaptureExcelUIState_WithResult(Optional ByRef FailureCount As Long = 0, Optional ByRef FailureList As Variant) As Boolean
 M_EXCEL_UI	Function	UI_HasExcelUIStateSnapshot() As Boolean
-M_EXCEL_UI	Function	UI_ResetExcelUIToSnapshot_WithResult(Optional ByRef FailureCount As Long = 0, Optional ByRef FailureList As Variant) As Boolean
+M_EXCEL_UI	Function	UI_ResetExcelUIToSnapshot_WithResult(Optional ByRef FailureCount As Long = 0, Optional ByRef FailureList As Variant, Optional ByVal RibbonPolicy As UIRibbonRestorePolicy = UI_RibbonRefuseInactiveWindow) As Boolean
 M_EXCEL_UI	Function	UI_SetExcelUI_WithResult(Optional ByVal Ribbon As UIVisibility = UI_LeaveUnchanged, Optional ByVal StatusBar As UIVisibility = UI_LeaveUnchanged, Optional ByVal ScrollBars As UIVisibility = UI_LeaveUnchanged, Optional ByVal FormulaBar As UIVisibility = UI_LeaveUnchanged, Optional ByVal Headings As UIVisibility = UI_LeaveUnchanged, Optional ByVal WorkbookTabs As UIVisibility = UI_LeaveUnchanged, Optional ByVal Gridlines As UIVisibility = UI_LeaveUnchanged, Optional ByVal TitleBar As UIVisibility = UI_LeaveUnchanged, Optional ByRef FailureCount As Long = 0, Optional ByRef FailureList As Variant, Optional ByVal TargetScope As UIWindowTargetScope = UI_TargetAllExcelWindows) As Boolean
 M_EXCEL_UI	Sub	UI_CaptureExcelUIState()
 M_EXCEL_UI	Sub	UI_ClearExcelUIStateSnapshot()
 M_EXCEL_UI	Sub	UI_HideExcelUI()
-M_EXCEL_UI	Sub	UI_ResetExcelUIToSnapshot()
+M_EXCEL_UI	Sub	UI_ResetExcelUIToSnapshot(Optional ByVal RibbonPolicy As UIRibbonRestorePolicy = UI_RibbonRefuseInactiveWindow)
 M_EXCEL_UI	Sub	UI_SetExcelUI(Optional ByVal Ribbon As UIVisibility = UI_LeaveUnchanged, Optional ByVal StatusBar As UIVisibility = UI_LeaveUnchanged, Optional ByVal ScrollBars As UIVisibility = UI_LeaveUnchanged, Optional ByVal FormulaBar As UIVisibility = UI_LeaveUnchanged, Optional ByVal Headings As UIVisibility = UI_LeaveUnchanged, Optional ByVal WorkbookTabs As UIVisibility = UI_LeaveUnchanged, Optional ByVal Gridlines As UIVisibility = UI_LeaveUnchanged, Optional ByVal TitleBar As UIVisibility = UI_LeaveUnchanged, Optional ByVal TargetScope As UIWindowTargetScope = UI_TargetAllExcelWindows)
 M_EXCEL_UI	Sub	UI_ShowExcelUI()
 
@@ -77,7 +78,9 @@ M_EXCEL_UI_RUNTIME	Sub	UI_RuntimeLogFailure(ByVal ProcName As String, ByVal Stag
 M_EXCEL_UI_RUNTIME	Sub	UI_RuntimePublishFailureList(ByRef Target As Variant, ByRef Source As Variant, ByRef Succeeded As Boolean, ByRef FailureCount As Long)
 M_EXCEL_UI_SNAPSHOT	Function	UI_SnapshotCaptureCore(ByVal ProcName As String, ByVal LogFailures As Boolean, ByRef FailureCount As Long, ByRef FailureList As Variant, ByVal CaptureFailureList As Boolean) As Boolean
 M_EXCEL_UI_SNAPSHOT	Function	UI_SnapshotHasState() As Boolean
-M_EXCEL_UI_SNAPSHOT	Function	UI_SnapshotRestoreCore(ByVal ProcName As String, ByVal LogFailures As Boolean, ByRef FailureCount As Long, ByRef FailureList As Variant, ByVal CaptureFailureList As Boolean) As Boolean
+M_EXCEL_UI_SNAPSHOT	Function	UI_SnapshotRestoreCore(ByVal ProcName As String, ByVal LogFailures As Boolean, ByRef FailureCount As Long, ByRef FailureList As Variant, ByVal CaptureFailureList As Boolean, ByVal RibbonPolicy As Long) As Boolean
+M_EXCEL_UI_SNAPSHOT	Sub	UI_InternalInjectRibbonActivationFault(ByVal FaultKind As Long)
+M_EXCEL_UI_SNAPSHOT	Sub	UI_InternalInjectRibbonActivationHook(ByVal MacroName As String)
 M_EXCEL_UI_SNAPSHOT	Sub	UI_SnapshotClear()
 M_EXCEL_UI_TITLEBAR	Function	UI_InternalIsFrameRefreshPending(ByVal TargetHwnd As LongPtr) As Boolean	Not (VBA7)#1 | VBA7#0
 M_EXCEL_UI_TITLEBAR	Function	UI_InternalIsTitleBarFrameAlive(ByVal TargetHwnd As LongPtr) As Boolean	Not (VBA7)#1 | VBA7#0

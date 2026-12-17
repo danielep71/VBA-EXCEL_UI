@@ -35,10 +35,11 @@ Option Private Module
 '   - Restore writes only Known values. It resolves each captured Window by
 '     its retained object and checks that it still responds. It writes the
 '     title bar only while the retained frame Window still reports the
-'     captured hWnd, and the Ribbon only while its retained Window is open,
-'     still reports the captured hWnd and is the active window. Otherwise it
-'     reports a TitleBar or Ribbon failure, writes nothing and activates
-'     nothing.
+'     captured hWnd, and the Ribbon only while its retained Window is open
+'     and still reports the captured hWnd. Under the default Ribbon policy
+'     that Window must also be the active window; under the activation
+'     policy restore activates it, writes the Ribbon and returns focus.
+'     Otherwise it reports a TitleBar or Ribbon failure and writes nothing.
 '   - Both passes continue after an element-level failure and report it
 '     through M_EXCEL_UI_RUNTIME.
 '   - Clear releases every retained Window reference and resets all state.
@@ -70,6 +71,8 @@ Option Private Module
 '   - UI_SnapshotRestoreCore
 '   - UI_SnapshotHasState
 '   - UI_SnapshotClear
+'   - UI_InternalInjectRibbonActivationFault (regression seam)
+'   - UI_InternalInjectRibbonActivationHook (regression seam)
 '
 ' IDENTITY MODEL
 '   Per-window property state (Headings, Workbook Tabs, Gridlines) is keyed
@@ -137,13 +140,26 @@ Option Private Module
 '   the retained Window object proves that the handle still names the captured
 '   window: its Window.hWnd must still equal the captured handle.
 '
-'   Restore applies the value only while the retained Window still responds,
-'   still reports the captured handle, and Application.ActiveWindow reports
-'   that handle too. When the captured window has closed, its handle has
-'   changed, or another window is active, restore reports a Ribbon failure and
-'   writes nothing. It never activates the captured window to complete the
-'   restore: activation moves focus and fires workbook events, which is a
-'   separate, opt-in behavior (#44).
+'   Restore applies the value only while the retained Window still responds
+'   and still reports the captured handle. When the captured window has closed
+'   or its handle has changed, restore reports a Ribbon failure, writes nothing
+'   and activates nothing, whatever the policy.
+'
+'   What happens when another window is active is the caller's choice, passed
+'   as a Ribbon policy (UIRibbonRestorePolicy in M_EXCEL_UI):
+'
+'       0  refuse    a Ribbon failure; nothing is written or activated
+'       1  activate  activate the captured window, prove by its handle that
+'                    it became active, write, then activate the window that
+'                    was active on entry and prove that by its handle too
+'       2  leave     the Ribbon is not touched
+'
+'   Activation moves focus and fires workbook and window events in caller
+'   code, so it happens only when the caller asks for it. The activation
+'   policy reports RibbonActivate when the captured window does not become
+'   active (and writes nothing), Ribbon when the write fails, and RibbonFocus
+'   when focus cannot be returned. Focus is returned whenever the active
+'   window has changed, including after a failed write.
 '
 ' DESIGN PRINCIPLES
 '   - Capture replaces any prior snapshot outright; snapshots do not merge.
@@ -174,6 +190,12 @@ Option Private Module
 '   1.1.3
 '
 ' HISTORY
+'   2026-12-17 - Restore takes a Ribbon policy: refuse an inactive captured
+'                window, activate it and return focus, or leave the Ribbon
+'                unchanged. Added the UI_InternalInjectRibbonActivationFault
+'                and UI_InternalInjectRibbonActivationHook seams. A restore
+'                pass refuses a nested restore and a capture, and defers a
+'                clear, until it ends (#44).
 '   2026-12-13 - Module header reviewed against the v1.1.3 behavior: Ribbon
 '                and title-bar restore conditions, per-window identity, the
 '                retained references and dependencies (#36). No behavior
@@ -195,12 +217,46 @@ Option Private Module
 '                for Status Bar, Scroll Bars and Formula Bar.
 '
 ' UPDATED
-'   2026-12-13
+'   2026-12-17
 '==============================================================================
+
+'------------------------------------------------------------------------------
+' PRIVATE CONSTANTS
+'------------------------------------------------------------------------------
+    'Ribbon restore policies. They mirror UIRibbonRestorePolicy in M_EXCEL_UI,
+    'which this module cannot name without a dependency cycle.
+    Private Const RIBBON_POLICY_REFUSE_INACTIVE     As Long = 0 'Refuse an inactive owner
+    Private Const RIBBON_POLICY_ACTIVATE_CAPTURED   As Long = 1 'Activate it, then return focus
+    Private Const RIBBON_POLICY_LEAVE_UNCHANGED     As Long = 2 'Do not touch the Ribbon
+
+    'Faults UI_InternalInjectRibbonActivationFault can arm for one restore pass.
+    'They are bit flags, so several can be armed together. The regression module
+    'mirrors these values.
+    Private Const RIBBON_FAULT_NONE         As Long = 0 'No fault
+    Private Const RIBBON_FAULT_ACTIVATE     As Long = 1 'Captured window stays inactive
+    Private Const RIBBON_FAULT_WRITE        As Long = 2 'Ribbon write fails after activation
+    Private Const RIBBON_FAULT_PRIOR_GONE   As Long = 4 'Prior window reads as closed
 
 '------------------------------------------------------------------------------
 ' PRIVATE MODULE STATE
 '------------------------------------------------------------------------------
+    'Ribbon activation fault armed for the next restore pass, which consumes it.
+    Private m_InjectRibbonActivationFault   As Long
+
+    'Macro the next restore pass runs right after it activates the captured
+    'Ribbon window, standing in for a caller's activation event handler. The
+    'pass consumes it.
+    Private m_InjectRibbonActivationHook    As String
+
+    'True while a restore pass runs. Activating a window runs the caller's
+    'event handlers in the middle of the pass, and they can call back into
+    'this module.
+    Private m_SnapshotRestoreActive As Boolean
+
+    'True when a clear was requested during a restore pass. The pass applies
+    'it when it ends.
+    Private m_SnapshotClearDeferred As Boolean
+
     'True once a capture pass has completed, whether or not it was complete.
     Private m_HasExcelUIStateSnapshot   As Boolean
 
@@ -309,6 +365,9 @@ Public Function UI_SnapshotCaptureCore( _
 '     False => at least one element could not be captured.
 '
 ' BEHAVIOR
+'   - Reports a RestoreInProgress failure and keeps the snapshot when a
+'     restore pass is running, which only an event handler that pass
+'     triggered can observe.
 '   - Clears any prior snapshot before capturing.
 '   - Captures every application-level element, the Ribbon and the title bar on
 '     a best-effort basis, recording a Known flag for each.
@@ -349,6 +408,7 @@ Public Function UI_SnapshotCaptureCore( _
 '   - M_EXCEL_UI
 '
 ' HISTORY
+'   2026-12-17 - Refuses to run during a restore pass (#44).
 '   2026-09-03 - Title-bar Window and handle resolved as one pair through
 '                UI_TryGetActiveFramePair; a failed resolution records a
 '                TitleBar failure and leaves the identity cleared.
@@ -356,7 +416,7 @@ Public Function UI_SnapshotCaptureCore( _
 '   2026-08-18
 '
 ' UPDATED
-'   2026-09-03
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -385,7 +445,24 @@ Public Function UI_SnapshotCaptureCore( _
     'Route unexpected runtime errors to the error handler
         On Error GoTo ErrorHandler
 
-    'Replace any prior snapshot; snapshots never merge
+'------------------------------------------------------------------------------
+' GUARD AGAINST A RUNNING RESTORE
+'------------------------------------------------------------------------------
+    'A capture from an event handler of a running restore would replace the
+    'state that pass is still reading
+        If m_SnapshotRestoreActive Then
+            UI_RuntimeHandleFailure _
+                ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
+                CaptureFailureList, "RestoreInProgress", _
+                "a snapshot restore is running; the snapshot was not replaced"
+
+            GoTo SafeExit
+        End If
+
+'------------------------------------------------------------------------------
+' REPLACE THE PRIOR SNAPSHOT
+'------------------------------------------------------------------------------
+    'Snapshots never merge
         UI_SnapshotClear
 
 '------------------------------------------------------------------------------
@@ -656,7 +733,8 @@ Public Function UI_SnapshotRestoreCore( _
     ByVal LogFailures As Boolean, _
     ByRef FailureCount As Long, _
     ByRef FailureList As Variant, _
-    ByVal CaptureFailureList As Boolean) _
+    ByVal CaptureFailureList As Boolean, _
+    ByVal RibbonPolicy As Long) _
     As Boolean
 '
 '------------------------------------------------------------------------------
@@ -687,6 +765,11 @@ Public Function UI_SnapshotRestoreCore( _
 '   CaptureFailureList
 '     True when FailureList should be populated.
 '
+'   RibbonPolicy
+'     A UIRibbonRestorePolicy value: 0 refuses an inactive captured Ribbon
+'     window, 1 activates it and returns focus, 2 leaves the Ribbon
+'     unchanged.
+'
 ' RETURNS
 '   Boolean
 '     True  => no failure was recorded.
@@ -694,12 +777,19 @@ Public Function UI_SnapshotRestoreCore( _
 '              existed.
 '
 ' BEHAVIOR
+'   - Consumes any armed Ribbon activation fault and hook, whether or not
+'     they fire.
+'   - Reports a RestoreInProgress failure and restores nothing when another
+'     restore pass is already running.
 '   - Reports a NoSnapshot failure and exits when nothing was captured.
+'   - Reports a RibbonPolicy failure for an unknown policy and then leaves
+'     the Ribbon untouched; the other elements are still restored.
 '   - Restores title bar, Ribbon and every application-level property only
 '     when their captured states were readable.
-'   - Restores the Ribbon only while its captured Window is open and active;
-'     otherwise reports a Ribbon failure, writes nothing and activates
-'     nothing.
+'   - Restores the Ribbon only while its captured Window is open. Under
+'     policy 0 that Window must also be active; otherwise it reports a
+'     Ribbon failure, writes nothing and activates nothing. Policy 1 hands
+'     the Ribbon to UI_SnapshotRestoreRibbonByActivation; policy 2 skips it.
 '   - Resolves each captured Window by retained object identity.
 '   - Restores state only to matching, still-usable windows.
 '   - Leaves newly opened windows unchanged, because nothing was captured for
@@ -713,8 +803,10 @@ Public Function UI_SnapshotRestoreCore( _
 '   - Continues after element-level or window-level failure.
 '
 ' DEPENDENCIES
+'   - UI_SnapshotClear
 '   - UI_SnapshotTryResolveWindow
 '   - UI_SnapshotTryResolveRibbonWindow
+'   - UI_SnapshotRestoreRibbonByActivation
 '   - UI_RuntimeClearResultBuffer
 '   - UI_RuntimeHandleFailure
 '   - UI_RuntimeBeginQuietUpdate
@@ -729,11 +821,26 @@ Public Function UI_SnapshotRestoreCore( _
 '   The quiet-update scope is entered only after the NoSnapshot check, and the
 '   matching End is safe on that path because QuietModeChanged is still False.
 '
+'   RibbonPolicy is a Long rather than UIRibbonRestorePolicy because this
+'   module cannot reference M_EXCEL_UI. The facade converts it.
+'
+'   The pass holds the restore guard from the RestoreInProgress check to its
+'   exit. While it holds the guard, an event handler that the activation
+'   policy triggers cannot change the state being restored: a nested restore
+'   and a capture are refused, and a clear is deferred to the end of the
+'   pass. The snapshot is therefore still reported as available until then.
+'
 ' CALLED FROM
 '   - M_EXCEL_UI
 '
-' UPDATED
+' HISTORY
+'   2026-12-17 - Takes RibbonPolicy and consumes the Ribbon activation fault
+'                seam (#44). Holds a restore guard against re-entry from
+'                event handlers.
 '   2026-08-18
+'
+' UPDATED
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -748,6 +855,10 @@ Public Function UI_SnapshotRestoreCore( _
     Dim OldScreenUpdating   As Boolean  'ScreenUpdating value on entry
     Dim QuietModeChanged    As Boolean  'True when this pass suppressed it
     Dim Succeeded           As Boolean  'Pass-level success flag
+    Dim RibbonFault         As Long     'Ribbon fault armed for this pass
+    Dim ActivationHook      As String   'Activation hook armed for this pass
+    Dim RibbonPolicyValid   As Boolean  'RibbonPolicy is a known value
+    Dim OwnsRestoreGuard    As Boolean  'This pass set the restore guard
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
@@ -761,8 +872,31 @@ Public Function UI_SnapshotRestoreCore( _
     'Assume success until an element fails
         Succeeded = True
 
+    'Consume any armed Ribbon fault and hook, so neither can outlive this pass
+        RibbonFault = m_InjectRibbonActivationFault
+        m_InjectRibbonActivationFault = RIBBON_FAULT_NONE
+        ActivationHook = m_InjectRibbonActivationHook
+        m_InjectRibbonActivationHook = vbNullString
+
     'Route unexpected runtime errors to the error handler
         On Error GoTo ErrorHandler
+
+'------------------------------------------------------------------------------
+' GUARD AGAINST RE-ENTRY
+'------------------------------------------------------------------------------
+    'A pass started from an event handler of a running pass restores nothing
+        If m_SnapshotRestoreActive Then
+            UI_RuntimeHandleFailure _
+                ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
+                CaptureFailureList, "RestoreInProgress", _
+                "a snapshot restore is already running; this call restored nothing"
+
+            GoTo SafeExit
+        End If
+
+    'Hold the guard until this pass exits
+        m_SnapshotRestoreActive = True
+        OwnsRestoreGuard = True
 
 '------------------------------------------------------------------------------
 ' VALIDATE SNAPSHOT AVAILABILITY
@@ -776,6 +910,24 @@ Public Function UI_SnapshotRestoreCore( _
 
             GoTo SafeExit
         End If
+
+'------------------------------------------------------------------------------
+' VALIDATE RIBBON POLICY
+'------------------------------------------------------------------------------
+    'An unknown policy is reported once, and the Ribbon is then left alone
+        Select Case RibbonPolicy
+            Case RIBBON_POLICY_REFUSE_INACTIVE, _
+                RIBBON_POLICY_ACTIVATE_CAPTURED, _
+                RIBBON_POLICY_LEAVE_UNCHANGED
+                RibbonPolicyValid = True
+            Case Else
+                RibbonPolicyValid = False
+                UI_RuntimeHandleFailure _
+                    ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
+                    CaptureFailureList, "RibbonPolicy", _
+                    "invalid UIRibbonRestorePolicy value: " & CStr(RibbonPolicy) & _
+                    "; the Ribbon was not restored"
+        End Select
 
 '------------------------------------------------------------------------------
 ' ENTER QUIET SCOPE
@@ -821,25 +973,48 @@ Public Function UI_SnapshotRestoreCore( _
 '------------------------------------------------------------------------------
 ' RESTORE: RIBBON
 '------------------------------------------------------------------------------
-    'Restore the Ribbon only when its captured state was readable, and only
-    'while the window it was read from is still the active one. The Ribbon
-    'write acts on the active window, so any other window would receive the
-    'captured value in place of its owner. Nothing is activated here.
-        If m_SnapshotRibbonKnown Then
-            If Not UI_SnapshotTryResolveRibbonWindow(Msg) Then
+    'Restore the Ribbon only when its captured state was readable and the
+    'policy is known. The Ribbon write acts on the active window, so any other
+    'window would receive the captured value in place of its owner.
+        If m_SnapshotRibbonKnown And RibbonPolicyValid Then
+            Select Case RibbonPolicy
+                Case RIBBON_POLICY_ACTIVATE_CAPTURED
 
-                UI_RuntimeHandleFailure _
-                    ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
-                    CaptureFailureList, "Ribbon", Msg
+                'Activate the captured window, write, and return focus
+                    UI_SnapshotRestoreRibbonByActivation _
+                        ProcName:=ProcName, _
+                        LogFailures:=LogFailures, _
+                        Succeeded:=Succeeded, _
+                        FailureCount:=FailureCount, _
+                        FailureList:=FailureList, _
+                        CaptureFailureList:=CaptureFailureList, _
+                        RibbonFault:=RibbonFault, _
+                        ActivationHook:=ActivationHook
 
-            ElseIf Not UI_RuntimeTrySetRibbonVisibleIfNeeded( _
-                IsVisible:=m_SnapshotRibbonVisible, _
-                FailMsg:=Msg) Then
+                Case RIBBON_POLICY_LEAVE_UNCHANGED
 
-                UI_RuntimeHandleFailure _
-                    ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
-                    CaptureFailureList, "Ribbon", Msg
-            End If
+                'The caller asked for the Ribbon to stay as it is
+
+                Case Else
+
+                'The default policy: write only while the captured window is
+                'the active one, and activate nothing
+                    If Not UI_SnapshotTryResolveRibbonWindow(Msg) Then
+
+                        UI_RuntimeHandleFailure _
+                            ProcName, LogFailures, Succeeded, FailureCount, _
+                            FailureList, CaptureFailureList, "Ribbon", Msg
+
+                    ElseIf Not UI_RuntimeTrySetRibbonVisibleIfNeeded( _
+                        IsVisible:=m_SnapshotRibbonVisible, _
+                        FailMsg:=Msg) Then
+
+                        UI_RuntimeHandleFailure _
+                            ProcName, LogFailures, Succeeded, FailureCount, _
+                            FailureList, CaptureFailureList, "Ribbon", Msg
+                    End If
+
+            End Select
         End If
 
 '------------------------------------------------------------------------------
@@ -969,6 +1144,15 @@ SafeExit:
             OldScreenUpdating:=OldScreenUpdating, _
             QuietModeChanged:=QuietModeChanged
 
+    'Release the guard, then apply a clear that an event handler deferred
+        If OwnsRestoreGuard Then
+            m_SnapshotRestoreActive = False
+
+            If m_SnapshotClearDeferred Then
+                UI_SnapshotClear
+            End If
+        End If
+
     'Publish the pass-level result and exit before the error handler
         UI_SnapshotRestoreCore = Succeeded
         Exit Function
@@ -1009,7 +1193,9 @@ Public Sub UI_SnapshotClear()
 '   Nothing
 '
 ' BEHAVIOR
-'   - Resets the availability flag and every element Known flag.
+'   - While a restore pass runs, records the request and returns; the pass
+'     clears when it ends.
+'   - Otherwise resets the availability flag and every element Known flag.
 '   - Resets every captured value.
 '   - Erases the parallel arrays, releasing the retained Window objects.
 '
@@ -1023,13 +1209,34 @@ Public Sub UI_SnapshotClear()
 '   Erase on a dynamic array that was never sized is legal, so this procedure
 '   is safe to call before any capture has occurred.
 '
+'   A clear during a restore pass can only come from a caller's event
+'   handler, run by the activation policy. Clearing then would make the pass
+'   restore reset values in place of the captured ones (#44).
+'
 ' CALLED FROM
 '   - UI_SnapshotCaptureCore
+'   - UI_SnapshotRestoreCore
 '   - M_EXCEL_UI
 '
-' UPDATED
+' HISTORY
+'   2026-12-17 - Defers a clear requested during a restore pass (#44).
 '   2026-08-18
+'
+' UPDATED
+'   2026-12-17
 '------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DEFER DURING A RESTORE
+'------------------------------------------------------------------------------
+    'Leave the state to the running pass, which clears when it ends
+        If m_SnapshotRestoreActive Then
+            m_SnapshotClearDeferred = True
+            Exit Sub
+        End If
+
+    'Nothing is deferred once the clear runs
+        m_SnapshotClearDeferred = False
 
 '------------------------------------------------------------------------------
 ' RESET FLAGS
@@ -1086,6 +1293,132 @@ Public Sub UI_SnapshotClear()
     'Release the per-window Gridlines state
         Erase m_SnapshotGridlinesKnown
         Erase m_SnapshotGridlinesVisible
+
+End Sub
+
+Public Sub UI_InternalInjectRibbonActivationFault( _
+    ByVal FaultKind As Long)
+'
+'------------------------------------------------------------------------------
+'                         ARM RIBBON ACTIVATION FAULT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Arms a one-shot fault for the Ribbon activation policy of the next
+'   snapshot restore pass.
+'
+' WHY THIS EXISTS
+'   The activation policy reports three failures that a host cannot be made
+'   to produce on demand: a window that does not become active, a Ribbon
+'   write the host refuses, and an entry window that closes while the
+'   captured window is active, which only a caller's event handler could do.
+'   Without a seam their order and their effect on focus are untestable.
+'
+' INPUTS
+'   FaultKind
+'     0  no fault
+'     1  the captured window does not become active; nothing is activated
+'     2  the Ribbon write fails after the captured window became active
+'     4  the window that was active on entry reads as closed when focus is
+'        returned
+'
+'     The values are bit flags and can be added together, so one pass can
+'     report more than one failure. They are plain Longs rather than an
+'     enumeration so that this seam adds one procedure to the project-public
+'     surface and no type. The regression module mirrors the private
+'     constants of this module.
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Records the fault for the next restore pass to consume.
+'   - That pass consumes it whether or not it fires, so a test that forgets
+'     to disarm cannot fault a later restore.
+'   - Bits that name no fault are ignored.
+'
+' ERROR POLICY
+'   - Does not raise.
+'
+' DEPENDENCIES
+'   None
+'
+' NOTES
+'   - Public only for same-project regression access. Option Private Module
+'     prevents exposure to external VBA projects, so this is project-public
+'     surface and not part of the supported facade.
+'   - Production code must never call it.
+'
+' CALLED FROM
+'   - M_EXCEL_UI_TEST_SNAPSHOT
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' SET SEAM
+'------------------------------------------------------------------------------
+    'Record the armed fault for the next restore pass to consume
+        m_InjectRibbonActivationFault = FaultKind
+
+End Sub
+
+Public Sub UI_InternalInjectRibbonActivationHook( _
+    ByVal MacroName As String)
+'
+'------------------------------------------------------------------------------
+'                          ARM RIBBON ACTIVATION HOOK
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Arms a one-shot macro that the next restore pass runs right after the
+'   activation policy made the captured Ribbon window active.
+'
+' WHY THIS EXISTS
+'   Activating the captured window runs the caller's window and workbook
+'   event handlers in the middle of the restore pass. A handler that clears,
+'   captures or restores must not change the state the pass is restoring.
+'   Event handlers need a class module, which this component does not ship,
+'   so the hook runs the same calls from the same point of the pass.
+'
+' INPUTS
+'   MacroName
+'     A name Application.Run accepts, qualified with its workbook so that
+'     it resolves while another workbook is active. An empty string
+'     disarms the hook.
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Records the macro for the next restore pass to consume.
+'   - That pass consumes it whether or not it runs. It runs only when the
+'     pass activates the captured window.
+'
+' ERROR POLICY
+'   - Does not raise. An error raised by the macro is reported by the
+'     restore pass as a Ribbon failure.
+'
+' DEPENDENCIES
+'   None
+'
+' NOTES
+'   - Public only for same-project regression access. Option Private Module
+'     prevents exposure to external VBA projects, so this is project-public
+'     surface and not part of the supported facade.
+'   - Production code must never call it.
+'
+' CALLED FROM
+'   - M_EXCEL_UI_TEST_SNAPSHOT
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' SET SEAM
+'------------------------------------------------------------------------------
+    'Record the armed hook for the next restore pass to consume
+        m_InjectRibbonActivationHook = MacroName
 
 End Sub
 
@@ -1480,9 +1813,9 @@ Private Function UI_SnapshotTryResolveRibbonWindow( _
 '   Every Ribbon write available to this component acts on the active window
 '   and accepts no target. Writing while any other window is active would
 '   apply the captured value to that window and leave its owner unrestored,
-'   while reporting success. Refusing is the only accurate outcome; activating
-'   the captured window would move focus and fire workbook events, which a
-'   restore must not do on its own (#44).
+'   while reporting success. Under the default policy refusing is the only
+'   accurate outcome; activating the captured window moves focus and fires
+'   workbook events, so it is a separate policy the caller must ask for (#44).
 '
 ' INPUTS
 '   FailMsg
@@ -1496,12 +1829,157 @@ Private Function UI_SnapshotTryResolveRibbonWindow( _
 '              written.
 '
 ' BEHAVIOR
-'   - Requires the retained Window object and its captured handle.
-'   - Requires that object to still respond to a non-mutating read and to
-'     still report the captured Window.hWnd, so a reissued handle cannot pass.
+'   - Requires the captured owner to pass UI_SnapshotTryVerifyRibbonOwner:
+'     the retained Window still responds and still reports the captured
+'     Window.hWnd, so a reissued handle cannot pass.
 '   - Requires Application.ActiveWindow to report that same handle. Never
 '     compares windows with Is, and never by caption, workbook name or
 '     collection index.
+'   - Names the captured window in every failure message.
+'   - Never activates a window.
+'
+' ERROR POLICY
+'   - Does not raise to callers.
+'   - Returns False and populates FailMsg.
+'
+' DEPENDENCIES
+'   - UI_SnapshotTryVerifyRibbonOwner
+'   - UI_RuntimeBuildErrorText
+'
+' NOTES
+'   Excel returns a new COM wrapper from every read of
+'   Application.ActiveWindow, so Is rejects even the same window; the handle
+'   is the comparison that holds.
+'
+' CALLED FROM
+'   - UI_SnapshotRestoreCore
+'
+' HISTORY
+'   2026-12-17 - The owner checks moved to UI_SnapshotTryVerifyRibbonOwner,
+'                which the activation policy shares (#44). No behavior
+'                change.
+'   2026-11-06 - Windows compared by Window.hWnd: Is rejects the same
+'                window on a real host.
+'   2026-11-03
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_SNAPSHOT.UI_SnapshotTryResolveRibbonWindow"
+
+    Dim ActiveNow   As Object   'Active window at restore time
+    Dim OwnerLabel  As String   'Captured window, for diagnostics
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+    'Route unexpected runtime errors to the error handler
+        On Error GoTo ErrorHandler
+
+    'Assume the owner is unusable until every check has passed
+        UI_SnapshotTryResolveRibbonWindow = False
+        FailMsg = vbNullString
+
+    'Name the captured window in whatever is reported below
+        OwnerLabel = m_SnapshotRibbonLabel
+
+        If Len(OwnerLabel) = 0 Then
+            OwnerLabel = "captured window"
+        End If
+
+'------------------------------------------------------------------------------
+' VALIDATE OWNER
+'------------------------------------------------------------------------------
+    'The captured window must still be open and still be the captured window
+        If Not UI_SnapshotTryVerifyRibbonOwner(FailMsg) Then
+            GoTo SafeExit
+        End If
+
+'------------------------------------------------------------------------------
+' VALIDATE ACTIVE WINDOW
+'------------------------------------------------------------------------------
+    'The Ribbon write acts on the active window, so the owner must be that
+    'window. Excel returns a new wrapper from every read of ActiveWindow, so
+    'the frame handle, not Is, is the comparison that holds.
+        Set ActiveNow = Application.ActiveWindow
+
+        If ActiveNow Is Nothing Then
+            FailMsg = _
+                "no Excel Window is active; the Ribbon was not restored and " & _
+                "no window was activated | " & OwnerLabel
+            GoTo SafeExit
+        End If
+
+        If ActiveNow.hWnd <> m_SnapshotRibbonHwnd Then
+            FailMsg = _
+                "captured Ribbon window is not the active window; the " & _
+                "Ribbon acts only on the active window, so no state was " & _
+                "applied and no window was activated | " & OwnerLabel
+            GoTo SafeExit
+        End If
+
+    'The captured owner is open and active
+        UI_SnapshotTryResolveRibbonWindow = True
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+    'Exit before the error-handler block
+        Exit Function
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+    'An unverifiable owner must never receive the captured value
+        UI_SnapshotTryResolveRibbonWindow = False
+        FailMsg = _
+            "captured Ribbon window could not be verified; no state was " & _
+            "applied | " & UI_RuntimeBuildErrorText
+
+        Resume SafeExit
+
+End Function
+
+Private Function UI_SnapshotTryVerifyRibbonOwner( _
+    ByRef FailMsg As String) _
+    As Boolean
+'
+'------------------------------------------------------------------------------
+'                         VERIFY CAPTURED RIBBON OWNER
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Confirms that the Window the Ribbon value was captured from is still open
+'   and is still the captured window, whichever window is active.
+'
+' WHY THIS EXISTS
+'   Both Ribbon policies that write need the same proof before anything is
+'   written or activated: the default policy before it compares the owner
+'   with the active window, and the activation policy before it activates
+'   the owner. A closed or reissued window must never receive the captured
+'   value or the focus.
+'
+' INPUTS
+'   FailMsg
+'     ByRef diagnostic reason on failure. Empty on success.
+'
+' RETURNS
+'   Boolean
+'     True  => the retained Window responds and reports the captured handle.
+'     False => the owner is gone or unverifiable; nothing must be written or
+'              activated.
+'
+' BEHAVIOR
+'   - Requires the retained Window object and its captured handle.
+'   - Requires that object to still respond to a non-mutating read of
+'     DisplayHeadings.
+'   - Requires its Window.hWnd to still equal the captured handle, so a
+'     handle that Windows reissued to another window cannot pass.
 '   - Names the captured window in every failure message.
 '   - Never activates a window.
 '
@@ -1514,29 +1992,22 @@ Private Function UI_SnapshotTryResolveRibbonWindow( _
 '   - UI_RuntimeBuildErrorText
 '
 ' NOTES
-'   Excel returns a new COM wrapper from every read of
-'   Application.ActiveWindow, so Is rejects even the same window; the handle
-'   is the comparison that holds. The liveness probe reads DisplayHeadings,
-'   matching the other resolvers in this module.
+'   The failure messages are the ones UI_SnapshotTryResolveRibbonWindow
+'   reported before these checks moved here.
 '
 ' CALLED FROM
-'   - UI_SnapshotRestoreCore
-'
-' HISTORY
-'   2026-11-06 - Windows compared by Window.hWnd: Is rejects the same
-'                window on a real host.
-'   2026-11-03
+'   - UI_SnapshotTryResolveRibbonWindow
+'   - UI_SnapshotRestoreRibbonByActivation
 '
 ' UPDATED
-'   2026-11-06
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Const PROC_NAME As String = "M_EXCEL_UI_SNAPSHOT.UI_SnapshotTryResolveRibbonWindow"
+    Const PROC_NAME As String = "M_EXCEL_UI_SNAPSHOT.UI_SnapshotTryVerifyRibbonOwner"
 
-    Dim ActiveNow   As Object   'Active window at restore time
     Dim ProbeValue  As Boolean  'Non-mutating probe output
     Dim ProbeMsg    As String   'Diagnostic returned by the probe
     Dim OwnerLabel  As String   'Captured window, for diagnostics
@@ -1553,7 +2024,7 @@ Private Function UI_SnapshotTryResolveRibbonWindow( _
         On Error GoTo ErrorHandler
 
     'Assume the owner is unusable until every check has passed
-        UI_SnapshotTryResolveRibbonWindow = False
+        UI_SnapshotTryVerifyRibbonOwner = False
         FailMsg = vbNullString
 
     'Name the captured window in whatever is reported below
@@ -1605,31 +2076,8 @@ Private Function UI_SnapshotTryResolveRibbonWindow( _
             GoTo SafeExit
         End If
 
-'------------------------------------------------------------------------------
-' VALIDATE ACTIVE WINDOW
-'------------------------------------------------------------------------------
-    'The Ribbon write acts on the active window, so the owner must be that
-    'window. Excel returns a new wrapper from every read of ActiveWindow, so
-    'the frame handle, not Is, is the comparison that holds.
-        Set ActiveNow = Application.ActiveWindow
-
-        If ActiveNow Is Nothing Then
-            FailMsg = _
-                "no Excel Window is active; the Ribbon was not restored and " & _
-                "no window was activated | " & OwnerLabel
-            GoTo SafeExit
-        End If
-
-        If ActiveNow.hWnd <> m_SnapshotRibbonHwnd Then
-            FailMsg = _
-                "captured Ribbon window is not the active window; the " & _
-                "Ribbon acts only on the active window, so no state was " & _
-                "applied and no window was activated | " & OwnerLabel
-            GoTo SafeExit
-        End If
-
-    'The captured owner is open and active
-        UI_SnapshotTryResolveRibbonWindow = True
+    'The captured owner is open and is still the captured window
+        UI_SnapshotTryVerifyRibbonOwner = True
 
 '------------------------------------------------------------------------------
 ' EXIT PROCEDURE
@@ -1643,10 +2091,591 @@ SafeExit:
 '------------------------------------------------------------------------------
 ErrorHandler:
     'An unverifiable owner must never receive the captured value
-        UI_SnapshotTryResolveRibbonWindow = False
+        UI_SnapshotTryVerifyRibbonOwner = False
         FailMsg = _
             "captured Ribbon window could not be verified; no state was " & _
             "applied | " & UI_RuntimeBuildErrorText
+
+        Resume SafeExit
+
+End Function
+
+Private Sub UI_SnapshotRestoreRibbonByActivation( _
+    ByVal ProcName As String, _
+    ByVal LogFailures As Boolean, _
+    ByRef Succeeded As Boolean, _
+    ByRef FailureCount As Long, _
+    ByRef FailureList As Variant, _
+    ByVal CaptureFailureList As Boolean, _
+    ByVal RibbonFault As Long, _
+    ByVal ActivationHook As String)
+'
+'------------------------------------------------------------------------------
+'                 RESTORE THE RIBBON BY ACTIVATING ITS WINDOW
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Restores the captured Ribbon value to the window it was read from by
+'   activating that window, writing, and returning focus to the window that
+'   was active on entry.
+'
+' WHY THIS EXISTS
+'   Every Ribbon mechanism this component can use acts on the active window
+'   and accepts no target. When another window is active, the only way to
+'   reach the captured window's Ribbon is to make it active for the write.
+'   That moves focus and fires events in caller code, so it runs only when
+'   the caller passed the activation policy (#44).
+'
+' INPUTS
+'   ProcName
+'     Public caller name used for diagnostics.
+'
+'   LogFailures
+'     True to emit Immediate Window diagnostics; False for result-only use.
+'
+'   Succeeded
+'     ByRef pass-level success flag; set to False by a recorded failure.
+'
+'   FailureCount
+'     ByRef structured-result count buffer.
+'
+'   FailureList
+'     ByRef structured-result list buffer.
+'
+'   CaptureFailureList
+'     True when FailureList should be populated.
+'
+'   RibbonFault
+'     The Ribbon faults armed for this pass, a combination of the
+'     RIBBON_FAULT_* flags. RIBBON_FAULT_NONE in production.
+'
+'   ActivationHook
+'     Macro to run right after the captured window became active, or an
+'     empty string. Always empty in production.
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Verifies the captured owner first. A closed or reissued owner is a
+'     Ribbon failure, and nothing is activated or written.
+'   - Records the active window and its Window.hWnd on entry.
+'   - When the owner is already active, writes without activating anything.
+'   - Otherwise activates the owner and proves by its handle that it became
+'     active. When it did not, reports RibbonActivate and writes nothing.
+'   - Writes the Ribbon, and reports a Ribbon failure when the write fails.
+'   - On every exit after the entry window was recorded, including a failed
+'     activation, a failed write and an unexpected error, hands focus back
+'     through UI_SnapshotReturnRibbonFocus.
+'
+' ERROR POLICY
+'   - Does not raise.
+'   - An unexpected error is reported as a Ribbon failure, and focus is still
+'     returned.
+'
+' DEPENDENCIES
+'   - UI_SnapshotTryVerifyRibbonOwner
+'   - UI_SnapshotTryActivateWindow
+'   - Application.Run, for the test hook only
+'   - UI_SnapshotReturnRibbonFocus
+'   - UI_RuntimeTrySetRibbonVisibleIfNeeded
+'   - UI_RuntimeBuildWindowLabel
+'   - UI_RuntimeHandleFailure
+'   - UI_RuntimeBuildErrorText
+'
+' NOTES
+'   Application.EnableEvents is not changed: activating the owner and
+'   returning focus each fire the caller's window and workbook events, which
+'   is why the policy is opt-in. The restore guard held by
+'   UI_SnapshotRestoreCore keeps those handlers from changing the snapshot
+'   this procedure reads. Windows are compared by Window.hWnd, never
+'   with Is, because Excel returns a new wrapper from every read of
+'   Application.ActiveWindow.
+'
+' CALLED FROM
+'   - UI_SnapshotRestoreCore
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_SNAPSHOT.UI_SnapshotRestoreRibbonByActivation"
+
+    Dim PriorWindow     As Object   'Window active on entry
+    Dim PriorLabel      As String   'Window active on entry, for diagnostics
+    Dim OwnerLabel      As String   'Captured window, for diagnostics
+    Dim Msg             As String   'Per-step failure reason
+    Dim OwnerIsActive   As Boolean  'The captured window is the active one
+    Dim WriteSucceeded  As Boolean  'The Ribbon write reported success
+#If VBA7 Then
+    Dim PriorHwnd   As LongPtr  'Handle of the window active on entry
+#Else
+    Dim PriorHwnd   As Long 'Handle of the window active on entry
+#End If
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+    'Route unexpected runtime errors to the error handler
+        On Error GoTo ErrorHandler
+
+    'Name the captured window in whatever is reported below
+        OwnerLabel = m_SnapshotRibbonLabel
+
+        If Len(OwnerLabel) = 0 Then
+            OwnerLabel = "captured window"
+        End If
+
+'------------------------------------------------------------------------------
+' VERIFY CAPTURED OWNER
+'------------------------------------------------------------------------------
+    'A closed or reissued owner receives neither the focus nor the value
+        If Not UI_SnapshotTryVerifyRibbonOwner(Msg) Then
+            UI_RuntimeHandleFailure _
+                ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
+                CaptureFailureList, "Ribbon", Msg
+            GoTo SafeExit
+        End If
+
+'------------------------------------------------------------------------------
+' RECORD THE ACTIVE WINDOW
+'------------------------------------------------------------------------------
+    'Remember the window to return focus to, by its frame handle
+        Set PriorWindow = Application.ActiveWindow
+
+        If Not PriorWindow Is Nothing Then
+            PriorHwnd = PriorWindow.hWnd
+            PriorLabel = UI_RuntimeBuildWindowLabel(PriorWindow)
+        End If
+
+'------------------------------------------------------------------------------
+' ACTIVATE THE CAPTURED WINDOW
+'------------------------------------------------------------------------------
+    'The owner may already be the active window
+        OwnerIsActive = (PriorHwnd = m_SnapshotRibbonHwnd)
+
+    'Otherwise activate it, and write nothing unless it became active
+        If Not OwnerIsActive Then
+            OwnerIsActive = UI_SnapshotTryActivateWindow( _
+                TargetWindow:=m_SnapshotRibbonWindow, _
+                ExpectedHwnd:=m_SnapshotRibbonHwnd, _
+                InjectFailure:=((RibbonFault And RIBBON_FAULT_ACTIVATE) <> 0), _
+                FailMsg:=Msg)
+
+            If Not OwnerIsActive Then
+                UI_RuntimeHandleFailure _
+                    ProcName, LogFailures, Succeeded, FailureCount, _
+                    FailureList, CaptureFailureList, "RibbonActivate", _
+                    "captured Ribbon window could not be activated; the " & _
+                    "Ribbon was not restored | " & OwnerLabel & " | " & Msg
+                GoTo SafeExit
+            End If
+
+        'An armed hook runs where the caller's activation handlers run
+            If Len(ActivationHook) > 0 Then
+                Application.Run ActivationHook
+            End If
+        End If
+
+'------------------------------------------------------------------------------
+' WRITE THE RIBBON
+'------------------------------------------------------------------------------
+    'An armed write fault stands in for a write the host refuses
+        If (RibbonFault And RIBBON_FAULT_WRITE) <> 0 Then
+            WriteSucceeded = False
+            Msg = "injected Ribbon write failure"
+        Else
+            WriteSucceeded = UI_RuntimeTrySetRibbonVisibleIfNeeded( _
+                IsVisible:=m_SnapshotRibbonVisible, _
+                FailMsg:=Msg)
+        End If
+
+    'Report a failed write; focus is still returned on exit
+        If Not WriteSucceeded Then
+            UI_RuntimeHandleFailure _
+                ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
+                CaptureFailureList, "Ribbon", Msg & " | " & OwnerLabel
+        End If
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+    'Hand focus back whenever the entry window was recorded; the helper does
+    'nothing when focus did not move
+        If Not PriorWindow Is Nothing Then
+            UI_SnapshotReturnRibbonFocus _
+                ProcName:=ProcName, _
+                LogFailures:=LogFailures, _
+                Succeeded:=Succeeded, _
+                FailureCount:=FailureCount, _
+                FailureList:=FailureList, _
+                CaptureFailureList:=CaptureFailureList, _
+                PriorWindow:=PriorWindow, _
+                PriorHwnd:=PriorHwnd, _
+                PriorLabel:=PriorLabel, _
+                RibbonFault:=RibbonFault
+        End If
+
+    'Release the entry window and exit before the error handler
+        Set PriorWindow = Nothing
+        Exit Sub
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+    'Record the unexpected failure; focus may already have moved, so the exit
+    'path still returns it
+        UI_RuntimeHandleFailure _
+            ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
+            CaptureFailureList, "Ribbon", UI_RuntimeBuildErrorText
+
+        Resume SafeExit
+
+End Sub
+
+#If VBA7 Then
+Private Sub UI_SnapshotReturnRibbonFocus( _
+    ByVal ProcName As String, _
+    ByVal LogFailures As Boolean, _
+    ByRef Succeeded As Boolean, _
+    ByRef FailureCount As Long, _
+    ByRef FailureList As Variant, _
+    ByVal CaptureFailureList As Boolean, _
+    ByVal PriorWindow As Object, _
+    ByVal PriorHwnd As LongPtr, _
+    ByVal PriorLabel As String, _
+    ByVal RibbonFault As Long)
+#Else
+Private Sub UI_SnapshotReturnRibbonFocus( _
+    ByVal ProcName As String, _
+    ByVal LogFailures As Boolean, _
+    ByRef Succeeded As Boolean, _
+    ByRef FailureCount As Long, _
+    ByRef FailureList As Variant, _
+    ByVal CaptureFailureList As Boolean, _
+    ByVal PriorWindow As Object, _
+    ByVal PriorHwnd As Long, _
+    ByVal PriorLabel As String, _
+    ByVal RibbonFault As Long)
+#End If
+'
+'------------------------------------------------------------------------------
+'                    RETURN FOCUS AFTER A RIBBON ACTIVATION
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Activates again the window that was active before the Ribbon activation
+'   policy moved focus, and reports when it cannot.
+'
+' WHY THIS EXISTS
+'   The activation policy borrows focus for one write. Leaving the captured
+'   window active would change which window the user and the caller's code
+'   work in. Focus must go back to the same window, proved by its handle,
+'   and never to a window that only resembles it.
+'
+' INPUTS
+'   ProcName
+'     Public caller name used for diagnostics.
+'
+'   LogFailures
+'     True to emit Immediate Window diagnostics; False for result-only use.
+'
+'   Succeeded
+'     ByRef pass-level success flag; set to False by a recorded failure.
+'
+'   FailureCount
+'     ByRef structured-result count buffer.
+'
+'   FailureList
+'     ByRef structured-result list buffer.
+'
+'   CaptureFailureList
+'     True when FailureList should be populated.
+'
+'   PriorWindow
+'     The Excel Window that was active on entry.
+'
+'   PriorHwnd
+'     Its Window.hWnd on entry.
+'
+'   PriorLabel
+'     Diagnostic label of that window.
+'
+'   RibbonFault
+'     The Ribbon faults armed for this pass. RIBBON_FAULT_PRIOR_GONE makes the
+'     entry window read as closed.
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Does nothing when the active window still reports PriorHwnd.
+'   - Otherwise requires PriorWindow to still respond to a non-mutating read
+'     and to still report PriorHwnd; when it does not, reports RibbonFocus
+'     and leaves focus where it is.
+'   - Activates PriorWindow and proves by its handle that it became active;
+'     reports RibbonFocus when it did not.
+'
+' ERROR POLICY
+'   - Does not raise.
+'   - An unexpected error is reported as RibbonFocus.
+'
+' DEPENDENCIES
+'   - UI_SnapshotTryActivateWindow
+'   - UI_RuntimeTryGetBooleanProperty
+'   - UI_RuntimeHandleFailure
+'   - UI_RuntimeBuildErrorText
+'
+' NOTES
+'   A caller's activation event handler can close the entry window while the
+'   captured window is active. That window is then reported, never replaced
+'   by another one.
+'
+' CALLED FROM
+'   - UI_SnapshotRestoreRibbonByActivation
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_SNAPSHOT.UI_SnapshotReturnRibbonFocus"
+
+    Dim ActiveNow   As Object   'Window active before focus is returned
+    Dim Msg         As String   'Per-step failure reason
+    Dim PriorUsable As Boolean  'The entry window is still the same window
+    Dim ProbeValue  As Boolean  'Non-mutating probe output
+#If VBA7 Then
+    Dim ActiveHwnd  As LongPtr  'Handle of the window active now
+#Else
+    Dim ActiveHwnd  As Long 'Handle of the window active now
+#End If
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+    'Route unexpected runtime errors to the error handler
+        On Error GoTo ErrorHandler
+
+'------------------------------------------------------------------------------
+' CHECK WHETHER FOCUS MOVED
+'------------------------------------------------------------------------------
+    'Return focus only when the active window is no longer the entry window
+        Set ActiveNow = Application.ActiveWindow
+
+        If Not ActiveNow Is Nothing Then
+            ActiveHwnd = ActiveNow.hWnd
+        End If
+
+        If ActiveHwnd = PriorHwnd Then
+            GoTo SafeExit
+        End If
+
+'------------------------------------------------------------------------------
+' VERIFY THE ENTRY WINDOW
+'------------------------------------------------------------------------------
+    'An armed fault reads the entry window as closed
+        PriorUsable = ((RibbonFault And RIBBON_FAULT_PRIOR_GONE) = 0)
+
+    'The entry window must still respond to a non-mutating read
+        If PriorUsable Then
+            PriorUsable = UI_RuntimeTryGetBooleanProperty( _
+                Target:=PriorWindow, _
+                PropertyName:="DisplayHeadings", _
+                ValueOut:=ProbeValue, _
+                FailMsg:=Msg)
+        End If
+
+    'And it must still be the same window
+        If PriorUsable Then
+            PriorUsable = (PriorWindow.hWnd = PriorHwnd)
+        End If
+
+        If Not PriorUsable Then
+            UI_RuntimeHandleFailure _
+                ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
+                CaptureFailureList, "RibbonFocus", _
+                "previously active window is no longer open or usable; " & _
+                "focus was left on the captured Ribbon window | " & PriorLabel
+            GoTo SafeExit
+        End If
+
+'------------------------------------------------------------------------------
+' ACTIVATE THE ENTRY WINDOW
+'------------------------------------------------------------------------------
+    'Activate it and prove by its handle that it became active
+        If Not UI_SnapshotTryActivateWindow( _
+            TargetWindow:=PriorWindow, _
+            ExpectedHwnd:=PriorHwnd, _
+            InjectFailure:=False, _
+            FailMsg:=Msg) Then
+
+            UI_RuntimeHandleFailure _
+                ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
+                CaptureFailureList, "RibbonFocus", _
+                "previously active window could not be activated again | " & _
+                PriorLabel & " | " & Msg
+        End If
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+    'Release the active window and exit before the error handler
+        Set ActiveNow = Nothing
+        Exit Sub
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+    'Report the unexpected failure against the focus step
+        UI_RuntimeHandleFailure _
+            ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
+            CaptureFailureList, "RibbonFocus", UI_RuntimeBuildErrorText
+
+        Resume SafeExit
+
+End Sub
+
+#If VBA7 Then
+Private Function UI_SnapshotTryActivateWindow( _
+    ByVal TargetWindow As Object, _
+    ByVal ExpectedHwnd As LongPtr, _
+    ByVal InjectFailure As Boolean, _
+    ByRef FailMsg As String) _
+    As Boolean
+#Else
+Private Function UI_SnapshotTryActivateWindow( _
+    ByVal TargetWindow As Object, _
+    ByVal ExpectedHwnd As Long, _
+    ByVal InjectFailure As Boolean, _
+    ByRef FailMsg As String) _
+    As Boolean
+#End If
+'
+'------------------------------------------------------------------------------
+'                   ACTIVATE A WINDOW AND PROVE IT IS ACTIVE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Activates an Excel Window and confirms, by its frame handle, that it is
+'   then the active window.
+'
+' WHY THIS EXISTS
+'   Window.Activate can return without the window becoming active, and a
+'   caller's activation event handler can move focus elsewhere. The Ribbon
+'   write that follows acts on whatever window is active, so the activation
+'   must be proved, not assumed.
+'
+' INPUTS
+'   TargetWindow
+'     The Excel Window to activate.
+'
+'   ExpectedHwnd
+'     Its Window.hWnd, which Application.ActiveWindow must report afterwards.
+'
+'   InjectFailure
+'     True to report a failure without activating anything, for the
+'     regression seam.
+'
+'   FailMsg
+'     ByRef diagnostic reason on failure. Empty on success.
+'
+' RETURNS
+'   Boolean
+'     True  => the window is active and reports ExpectedHwnd.
+'     False => the activation raised, another window is active, or none is.
+'
+' BEHAVIOR
+'   - Calls TargetWindow.Activate.
+'   - Reads Application.ActiveWindow and compares its Window.hWnd with
+'     ExpectedHwnd.
+'
+' ERROR POLICY
+'   - Does not raise to callers.
+'   - Returns False and populates FailMsg.
+'
+' DEPENDENCIES
+'   - UI_RuntimeBuildErrorText
+'
+' NOTES
+'   None
+'
+' CALLED FROM
+'   - UI_SnapshotRestoreRibbonByActivation
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_SNAPSHOT.UI_SnapshotTryActivateWindow"
+
+    Dim ActiveNow   As Object   'Window active after the activation
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+    'Route unexpected runtime errors to the error handler
+        On Error GoTo ErrorHandler
+
+    'Assume failure until the active window has been proved
+        UI_SnapshotTryActivateWindow = False
+        FailMsg = vbNullString
+
+'------------------------------------------------------------------------------
+' ACTIVATE
+'------------------------------------------------------------------------------
+    'An armed fault stands in for an activation the host refuses
+        If InjectFailure Then
+            FailMsg = "injected activation failure"
+            GoTo SafeExit
+        End If
+
+    'Ask Excel to activate the window
+        TargetWindow.Activate
+
+'------------------------------------------------------------------------------
+' VERIFY THE ACTIVE WINDOW
+'------------------------------------------------------------------------------
+    'The window is active only when the active window reports its handle
+        Set ActiveNow = Application.ActiveWindow
+
+        If ActiveNow Is Nothing Then
+            FailMsg = "no Excel Window is active after the activation"
+            GoTo SafeExit
+        End If
+
+        If ActiveNow.hWnd <> ExpectedHwnd Then
+            FailMsg = "a different Excel Window is active after the activation"
+            GoTo SafeExit
+        End If
+
+    'The window is active
+        UI_SnapshotTryActivateWindow = True
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+    'Release the active window and exit before the error-handler block
+        Set ActiveNow = Nothing
+        Exit Function
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+    'An activation that raised is a failure, never a success
+        UI_SnapshotTryActivateWindow = False
+        FailMsg = "activation failed | " & UI_RuntimeBuildErrorText
 
         Resume SafeExit
 

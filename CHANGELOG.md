@@ -100,6 +100,43 @@ Use only the categories needed by a release.
 
 ## [Unreleased]
 
+### ➕ Added
+
+- Snapshot restore can restore the Ribbon from any window
+  ([#44](https://github.com/danielep71/VBA-EXCEL_UI/issues/44)).
+  `UI_ResetExcelUIToSnapshot` and `UI_ResetExcelUIToSnapshot_WithResult` take
+  an optional trailing `RibbonPolicy` of the new `UIRibbonRestorePolicy` enum:
+  - `UI_RibbonRefuseInactiveWindow`, the default, keeps the v1.1.3 fail-closed
+    restore.
+  - `UI_RibbonActivateCapturedWindow` activates the captured window, writes
+    the Ribbon and activates the window that was active before. It proves each
+    activation by `Window.hWnd`. It reports `RibbonActivate` when the captured
+    window does not become active, `Ribbon` when the write fails, and
+    `RibbonFocus` when focus cannot be returned, in that order.
+  - `UI_RibbonLeaveUnchanged` skips the Ribbon.
+
+  Any other value is a `RibbonPolicy` failure that leaves the Ribbon alone. A
+  captured window that has closed is refused under every policy. The
+  activation fires the caller's window and workbook activation events, and
+  `Application.EnableEvents` is not changed.
+  While a restore runs, a restore or capture started by one of those event
+  handlers returns `False` with a `RestoreInProgress` entry, and a clear takes
+  effect when the restore ends, so the handler cannot change the snapshot
+  being restored.
+- Five mandatory certification cases in the `TitleBarSdiIdentity` unit cover
+  the policies and the re-entry guard. The `UI_InternalInjectRibbonActivationFault`
+  seam arms the three activation failures, and the
+  `UI_InternalInjectRibbonActivationHook` seam runs a macro where the caller's
+  activation handlers run. The case manifest is version 4, with 68 cases.
+
+### 🔗 Compatibility
+
+| Question | Answer |
+|---|---|
+| Existing VBA calls affected | None: `RibbonPolicy` is optional and trailing, and its default is the v1.1.3 behavior |
+| Supported API contract | Minor: `UIRibbonRestorePolicy` is new, and both restore calls gain the optional `RibbonPolicy` |
+| Workbook migration required | Replace all four production modules together; no caller-code edit |
+
 ### 📖 Documentation
 
 - The README shows the OpenSSF Best Practices badge of

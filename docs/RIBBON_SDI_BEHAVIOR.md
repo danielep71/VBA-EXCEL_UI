@@ -5,7 +5,7 @@
 > (`ICR-UI-P2-01`) is complete.
 > **Corrective work:** fail-closed restore ships in v1.1.3
 > ([#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23), closed);
-> automatic activation remains
+> opt-in activation, `UI_RibbonActivateCapturedWindow`, is
 > [#44](https://github.com/danielep71/VBA-EXCEL_UI/issues/44) for v1.2.0.
 > **Produced by:** `Test_EXCEL_UI_RunRibbonSdiProbe`
 > in `test/M_EXCEL_UI_TEST_SNAPSHOT.bas`.
@@ -243,9 +243,14 @@ in a corrective patch release.
 
 ### Deferred to `1.2.0`
 
-- [ ] Under #44, restore the Ribbon to its captured window by activating it,
-      writing, and restoring focus — with an opt-out, because the activation is
-      observable.
+- [x] Under #44, the optional `RibbonPolicy` of the restore calls takes
+      `UI_RibbonActivateCapturedWindow`, which restores the Ribbon to its
+      captured window by activating it, writing, and returning focus. Because
+      the activation is observable, the caller must ask for it: the fail-closed
+      restore stays the default, and `UI_RibbonLeaveUnchanged` skips the Ribbon.
+      The README describes the policies
+      ([Ribbon restore policies](../README.md#ribbon-restore-policies)), and the
+      `TitleBarSdiIdentity` certification unit runs their four cases.
 - [ ] Decide and document whether `UI_SetExcelUI(Ribbon:=…)` should apply to
       every window or only the active one, which is a public-contract question
       the `UIWindowTargetScope` enum already raises for other elements.
