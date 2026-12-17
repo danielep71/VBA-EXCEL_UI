@@ -341,8 +341,8 @@ The static workflow:
 
 **CodeQL** analyses the Python tooling, the label scripts and the workflows. Every
 job uploads its results to code scanning and holds `security-events: write`;
-a pull request from a fork or from Dependabot receives a read-only token, so
-its job analyses without uploading.
+a pull request from a fork receives a read-only token, so its job analyses
+without uploading.
 Dependabot (`.github/dependabot.yml`) proposes updates to the pinned Actions and
 to the hash-locked Python quality tools, on `main`; nothing merges automatically. The actionlint version and SHA-256 in
 `.github/workflows/static-checks.yml` are outside Dependabot and are updated by
