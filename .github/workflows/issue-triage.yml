@@ -3,33 +3,11 @@ run-name: "Issue triage — ${{ github.event_name }} by ${{ github.actor }}"
 
 # Audits every open issue against the rules issue forms cannot enforce:
 # assignee, exactly one priority, P1 only on bugs, an open milestone, a
-# target end date before that milestone's due date, a dependency section,
-# catalogue labels, and `blocked` exactly while a named prerequisite is
-# unresolved.
-# Read-only: it never changes an issue. A failed run is the triage signal;
-# I resolve each finding by hand (docs/ISSUE_LABELS.md).
-# Issue events run the workflow from the default branch only.
+# target end date before that milestone's due date, and catalogue labels.
+# Read-only: it never changes an issue. I run it by hand when I triage; a
+# failed run lists the findings to resolve (docs/ISSUE_LABELS.md).
 
 on:
-  issues:
-    types:
-      - opened
-      - edited
-      - reopened
-      - closed
-      - labeled
-      - unlabeled
-      - assigned
-      - unassigned
-      - milestoned
-      - demilestoned
-  # Triage compares each issue with its milestone's state and due date.
-  milestone:
-    types:
-      - edited
-      - closed
-      - opened
-      - deleted
   workflow_dispatch:
 
 permissions:
@@ -55,15 +33,12 @@ jobs:
     permissions:
       contents: read
       issues: read
-      # Without it the issues API omits pull requests, and a dependency
-      # section naming one is reported as a missing issue.
-      pull-requests: read
     env:
       PYTHONUTF8: "1"
       PYTHONDONTWRITEBYTECODE: "1"
 
     steps:
-      - name: Check out the triggering ref (the default branch on issue and milestone events)
+      - name: Check out the selected ref
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

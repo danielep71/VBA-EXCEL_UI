@@ -10,7 +10,7 @@ This repository defines 27 issue labels, each with a name, description, and colo
 | --- | --- |
 | Sync issue labels | Validates pull requests; reconciles labels after a catalogue change lands on the default branch or a manual run on the default branch. Verifies the exact live result. |
 | Detect issue-label drift | Checks daily at 05:17 UTC and manually; PR runs use offline fixtures. Reports drift without modifying labels. |
-| Issue triage | Audits open issues on issue and milestone events or manual runs. Reports a missing assignee, priority, open milestone, target end date or dependency section, a target end date not before the milestone's due date, invalid labels, and inconsistent blocked status. |
+| Issue triage | Audits open issues when run by hand. Reports a missing assignee, priority, open milestone or target end date, a target end date not before the milestone's due date, and invalid labels. |
 | Keep milestones issue-only | Removes any milestone set on a pull request when the pull request is opened, reopened, edited, or given a milestone (`pull_request` event), and in a daily and manual scan of every pull request. A pull request from a fork or from Dependabot runs with a read-only token: its run reports a warning and the daily scan removes the milestone. It never checks out pull-request code. |
 | Static checks | Runs the label scripts' self-tests, validates the issue forms against the catalogue (`python3 tools/check_issues.py --check-config`), and runs the unit tests, including the triage ones (`python3 tools/run_tests.py`). |
 
@@ -40,7 +40,7 @@ Every open issue also needs a target end date: an ISO `YYYY-MM-DD` calendar date
 
 A note may follow the time zone after a semicolon, as in `(Europe/Rome; same as Target date)`. When both are present, that line takes precedence over the form field, so edit the line to reschedule. Triage reports a missing or invalid date (`target-date`), and a milestone without a due date or a target end date on or after it (`milestone-due`).
 
-Every open issue also needs a section whose heading contains "Dependencies". Name each prerequisite there as an issue link (`#12`) or on a line starting `External condition:`, or write "None".
+A *Dependencies* section is optional: name there any issue or condition that must come first. Triage does not read it.
 
 ### Types
 
@@ -73,7 +73,7 @@ Every open issue also needs a section whose heading contains "Dependencies". Nam
 
 | Label | Use |
 | --- | --- |
-| `blocked` | A prerequisite named in the dependency section, as an issue link or an `External condition:` line, is unresolved. Remove it once all are resolved; ready issues carry no status label. |
+| `blocked` | Something must happen before the work can start. Triage does not check it; remove it when the work can start. |
 | `question` | I need information or a decision before the work can proceed. |
 | `help wanted` | I welcome outside investigation, implementation, validation, or review. |
 | `good first issue` | Well-scoped task suitable for a first contribution. |
@@ -133,10 +133,10 @@ The audit needs Python 3.11+ and Node.js, because it validates the catalogue wit
 GITHUB_TOKEN="$(gh auth token)" python3 tools/check_issues.py --repository danielep71/VBA-EXCEL_UI
 ```
 
-To audit an export instead, pass a JSON array of issues and pull requests, open and closed, in GitHub REST format, and name the repository explicitly so dependency URLs resolve:
+To audit an export instead, pass a JSON array of issues in GitHub REST format; pull requests in it are skipped:
 
 ```sh
-python3 tools/check_issues.py --input issues.json --repo-name danielep71/VBA-EXCEL_UI
+python3 tools/check_issues.py --input issues.json
 ```
 
 Triage accepts only the labels defined in `.github/labels.json`.

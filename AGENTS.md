@@ -33,8 +33,9 @@ When a review of this repository finds something to fix, record each finding, or
 - labelled with exactly one priority label, plus the type and area labels that fit;
 - placed in the open milestone with the earliest due date;
 - given a `## Planning` section with a `- Start date: YYYY-MM-DD (Europe/Rome)` line and a
-  `- Target end date: YYYY-MM-DD (Europe/Rome)` line, the end date earlier than that milestone's due date;
-- given a dependency section that names prerequisites or says "None".
+  `- Target end date: YYYY-MM-DD (Europe/Rome)` line, the end date earlier than that milestone's due date.
+
+Name prerequisites in a *Dependencies* section when there are any; it is optional.
 
 Every other issue you open meets the same rules, including the `## Planning` section with both dates.
 

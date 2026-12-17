@@ -98,11 +98,11 @@ body:
   - type: textarea
     id: dependencies
     attributes:
-      label: "🔗 Dependencies and blocking status"
-      description: Name each prerequisite as an issue link (#12) or on a line starting "External condition:". Write "None" if nothing blocks this work. Triage adds `blocked` only while a named prerequisite is unresolved.
+      label: "🔗 Dependencies"
+      description: Optional. Name any issue (#12) or condition that must come first.
       placeholder: None
     validations:
-      required: true
+      required: false
 
   - type: checkboxes
     id: checks

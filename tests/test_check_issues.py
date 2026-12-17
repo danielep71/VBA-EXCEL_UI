@@ -19,8 +19,7 @@ import check_issues  # noqa: E402
 from check_issues import Issue  # noqa: E402
 
 REPOSITORY = "example-org/sample-project"
-BLOCKED_LABEL = check_issues.BLOCKED
-READY = "## Dependencies and blocking status\n\n**Ready to start**: none.\n"
+READY = "## Dependencies\n\nNone.\n"
 PLANNING = "## Planning\n- Target end date: {} (Europe/Rome)\n\n"
 
 
@@ -32,16 +31,8 @@ def issue(number: int, *labels: str, state: str = "open", body: str = READY,
     return Issue(number, state, labels or ("P3",), assignees, milestone, planned, milestone_due)
 
 
-def blocked_by(*numbers: int, heading: str = "## Dependencies and blocking status") -> str:
-    lines = "\n".join(f"- #{n} — prerequisite" for n in numbers)
-    return f"## Objective\n\nx\n\n{heading}\n\n**blocked**:\n\n{lines}\n\n## Tracking\n\n#99\n"
-
-
-def rules(issues: list[Issue], states: dict[int, str] | None = None,
-          pulls: frozenset[int] = frozenset()) -> list[tuple[int, str]]:
-    known = states if states is not None else {i.number: i.state for i in issues}
-    return [(f.number, f.rule)
-            for f in check_issues.audit(issues, known, REPOSITORY, pulls=pulls, assignee="triage-person")]
+def rules(issues: list[Issue]) -> list[tuple[int, str]]:
+    return [(f.number, f.rule) for f in check_issues.audit(issues, assignee="triage-person")]
 
 
 class MetadataTests(unittest.TestCase):
@@ -62,8 +53,8 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(rules([issue(1, "documentation", state="closed", assignees=())]), [])
 
     def test_unknown_labels_are_reported_against_the_catalogue(self) -> None:
-        findings = check_issues.audit([issue(1, "P3", "ready")], {1: "open"}, REPOSITORY,
-                                      catalogue={"P3"}, assignee="triage-person")
+        findings = check_issues.audit([issue(1, "P3", "ready")], catalogue={"P3"},
+                                      assignee="triage-person")
         self.assertEqual([(f.number, f.rule) for f in findings], [(1, "catalogue")])
 
 
@@ -136,49 +127,12 @@ class TargetDateTests(unittest.TestCase):
         self.assertIsNone(check_issues.issue_from_api(item).milestone_due)
 
 
-class DependencyTests(unittest.TestCase):
-    def test_blocked_by_an_open_prerequisite(self) -> None:
-        self.assertEqual(rules([issue(2, "P3", BLOCKED_LABEL, body=blocked_by(1)), issue(1)]), [])
-
-    def test_blocked_with_only_closed_prerequisites_must_be_unblocked(self) -> None:
-        closed = issue(1, state="closed")
-        self.assertEqual(rules([issue(2, "P3", BLOCKED_LABEL, body=blocked_by(1)), closed]),
-                         [(2, "blocked")])
-
-    def test_open_prerequisite_requires_blocked(self) -> None:
-        self.assertEqual(rules([issue(2, "P3", body=blocked_by(1)), issue(1)]), [(2, "blocked")])
-
-    def test_external_condition_counts_as_a_blocker(self) -> None:
-        body = "### 🔗 Dependencies and blocking status\n\nExternal condition: Excel host access\n"
-        self.assertEqual(rules([issue(2, "P3", BLOCKED_LABEL, body=body)]), [])
-        self.assertEqual(rules([issue(2, "P3", body=body)]), [(2, "blocked")])
-
-    def test_references_outside_the_section_are_ignored(self) -> None:
-        # blocked_by() also mentions #99 under Tracking; it must not count.
-        self.assertEqual(rules([issue(2, "P3", BLOCKED_LABEL, body=blocked_by(1)), issue(1)],
-                               {1: "open", 2: "open"}), [])
-
-    def test_issue_urls_and_form_headings_are_recognised(self) -> None:
-        body = ("### 🔗 Dependencies and blocking status\n\n"
-                f"- https://github.com/{REPOSITORY}/issues/1\n")
-        self.assertEqual(rules([issue(2, "P3", BLOCKED_LABEL, body=body), issue(1)]), [])
-
-    def test_missing_section_and_unknown_reference(self) -> None:
-        self.assertEqual(rules([issue(1, body="## Objective\n\nx\n")]), [(1, "dependencies")])
-        self.assertEqual(rules([issue(2, "P3", BLOCKED_LABEL, body=blocked_by(7))]),
-                         [(2, "dependencies"), (2, "blocked")])
-
-    def test_self_reference_is_ignored(self) -> None:
-        self.assertEqual(rules([issue(2, "P3", body=blocked_by(2))]), [])
-
-    def test_named_pull_request_is_a_reference_not_a_prerequisite(self) -> None:
-        body = "## Dependencies and blocking status\n\nNone. #1 was delivered in #22.\n"
-        closed = issue(1, state="closed")
-        self.assertEqual(rules([issue(2, "P3", body=body), closed], pulls=frozenset({22})), [])
-        # A pull request never justifies blocked, and unknown numbers are still reported.
-        self.assertEqual(rules([issue(2, "P3", BLOCKED_LABEL, body=blocked_by(22, 7))],
-                               pulls=frozenset({22})),
-                         [(2, "dependencies"), (2, "blocked")])
+class OptionalSectionTests(unittest.TestCase):
+    def test_dependencies_and_blocked_are_not_audited(self) -> None:
+        self.assertEqual(rules([issue(1, body="## Objective\n\nx\n")]), [])
+        body = "## Dependencies\n\n- #7, which does not exist\n"
+        self.assertEqual(rules([issue(2, "P3", "blocked", body=body)]), [])
+        self.assertEqual(rules([issue(3, "P3", body=body)]), [])
 
 
 class ConfigTests(unittest.TestCase):
@@ -240,7 +194,7 @@ class MainTests(unittest.TestCase):
                     unittest.mock.patch.object(check_issues, "configured_assignee",
                                                return_value="triage-person"):
                 code = check_issues.main(["--root", str(ROOT), "--input", str(source),
-                                          "--output", str(output), "--repo-name", REPOSITORY])
+                                          "--output", str(output)])
             self.assertEqual(code, 1)
             report = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(report["status"], "fail")
@@ -256,7 +210,7 @@ class MainTests(unittest.TestCase):
         with unittest.mock.patch.object(
                 check_issues, "fetch",
                 side_effect=lambda url, token: pages[int(url.rsplit("page=", 1)[1])]) as fetch:
-            issues, states, pulls = check_issues.load_live("o/r", "token")
+            issues = check_issues.load_live("o/r", "token")
         self.assertEqual(len(issues), 101)
         self.assertEqual(fetch.call_count, 2)
         with unittest.mock.patch.object(check_issues, "fetch",
@@ -265,9 +219,9 @@ class MainTests(unittest.TestCase):
             check_issues.load_live("o/r", "token")
         self.assertEqual(fetch.call_count, 100)
 
-    def test_offline_mode_requires_explicit_repository(self) -> None:
+    def test_repository_must_be_owner_and_name(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
-            check_issues.parse_args(["--input", "issues.json"])
+            check_issues.parse_args(["--repository", "no-owner"])
         self.assertEqual(error.exception.code, 2)
 
     def test_live_mode_requires_a_token(self) -> None:
