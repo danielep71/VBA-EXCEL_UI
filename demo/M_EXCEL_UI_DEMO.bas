@@ -9,11 +9,14 @@ Option Explicit
 ' PURPOSE
 '   Provide a worksheet-based showcase for the M_EXCEL_UI module, including:
 '     - a reproducible demo-sheet builder
-'     - selective SHOW / HIDE actions driven by worksheet check boxes
-'     - current-state synchronization back into the check boxes
-'     - selection helpers and preset profiles
-'     - explicit capture / reset actions for the UI snapshot feature
-'     - explanatory notes rendered on the demo sheet
+'     - selective SHOW / HIDE actions driven by worksheet check boxes, with a
+'       chosen window target scope
+'     - a read-only column with the current state of every element
+'     - preset views, each applying a complete target state
+'     - the snapshot lifecycle: capture, restore with a chosen Ribbon policy,
+'       and clear
+'     - a recovery action that shows every managed element
+'     - the structured result of every action, rendered on the sheet
 '
 ' WHY THIS EXISTS
 '   A demo workbook is easier to understand, present, and test when users can
@@ -31,75 +34,75 @@ Option Explicit
 '
 ' BEHAVIOR
 '   - Demo_CreateDemoSheet builds the DEMO_UI sheet with its check boxes,
-'     buttons and notes, each button running one of the public Demo_ macros
-'     below, and ends by syncing the check boxes to the current Excel UI
+'     state cells, option cells, buttons, result area and notes. Each button
+'     runs one of the public Demo_ macros below
 '   - Demo_ShowSelectedUI and Demo_HideSelectedUI read the check boxes and
-'     apply UI_Show or UI_Hide to the checked elements only, through
-'     UI_SetExcelUI
-'   - Demo_SelectAllUI, Demo_ClearAllUI and the three presets only write the
-'     check boxes
-'   - Demo_SyncCheckBoxesToUI reads the current Excel UI state back into the
-'     check boxes
-'   - Demo_CaptureUIState and Demo_ResetUIToCapturedState call the snapshot
-'     API; Demo_ResetUIToCapturedState then syncs the check boxes
+'     the target scope, then apply UI_Show or UI_Hide to the checked elements
+'     only, through UI_SetExcelUI_WithResult
+'   - Demo_PresetKiosk, Demo_PresetAnalyst and Demo_PresetMinimal apply a
+'     complete view, and Demo_ShowAllUI shows every element; none of them
+'     reads or writes the check boxes
+'   - Demo_SelectAllUI and Demo_ClearAllUI only write the check boxes
+'   - Demo_RefreshUIState writes the current state cells and never touches
+'     the check boxes
+'   - Demo_CaptureUIState, Demo_ResetUIToCapturedState and Demo_ClearSnapshot
+'     call the snapshot API; the restore passes the chosen Ribbon policy
+'   - Every action that calls the API renders its result in the LAST RESULT
+'     area, and every action that can change the UI refreshes the state cells
 '
 ' ERROR POLICY
 '   - Demo_CreateDemoSheet raises: an original error keeps its number and
 '     source, and a failed fast-mode restoration is appended to it as a
 '     "Cleanup failure: " line or, with no original error, raised itself
-'   - Every other public action does NOT raise to callers; its own failures
-'     are written to the Immediate Window through Demo_LogFailure
-'   - UI_SetExcelUI, UI_CaptureExcelUIState and UI_ResetExcelUIToSnapshot
-'     do not raise either: they log their own failures through
-'     M_EXCEL_UI_RUNTIME, so the demo neither sees nor shows a partial
-'     result, and CAPTURE STATE confirms even after a failed capture (#22)
+'   - Every other public action does NOT raise to callers. A failure the API
+'     reports is rendered on the sheet; a failure of the demo itself is
+'     written to the Immediate Window through Demo_LogFailure
 '
 ' DEPENDENCIES
-'   - M_EXCEL_UI public API: UIVisibility (UI_Show, UI_Hide,
-'     UI_LeaveUnchanged), UI_SetExcelUI, UI_CaptureExcelUIState,
-'     UI_ResetExcelUIToSnapshot and UI_HasExcelUIStateSnapshot
+'   - M_EXCEL_UI public API: UIVisibility, UIWindowTargetScope,
+'     UIRibbonRestorePolicy, UI_SetExcelUI_WithResult,
+'     UI_CaptureExcelUIState_WithResult, UI_ResetExcelUIToSnapshot_WithResult,
+'     UI_ClearExcelUIStateSnapshot and UI_HasExcelUIStateSnapshot
 '   - M_DEMO_BUILDER: DEMO_Sheet_BuildTemplate, DEMO_FastMode_Begin,
 '     DEMO_FastMode_EndPreservingError and tDEMOFastModeState,
 '     DEMO_Prepare_LabeledInputSection, DEMO_Write_NamedInputRow,
 '     DEMO_Write_BandHeader, DEMO_Set_RangeBorder, DEMO_Btn_Add,
 '     DEMO_Btn_AddGrid, DEMO_Btn_Macro, DEMO_Btn_PlayFeedback,
 '     DEMO_CB_AddForms, DEMO_CB_TryGetState and DEMO_CB_TrySetState
-'   - Excel object model: ActiveWindow, Application.CommandBars,
-'     ExecuteExcel4Macro (Get.ToolBar) and Application.Hwnd
+'   - Excel object model: ActiveWindow, Window.hWnd, Application.CommandBars,
+'     ExecuteExcel4Macro (Get.ToolBar) and Range.Validation
 '   - user32 GetWindowLong[Ptr] and kernel32 SetLastError, declared privately
 '     for the title-bar read
 '
 ' NOTES
-'   - Window-level sync reads the current ActiveWindow state
-'   - TitleBar SHOW / HIDE acts on the active window's frame: the handle is
-'     read from ActiveWindow.hWnd and used only while Application.Hwnd names
-'     the same frame
-'   - TitleBar sync reads the Excel window represented by Application.Hwnd
-'   - SHOW / HIDE pass no TargetScope, so Headings, Workbook Tabs and
-'     Gridlines change in every open Excel window; sync reads them from
-'     ActiveWindow only
-'   - Sync reads ActiveWindow, the Ribbon and Application.Hwnd one after
-'     another, not as one snapshot of one window; during a window switch
-'     they can describe different windows (#22)
-'   - The exported source holds no ThisWorkbook code, so it cannot show the
-'     open event or the OnAction bindings saved in a distributed .xlsm; #22
-'     covers the workbook
+'   - The state cells describe one window: the window active when the refresh
+'     starts. Its Ribbon, Headings, Workbook Tabs, Gridlines and frame are read
+'     from it, the title bar through its own Window.hWnd. When another window
+'     becomes active during the read, those cells read "Unknown" rather than
+'     mixing two windows
+'   - The workbook has no open hook: ThisWorkbook holds no code, so opening
+'     the saved demo runs nothing and keeps the saved selection (#22)
 '   - Missing or misnamed controls are logged to the Immediate Window and
-'     treated conservatively
-'   - Demo_CreateDemoSheet is the canonical builder
+'     treated conservatively: an unreadable check box leaves its element
+'     unchanged
+'   - Demo_CreateDemoSheet is the canonical builder. Rebuilding the sheet
+'     clears the selection
 '
 ' PUBLIC SURFACE
 '   - Demo_CreateDemoSheet
 '   - Demo_ShowSelectedUI
 '   - Demo_HideSelectedUI
-'   - Demo_SyncCheckBoxesToUI
+'   - Demo_RefreshUIState
 '   - Demo_SelectAllUI
 '   - Demo_ClearAllUI
 '   - Demo_PresetKiosk
 '   - Demo_PresetAnalyst
 '   - Demo_PresetMinimal
+'   - Demo_ShowAllUI
 '   - Demo_CaptureUIState
 '   - Demo_ResetUIToCapturedState
+'   - Demo_ClearSnapshot
+'   - Demo_LastResultText
 '
 ' EXPECTED DEMO CHECK BOX NAMES
 '   Application-level
@@ -127,9 +130,9 @@ Option Explicit
 '   - Checked   => selected for the next SHOW / HIDE action
 '   - Unchecked => leave unchanged
 '
-'   The sync action rewrites the same check boxes from the current Excel UI
-'   state, checking the visible elements, so it replaces the selection.
-'   Demo_CreateDemoSheet and Demo_ResetUIToCapturedState run it too (#22)
+'   Only SELECT ALL, CLEAR ALL and a rebuild of the sheet change the
+'   selection. The state column, the presets, the snapshot actions and the
+'   result area never do (#22)
 '
 ' COMPATIBILITY
 '   - Supports both Forms check boxes and ActiveX check boxes when reading or
@@ -145,6 +148,11 @@ Option Explicit
 '   1.1.3
 '
 ' HISTORY
+'   2026-12-17 - The check boxes are only the selection: a read-only state
+'                column replaces the sync, the presets apply complete views,
+'                every action renders its structured result, SHOW and HIDE
+'                take a target scope, restore takes a Ribbon policy, and
+'                CLEAR SNAPSHOT and SHOW ALL UI were added (#22).
 '   2026-12-13 - The header matches the v1.1.3 behavior: sync replaces the
 '                selection, the UI_* calls log their own failures, and the
 '                NOTES record the target scope, the non-atomic sync read and
@@ -170,7 +178,7 @@ Option Explicit
 '   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
 ' UPDATED
-'   2026-12-13
+'   2026-12-17
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -187,19 +195,58 @@ Option Explicit
     Private Const CB_GRIDLINES      As String = "chkGridlines"      'Gridlines check box name
     Private Const CB_TITLEBAR       As String = "chkTitleBar"       'TitleBar check box name
 
+    'Cells of the read-only state column, one per element
+    Private Const STATE_RIBBON          As String = "I5"    'Ribbon state cell
+    Private Const STATE_STATUSBAR       As String = "I6"    'StatusBar state cell
+    Private Const STATE_SCROLLBARS      As String = "I7"    'ScrollBars state cell
+    Private Const STATE_FORMULABAR      As String = "I8"    'FormulaBar state cell
+    Private Const STATE_HEADINGS        As String = "I12"   'Headings state cell
+    Private Const STATE_WORKBOOKTABS    As String = "I13"   'WorkbookTabs state cell
+    Private Const STATE_GRIDLINES       As String = "I14"   'Gridlines state cell
+    Private Const STATE_TITLEBAR        As String = "I15"   'TitleBar state cell
+
+    Private Const STATE_VISIBLE As String = "Visible"   'State cell text: shown
+    Private Const STATE_HIDDEN  As String = "Hidden"    'State cell text: hidden
+    Private Const STATE_UNKNOWN As String = "Unknown"   'State cell text: unreadable
+
+    'Option cells and the hidden cells that list their choices
+    Private Const SCOPE_CELL    As String = "H18"       'Target scope choice
+    Private Const POLICY_CELL   As String = "H19"       'Ribbon restore policy choice
+    Private Const SCOPE_LIST    As String = "$K$5:$K$7" 'Target scope choices
+    Private Const POLICY_LIST   As String = "$L$5:$L$7" 'Ribbon policy choices
+
+    Private Const SCOPE_ALL         As String = "All windows"               'UI_TargetAllExcelWindows
+    Private Const SCOPE_ACTIVE      As String = "Active window"             'UI_TargetActiveWindow
+    Private Const SCOPE_WORKBOOK    As String = "Active workbook windows"   'UI_TargetActiveWorkbookWindows
+
+    Private Const POLICY_REFUSE     As String = "Refuse inactive window"    'UI_RibbonRefuseInactiveWindow
+    Private Const POLICY_ACTIVATE   As String = "Activate captured window"  'UI_RibbonActivateCapturedWindow
+    Private Const POLICY_LEAVE      As String = "Leave Ribbon unchanged"    'UI_RibbonLeaveUnchanged
+
+    'Result area: the top-left cell of its merged range
+    Private Const RESULT_CELL   As String = "B25"       'Last result text
+    Private Const RESULT_RANGE  As String = "B25:I30"   'Last result area
+
+    'Result outcomes, which set the result area's fill
+    Private Const OUTCOME_OK        As Long = 0 'No failure reported
+    Private Const OUTCOME_FAILED    As Long = 1 'At least one failure
+    Private Const OUTCOME_INFO      As Long = 2 'Nothing was attempted
+
     Private Const NOTE_SCOPE_TEXT As String = "Scope / semantics note:" & vbLf & _
-        "- Checked means SELECTED for the next SHOW or HIDE action." & vbLf & _
-        "- Application-level items affect the current Excel instance." & vbLf & _
-        "- Window-level sync reads ActiveWindow; apply actions target each open Excel window." _
-        & vbLf & _
-        "- TitleBar is Windows-only and uses WinAPI against Application.Hwnd." & _
-        vbLf & _
-        "- Preset buttons only set selections; they do not apply SHOW or HIDE by themselves."
+        "- Checked means SELECTED for the next SHOW or HIDE action. Only SELECT ALL, " & _
+        "CLEAR ALL and RESET SHEET change the selection." & vbLf & _
+        "- The NOW column is read-only: it shows the active window and refreshes after " & _
+        "every action and on REFRESH STATE." & vbLf & _
+        "- Target scope decides which windows SHOW and HIDE change for Headings, " & _
+        "Workbook Tabs and Gridlines." & vbLf & _
+        "- Preset views and SHOW ALL UI apply a complete state; they ignore the selection."
 
     Private Const NOTE_RESTORE_TEXT As String = "Restore note:" & vbLf & _
-        "UI_ShowExcelUI shows all managed UI elements. It does NOT restore a previously captured user-specific UI state." _
-        & vbLf & _
-        "Use CAPTURE STATE and RESET STATE for explicit snapshot / restore."
+        "SHOW ALL UI shows every managed element, the title bar included, and works " & _
+        "without a snapshot, also after a VBA project reset. It does NOT restore a " & _
+        "captured state: use CAPTURE STATE, RESTORE STATE and CLEAR SNAPSHOT for that. " & _
+        "The Ribbon policy decides what RESTORE STATE does when the captured window " & _
+        "is not the active one."
 
 '------------------------------------------------------------------------------
 ' WIN32 / WIN64 API FOR TITLE-BAR STATE READ
@@ -229,14 +276,14 @@ Option Explicit
     Private Const DEMO_GWL_STYLE    As Long = -16       'Window style index
     Private Const DEMO_WS_CAPTION   As Long = &HC00000  'Caption mask (WS_BORDER Or WS_DLGFRAME)
 
-    '                               '
-    '------------------------------------------------------------------------------
-    '
-    '                           PUBLIC DEMO BUILDER
-    '
-    '------------------------------------------------------------------------------
-    '
 
+'
+'------------------------------------------------------------------------------
+'
+'                             PUBLIC DEMO BUILDER
+'
+'------------------------------------------------------------------------------
+'
 
 Public Sub Demo_CreateDemoSheet()
 
@@ -250,9 +297,9 @@ Public Sub Demo_CreateDemoSheet()
 ' WHY THIS EXISTS
 '   The demo workbook needs a single repeatable builder that:
 '     - prepares the base demo template
-'     - writes the application-level and window-level control sections
-'     - creates the action, preset, and utility buttons
-'     - writes the explanatory notes
+'     - writes the selection, state and option sections
+'     - creates the action, preset, snapshot and utility buttons
+'     - writes the result area and the explanatory notes
 '     - restores Excel Application state cleanly even on failure
 '
 '   Centralizing that logic keeps the demo easier to rebuild, maintain, and
@@ -266,13 +313,17 @@ Public Sub Demo_CreateDemoSheet()
 '
 ' BEHAVIOR
 '   - Enters a fast-mode scope for smoother rebuild
-'   - Rebuilds the demo template sheet
-'   - Writes two checkbox-driven control sections:
-'       * application-level UI state
-'       * window-level UI state
-'   - Adds the action, selection, preset, sync, capture, and reset controls
-'   - Writes the scope and restore notes
-'   - Synchronizes the check boxes to the current Excel UI state
+'   - Rebuilds the demo template sheet over columns C to I, hiding the
+'     columns from K and the rows from 40
+'   - Writes two sections of check boxes, application level and window
+'     level, each with a read-only NOW column
+'   - Writes the OPTIONS section: the target scope of SHOW and HIDE and the
+'     Ribbon policy of RESTORE STATE, each a list kept in hidden column K or L
+'   - Adds the action, selection, preset, snapshot, refresh and recovery
+'     buttons, and the RESET SHEET button
+'   - Writes the LAST RESULT area and the two notes
+'   - Fills the NOW column from the active window. The check boxes start
+'     unchecked
 '   - Restores the five fast-mode settings, the entry cursor included, through
 '     a centralized cleanup path; a partial fast-mode entry is rolled back by
 '     DEMO_FastMode_Begin itself
@@ -297,15 +348,22 @@ Public Sub Demo_CreateDemoSheet()
 '   - DEMO_Btn_Add
 '   - DEMO_Set_RangeBorder
 '   - DEMO_CB_AddForms
-'   - Demo_SyncCheckBoxesToUI
+'   - Demo_FormatStateCells
+'   - Demo_AddChoiceList
+'   - Demo_RenderResult
+'   - Demo_WriteUIState
 '
 ' NOTES
 '   - The RESET SHEET button it adds runs Demo_CreateDemoSheet again, so the
 '     sheet can rebuild itself
-'   - The check box names written here are the CB_ constants that the sync,
-'     apply and selection-profile procedures read back
+'   - The check box names written here are the CB_ constants that the apply
+'     and selection-profile procedures read back, and the state, option and
+'     result cells are the constants the actions write
 '
 ' HISTORY
+'   2026-12-17 - Adds the NOW column, the OPTIONS section, the LAST RESULT
+'                area and the CLEAR SNAPSHOT, REFRESH STATE and SHOW ALL UI
+'                buttons. The check boxes are no longer synchronized (#22).
 '   2026-12-10 - Names each button-grid macro through DEMO_Btn_Macro, so the
 '                static call checker resolves it (#227).
 '   2026-12-07 - Plays the click feedback through DEMO_Btn_PlayFeedback, which
@@ -317,7 +375,7 @@ Public Sub Demo_CreateDemoSheet()
 '   2026-07-25
 '
 ' UPDATED
-'   2026-12-10
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -347,8 +405,9 @@ Public Sub Demo_CreateDemoSheet()
     'included; a failed entry has already rolled itself back
         DEMO_FastMode_Begin FastModeState
     'Build or rebuild the generic template for the demo sheet
-        DEMO_Sheet_BuildTemplate DEMO_SHEET_NAME, "EXCEL UI", "Demo Sheet", , , , _
-            , , "C:H", , , , , , , , , , 29
+        DEMO_Sheet_BuildTemplate WS_Name:=DEMO_SHEET_NAME, Title:="EXCEL UI", _
+            SubTitle:="Demo Sheet", ContentColumns:="C:I", SeparatorColumns:="J:J", _
+            HideColumnsFrom:="K", HideRowsFrom:=40
     'Resolve the main demo sheet after template preparation
         Set WS = WB.Worksheets(DEMO_SHEET_NAME)
 
@@ -357,7 +416,9 @@ Public Sub Demo_CreateDemoSheet()
 '------------------------------------------------------------------------------
     'Apply the standard section, label, and input formatting
         DEMO_Prepare_LabeledInputSection WS.Range("G4:H4"), _
-            "APPLICATION LEVEL UI STATE", WS.Range("G5:G8"), WS.Range("H5:H8")
+            "APPLICATION LEVEL UI", WS.Range("G5:G8"), WS.Range("H5:H8")
+        DEMO_Write_BandHeader WS.Range("I4"), "NOW"
+        Demo_FormatStateCells WS.Range("I5:I8")
 
 '------------------------------------------------------------------------------
 ' WRITE INPUT ROWS APPLICATION-LEVEL UI STATE
@@ -379,7 +440,9 @@ Public Sub Demo_CreateDemoSheet()
 '------------------------------------------------------------------------------
     'Apply the standard section, label, and input formatting
         DEMO_Prepare_LabeledInputSection WS.Range("G11:H11"), _
-            "WINDOW LEVEL UI STATE", WS.Range("G12:G15"), WS.Range("H12:H15")
+            "WINDOW LEVEL UI", WS.Range("G12:G15"), WS.Range("H12:H15")
+        DEMO_Write_BandHeader WS.Range("I11"), "NOW"
+        Demo_FormatStateCells WS.Range("I12:I15")
 
 '------------------------------------------------------------------------------
 ' WRITE INPUT ROWS WINDOW-LEVEL UI STATE
@@ -395,6 +458,21 @@ Public Sub Demo_CreateDemoSheet()
     'Convert the window-level input cells to checkboxes
         DEMO_CB_AddForms WS, WS.Range("H12:H15"), Array(CB_HEADINGS, _
             CB_WORKBOOKTABS, CB_GRIDLINES, CB_TITLEBAR)
+
+'------------------------------------------------------------------------------
+' BUILD OPTIONS
+'------------------------------------------------------------------------------
+    'Apply the standard section, label, and input formatting
+        DEMO_Prepare_LabeledInputSection WS.Range("G17:I17"), "OPTIONS", _
+            WS.Range("G18:G19"), WS.Range("H18:I19")
+        WS.Range("G18").Value = "Target scope"
+        WS.Range("G19").Value = "Ribbon restore"
+    'Offer the three target scopes, the first selected
+        Demo_AddChoiceList WS, WS.Range("H18:I18"), WS.Range(SCOPE_LIST), _
+            Array(SCOPE_ALL, SCOPE_ACTIVE, SCOPE_WORKBOOK)
+    'Offer the three Ribbon policies, the default selected
+        Demo_AddChoiceList WS, WS.Range("H19:I19"), WS.Range(POLICY_LIST), _
+            Array(POLICY_REFUSE, POLICY_ACTIVATE, POLICY_LEAVE)
 
 '------------------------------------------------------------------------------
 ' BUILD ACTION BUTTONS
@@ -419,10 +497,10 @@ Public Sub Demo_CreateDemoSheet()
         DEMO_Set_RangeBorder WS.Range("C8:E10")
 
 '------------------------------------------------------------------------------
-' BUILD PRESET / UTILITY BUTTONS
+' BUILD PRESET VIEW BUTTONS
 '------------------------------------------------------------------------------
-        DEMO_Write_BandHeader WS.Range("C12:E12"), "PRESET SELECTION"
-    'Define the preset / utility button grid
+        DEMO_Write_BandHeader WS.Range("C12:E12"), "PRESET VIEWS"
+    'Define the preset view button grid
         ButtonSpecs = Array( _
             Array("btn_UI_Kiosk", "KIOSK", DEMO_Btn_Macro("Demo_PresetKiosk")), _
             Array("btn_UI_Analyst", "ANALYST", DEMO_Btn_Macro("Demo_PresetAnalyst")), _
@@ -432,29 +510,48 @@ Public Sub Demo_CreateDemoSheet()
         DEMO_Set_RangeBorder WS.Range("C12:E16")
 
 '------------------------------------------------------------------------------
-' BUILD CAPTURE / RESET STATE BUTTONS
+' BUILD SNAPSHOT BUTTONS
 '------------------------------------------------------------------------------
-        DEMO_Write_BandHeader WS.Range("C18:E18"), "CAPTURE / RESET STATE"
-    'Define the capture / reset button grid
+        DEMO_Write_BandHeader WS.Range("C18:E18"), "SNAPSHOT"
+    'Define the snapshot button grid
         ButtonSpecs = Array( _
             Array("btn_UI_CaptureState", "CAPTURE STATE", DEMO_Btn_Macro("Demo_CaptureUIState")), _
-            Array("btn_UI_ResetState", "RESET STATE", DEMO_Btn_Macro("Demo_ResetUIToCapturedState")))
+            Array("btn_UI_ResetState", "RESTORE STATE", _
+                DEMO_Btn_Macro("Demo_ResetUIToCapturedState")), _
+            Array("btn_UI_ClearSnapshot", "CLEAR SNAPSHOT", DEMO_Btn_Macro("Demo_ClearSnapshot")))
         DEMO_Btn_AddGrid WS, WS.Range("C19"), ButtonSpecs, 2, 150, 25, , 13, , _
             8
-        DEMO_Set_RangeBorder WS.Range("C18:E20")
+        DEMO_Set_RangeBorder WS.Range("C18:E22")
 
 '------------------------------------------------------------------------------
-' BUILD SYNC CHECK BOXES BUTTON
+' BUILD REFRESH / RECOVERY BUTTONS
 '------------------------------------------------------------------------------
-        DEMO_Btn_Add WS, "btn_UI_Sync", "SYNC CHECKBOXES", _
-            WS.Range("G17").Left, WS.Range("G17").Top, WS.Range("G17:H18").Width, 25, _
-            "Demo_SyncCheckBoxesToUI"
+    'Define the refresh / recovery button grid
+        ButtonSpecs = Array( _
+            Array("btn_UI_Refresh", "REFRESH STATE", DEMO_Btn_Macro("Demo_RefreshUIState")), _
+            Array("btn_UI_ShowAll", "SHOW ALL UI", DEMO_Btn_Macro("Demo_ShowAllUI")))
+        DEMO_Btn_AddGrid WS, WS.Range("G20"), ButtonSpecs, 2, 150, 25
+
+'------------------------------------------------------------------------------
+' BUILD RESULT AREA
+'------------------------------------------------------------------------------
+        DEMO_Write_BandHeader WS.Range("B24:I24"), "LAST RESULT"
+    'Format the result area as one wrapped, top-aligned block
+        With WS.Range(RESULT_RANGE)
+            .Merge
+            .Font.Color = RGB(0, 0, 0)
+            .Font.Bold = False
+            .WrapText = True
+            .VerticalAlignment = xlTop
+            .HorizontalAlignment = xlLeft
+        End With
+        DEMO_Set_RangeBorder WS.Range(RESULT_RANGE)
 
 '------------------------------------------------------------------------------
 ' FORMAT NOTE AREAS
 '------------------------------------------------------------------------------
     'Format the scope / semantics note area
-        With WS.Range("B22:H25")
+        With WS.Range("B32:I35")
             .Merge
             .Interior.Color = RGB(255, 242, 204)
             .Font.Color = RGB(0, 0, 0)
@@ -462,9 +559,9 @@ Public Sub Demo_CreateDemoSheet()
             .WrapText = True
             .VerticalAlignment = xlTop
         End With
-        DEMO_Set_RangeBorder WS.Range("B22:H25")
+        DEMO_Set_RangeBorder WS.Range("B32:I35")
     'Format the restore note area
-        With WS.Range("B26:H27")
+        With WS.Range("B36:I39")
             .Merge
             .Interior.Color = RGB(217, 225, 242)
             .Font.Color = RGB(0, 0, 0)
@@ -472,24 +569,27 @@ Public Sub Demo_CreateDemoSheet()
             .WrapText = True
             .VerticalAlignment = xlTop
         End With
-        DEMO_Set_RangeBorder WS.Range("B26:H27")
+        DEMO_Set_RangeBorder WS.Range("B36:I39")
 
 '------------------------------------------------------------------------------
 ' WRITE NOTES
 '------------------------------------------------------------------------------
-        WS.Range("B22").Value = NOTE_SCOPE_TEXT
-        WS.Range("B26").Value = NOTE_RESTORE_TEXT
+        WS.Range("B32").Value = NOTE_SCOPE_TEXT
+        WS.Range("B36").Value = NOTE_RESTORE_TEXT
 
 '------------------------------------------------------------------------------
-' SYNCHRONIZE CHECK BOXES
+' WRITE INITIAL STATE AND RESULT
 '------------------------------------------------------------------------------
-        Demo_SyncCheckBoxesToUI False
+    'Show the current state; the selection starts empty
+        Demo_WriteUIState WS
+        Demo_RenderResult WS, "RESET SHEET", OUTCOME_INFO, _
+            "The sheet was built. Nothing is selected and no action has run."
 
 '------------------------------------------------------------------------------
 ' BUILD RESET SHEET BUTTON
 '------------------------------------------------------------------------------
         DEMO_Btn_Add WS, "btn_UI_ResetSheet", "RESET SHEET", _
-            WS.Range("H2").Left + 1, WS.Range("H2").Top + 1, 105, 25, _
+            WS.Range("I2").Left + 1, WS.Range("I2").Top + 1, 105, 25, _
             "Demo_CreateDemoSheet"
 
 '------------------------------------------------------------------------------
@@ -549,8 +649,9 @@ Public Sub Demo_ShowSelectedUI()
 '
 ' BEHAVIOR
 '   - Interprets checked boxes as selected targets
-'   - Applies UI_Show to selected elements
+'   - Applies UI_Show to selected elements, in the chosen target scope
 '   - Leaves unchecked elements unchanged
+'   - Renders the structured result and refreshes the NOW column
 '
 ' ERROR POLICY
 '   - Has no handler of its own and does NOT raise to callers: the button
@@ -562,19 +663,17 @@ Public Sub Demo_ShowSelectedUI()
 '   - Demo_ApplySelectedUI
 '
 ' NOTES
-'   Runs from the button that Demo_CreateDemoSheet adds as btn_UI_Show. The
-'   procedure name it passes to Demo_ApplySelectedUI is the one used in
-'   diagnostics
+'   Runs from the button that Demo_CreateDemoSheet adds as btn_UI_Show
 '
 ' UPDATED
-'   2026-07-25
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' APPLY ACTION
 '------------------------------------------------------------------------------
         DEMO_Btn_PlayFeedback
-        Demo_ApplySelectedUI UI_Show, "Demo_ShowSelectedUI"
+        Demo_ApplySelectedUI UI_Show, "SHOW SELECTED UI"
 
 End Sub
 
@@ -599,8 +698,9 @@ Public Sub Demo_HideSelectedUI()
 '
 ' BEHAVIOR
 '   - Interprets checked boxes as selected targets
-'   - Applies UI_Hide to selected elements
+'   - Applies UI_Hide to selected elements, in the chosen target scope
 '   - Leaves unchecked elements unchanged
+'   - Renders the structured result and refreshes the NOW column
 '
 ' ERROR POLICY
 '   - Has no handler of its own and does NOT raise to callers: the button
@@ -612,157 +712,83 @@ Public Sub Demo_HideSelectedUI()
 '   - Demo_ApplySelectedUI
 '
 ' NOTES
-'   Runs from the button that Demo_CreateDemoSheet adds as btn_UI_Hide. The
-'   procedure name it passes to Demo_ApplySelectedUI is the one used in
-'   diagnostics
+'   Runs from the button that Demo_CreateDemoSheet adds as btn_UI_Hide
 '
 ' UPDATED
-'   2026-07-25
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' APPLY ACTION
 '------------------------------------------------------------------------------
         DEMO_Btn_PlayFeedback
-        Demo_ApplySelectedUI UI_Hide, "Demo_HideSelectedUI"
+        Demo_ApplySelectedUI UI_Hide, "HIDE SELECTED UI"
 
 End Sub
 
-Public Sub Demo_SyncCheckBoxesToUI(Optional ByVal PlayFeedback As Boolean = _
-    True)
+Public Sub Demo_RefreshUIState()
+
 '
 '------------------------------------------------------------------------------
-'                         SYNC CHECK BOXES TO UI STATE
+'                            REFRESH THE NOW COLUMN
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Read the current Excel UI state and synchronize the demo check boxes so
-'   currently visible elements are checked
+'   Write the current state of every managed element into the read-only NOW
+'   column of the demo sheet
 '
 ' WHY THIS EXISTS
-'   A demo is more useful when users can see the current state before deciding
-'   what to show or hide next
+'   The check boxes are the selection for the next action. The current state
+'   has a column of its own, so reading it can never replace the selection
+'   (#22)
 '
 ' INPUTS
-'   PlayFeedback
-'     Optional ByVal. TRUE (the default) plays the button-click feedback
-'     first. Demo_CreateDemoSheet and Demo_ResetUIToCapturedState pass FALSE;
-'     the SYNC CHECKBOXES button passes nothing
+'   None
 '
 ' RETURNS
 '   Nothing
 '
 ' BEHAVIOR
-'   - Reads current application-level state directly from Excel
-'   - Reads current window-level state from ActiveWindow
-'   - Reads title-bar visibility from the Excel window represented by
-'     Application.Hwnd
-'   - Updates the check boxes to reflect the visible state
+'   - Writes the NOW column through Demo_WriteUIState
+'   - Never reads or writes the check boxes, and leaves the LAST RESULT area
+'     as it was
 '
 ' ERROR POLICY
-'   - Does NOT raise to callers
-'   - Partial failures are written to the Immediate Window
+'   - Does NOT raise to callers; an unexpected failure is written to the
+'     Immediate Window
 '
 ' DEPENDENCIES
 '   - DEMO_Btn_PlayFeedback
-'   - Demo_TryGetRibbonVisibility
-'   - Demo_TryGetTitleBarVisibility
-'   - DEMO_CB_TrySetState
-'   - Demo_LogFailure
+'   - Demo_GetDemoSheet
+'   - Demo_WriteUIState
 '
 ' NOTES
-'   Window-level sync uses ActiveWindow as the reference window
+'   Runs from the button that Demo_CreateDemoSheet adds as btn_UI_Refresh.
+'   It replaces Demo_SyncCheckBoxesToUI, which wrote the state into the check
+'   boxes
 '
 ' UPDATED
-'   2026-07-25
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
     'The value is deliberate: it stays the bare procedure name, without the module prefix
-    Const PROC_NAME As String = "Demo_SyncCheckBoxesToUI"   'Procedure name for diagnostics
+    Const PROC_NAME As String = "Demo_RefreshUIState"   'Procedure name for diagnostics
 
-    Dim WS          As Worksheet    'Demo worksheet
-    Dim ActiveWin   As Window       'Active Excel window for window-level reads
-    Dim IsVisible   As Boolean      'Resolved current visibility state
-    Dim FailMsg     As String       'Diagnostic message from reader / writer helpers
+    Dim WS  As Worksheet    'Demo worksheet
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
         On Error GoTo ErrorHandler
-    'Play the optional button-click visual feedback only when requested
-        If PlayFeedback Then
-            DEMO_Btn_PlayFeedback
-        End If
-        Set WS = ThisWorkbook.Worksheets(DEMO_SHEET_NAME)
-        Set ActiveWin = Application.ActiveWindow
+        DEMO_Btn_PlayFeedback
 
 '------------------------------------------------------------------------------
-' SYNC APPLICATION-LEVEL STATE
+' REFRESH STATE
 '------------------------------------------------------------------------------
-    'Read current Ribbon visibility and update the related check box
-        If Demo_TryGetRibbonVisibility(IsVisible, FailMsg) Then
-            If Not DEMO_CB_TrySetState(WS, CB_RIBBON, IsVisible, FailMsg) _
-                Then
-                Demo_LogFailure PROC_NAME, CB_RIBBON, FailMsg
-            End If
-        Else
-            Demo_LogFailure PROC_NAME, "RibbonState", FailMsg
-        End If
-    'Read current StatusBar visibility and update the related check box
-        If Not DEMO_CB_TrySetState(WS, CB_STATUSBAR, _
-            Application.DisplayStatusBar, FailMsg) Then
-            Demo_LogFailure PROC_NAME, CB_STATUSBAR, FailMsg
-        End If
-    'Read current ScrollBars visibility and update the related check box
-        If Not DEMO_CB_TrySetState(WS, CB_SCROLLBARS, _
-            Application.DisplayScrollBars, FailMsg) Then
-            Demo_LogFailure PROC_NAME, CB_SCROLLBARS, FailMsg
-        End If
-    'Read current FormulaBar visibility and update the related check box
-        If Not DEMO_CB_TrySetState(WS, CB_FORMULABAR, _
-            Application.DisplayFormulaBar, FailMsg) Then
-            Demo_LogFailure PROC_NAME, CB_FORMULABAR, FailMsg
-        End If
-
-'------------------------------------------------------------------------------
-' SYNC WINDOW-LEVEL STATE
-'------------------------------------------------------------------------------
-    'Reject missing ActiveWindow deterministically for window-level sync
-        If ActiveWin Is Nothing Then
-            Demo_LogFailure PROC_NAME, "ActiveWindow", _
-                "no active window available for window-level sync"
-        Else
-        'Update the Headings check box from ActiveWindow
-            If Not DEMO_CB_TrySetState(WS, CB_HEADINGS, _
-                ActiveWin.DisplayHeadings, FailMsg) Then
-                Demo_LogFailure PROC_NAME, CB_HEADINGS, FailMsg
-            End If
-        'Update the WorkbookTabs check box from ActiveWindow
-            If Not DEMO_CB_TrySetState(WS, CB_WORKBOOKTABS, _
-                ActiveWin.DisplayWorkbookTabs, FailMsg) Then
-                Demo_LogFailure PROC_NAME, CB_WORKBOOKTABS, FailMsg
-            End If
-        'Update the Gridlines check box from ActiveWindow
-            If Not DEMO_CB_TrySetState(WS, CB_GRIDLINES, _
-                ActiveWin.DisplayGridlines, FailMsg) Then
-                Demo_LogFailure PROC_NAME, CB_GRIDLINES, FailMsg
-            End If
-        End If
-
-'------------------------------------------------------------------------------
-' SYNC TITLE-BAR STATE
-'------------------------------------------------------------------------------
-    'Read current title-bar visibility and update the related check box
-        If Demo_TryGetTitleBarVisibility(IsVisible, FailMsg) Then
-            If Not DEMO_CB_TrySetState(WS, CB_TITLEBAR, IsVisible, FailMsg) _
-                Then
-                Demo_LogFailure PROC_NAME, CB_TITLEBAR, FailMsg
-            End If
-        Else
-            Demo_LogFailure PROC_NAME, "TitleBarState", FailMsg
-        End If
+        Set WS = Demo_GetDemoSheet
+        Demo_WriteUIState WS
 
 '------------------------------------------------------------------------------
 ' EXIT PROCEDURE
@@ -783,14 +809,13 @@ Public Sub Demo_SelectAllUI()
 
 '
 '------------------------------------------------------------------------------
-'                            SELECT ALL CHECK BOXES
+'                            SELECT ALL UI ELEMENTS
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Check all demo check boxes so all managed UI elements are selected for the
-'   next SHOW or HIDE action
+'   Check every demo check box
 '
 ' WHY THIS EXISTS
-'   Select All is a useful convenience action during demos and testing
+'   Selecting every element before SHOW or HIDE is the most common demo step
 '
 ' INPUTS
 '   None
@@ -799,30 +824,28 @@ Public Sub Demo_SelectAllUI()
 '   Nothing
 '
 ' BEHAVIOR
-'   - Plays the button-click feedback
-'   - Calls Demo_SetSelectionProfile with every selection flag TRUE
+'   - Writes TRUE to all eight check boxes
+'   - Does not apply any UI change
 '
 ' ERROR POLICY
-'   - Does NOT raise to callers: the button feedback is best effort, and
-'     Demo_SetSelectionProfile logs per-control failures and traps unexpected
-'     ones
+'   - Does NOT raise to callers; Demo_SetSelectionProfile logs check-box
+'     failures to the Immediate Window
 '
 ' DEPENDENCIES
 '   - DEMO_Btn_PlayFeedback
 '   - Demo_SetSelectionProfile
 '
 ' NOTES
-'   Only sets the check boxes; it does NOT apply SHOW or HIDE by itself
+'   Runs from the button that Demo_CreateDemoSheet adds as btn_UI_SelectAll
 '
 ' UPDATED
-'   2026-07-25
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
-' APPLY PROFILE
+' WRITE SELECTION
 '------------------------------------------------------------------------------
         DEMO_Btn_PlayFeedback
-
     'Select all managed UI elements
         Demo_SetSelectionProfile CallerProc:="Demo_SelectAllUI", _
             RibbonSelected:=True, StatusBarSelected:=True, ScrollBarsSelected:=True, _
@@ -836,14 +859,13 @@ Public Sub Demo_ClearAllUI()
 
 '
 '------------------------------------------------------------------------------
-'                            CLEAR ALL CHECK BOXES
+'                           CLEAR ALL UI SELECTIONS
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Clear all demo check boxes so no UI elements are selected for the next SHOW
-'   or HIDE action
+'   Uncheck every demo check box
 '
 ' WHY THIS EXISTS
-'   Clear All is a useful convenience action during demos and testing
+'   The user needs a quick way to start a new selection
 '
 ' INPUTS
 '   None
@@ -852,27 +874,26 @@ Public Sub Demo_ClearAllUI()
 '   Nothing
 '
 ' BEHAVIOR
-'   - Plays the button-click feedback
-'   - Calls Demo_SetSelectionProfile with every selection flag FALSE
+'   - Writes FALSE to all eight check boxes
+'   - Does not apply any UI change
 '
 ' ERROR POLICY
-'   - Does NOT raise to callers: the button feedback is best effort, and
-'     Demo_SetSelectionProfile logs per-control failures and traps unexpected
-'     ones
+'   - Does NOT raise to callers; Demo_SetSelectionProfile logs check-box
+'     failures to the Immediate Window
 '
 ' DEPENDENCIES
 '   - DEMO_Btn_PlayFeedback
 '   - Demo_SetSelectionProfile
 '
 ' NOTES
-'   Only clears the check boxes; it does NOT apply SHOW or HIDE by itself
+'   Runs from the button that Demo_CreateDemoSheet adds as btn_UI_ClearAll
 '
 ' UPDATED
-'   2026-07-25
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
-' APPLY PROFILE
+' WRITE SELECTION
 '------------------------------------------------------------------------------
         DEMO_Btn_PlayFeedback
     'Clear all managed UI selections
@@ -888,14 +909,15 @@ Public Sub Demo_PresetKiosk()
 
 '
 '------------------------------------------------------------------------------
-'                             SELECT KIOSK PRESET
+'                             APPLY THE KIOSK VIEW
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Pre-select a broad kiosk-style profile covering all managed UI elements
+'   Hide every managed element, for a locked-down kiosk screen
 '
 ' WHY THIS EXISTS
-'   A kiosk-like presentation typically considers all major Excel chrome and
-'   worksheet aids as candidate targets
+'   A preset shows a complete, named view in one click. Each preset states
+'   the target of all eight elements, which a selection of check boxes cannot
+'   express (#22)
 '
 ' INPUTS
 '   None
@@ -904,38 +926,31 @@ Public Sub Demo_PresetKiosk()
 '   Nothing
 '
 ' BEHAVIOR
-'   - Plays the button-click feedback
-'   - Calls Demo_SetSelectionProfile with every selection flag TRUE: Ribbon,
-'     StatusBar, ScrollBars, FormulaBar, Headings, WorkbookTabs, Gridlines
-'     and TitleBar
+'   - Applies UI_Hide to all eight elements in the chosen target scope
+'   - Leaves the check boxes unchanged
+'   - Renders the structured result and refreshes the NOW column
 '
 ' ERROR POLICY
-'   - Does NOT raise to callers: the button feedback is best effort, and
-'     Demo_SetSelectionProfile logs per-control failures and traps unexpected
-'     ones
+'   - Does NOT raise to callers; Demo_ApplyView renders API failures and
+'     logs unexpected ones
 '
 ' DEPENDENCIES
 '   - DEMO_Btn_PlayFeedback
-'   - Demo_SetSelectionProfile
+'   - Demo_ApplyView
 '
 ' NOTES
-'   - This preset only sets the check boxes
-'   - It does NOT apply SHOW or HIDE by itself
+'   SHOW ALL UI brings every element back
 '
 ' UPDATED
-'   2026-07-25
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
-' APPLY PROFILE
+' APPLY VIEW
 '------------------------------------------------------------------------------
         DEMO_Btn_PlayFeedback
-    'Select all managed UI elements for a kiosk-style bundle
-        Demo_SetSelectionProfile CallerProc:="Demo_PresetKiosk", _
-            RibbonSelected:=True, StatusBarSelected:=True, ScrollBarsSelected:=True, _
-            FormulaBarSelected:=True, HeadingsSelected:=True, _
-            WorkbookTabsSelected:=True, GridlinesSelected:=True, _
-            TitleBarSelected:=True
+        Demo_ApplyView "KIOSK VIEW", _
+            UI_Hide, UI_Hide, UI_Hide, UI_Hide, UI_Hide, UI_Hide, UI_Hide, UI_Hide
 
 End Sub
 
@@ -943,14 +958,16 @@ Public Sub Demo_PresetAnalyst()
 
 '
 '------------------------------------------------------------------------------
-'                            SELECT ANALYST PRESET
+'                            APPLY THE ANALYST VIEW
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Pre-select a profile focused on worksheet navigation and analysis aids
+'   Show every element used to work on a worksheet and hide the Ribbon, for
+'   the largest editing area
 '
 ' WHY THIS EXISTS
-'   Analytical use cases often care most about sheet aids such as headings,
-'   tabs, gridlines, formula bar, and related navigation cues
+'   A preset shows a complete, named view in one click. Each preset states
+'   the target of all eight elements, which a selection of check boxes cannot
+'   express (#22)
 '
 ' INPUTS
 '   None
@@ -959,38 +976,33 @@ Public Sub Demo_PresetAnalyst()
 '   Nothing
 '
 ' BEHAVIOR
-'   - Plays the button-click feedback
-'   - Checks StatusBar, ScrollBars, FormulaBar, Headings, WorkbookTabs and
-'     Gridlines through Demo_SetSelectionProfile
-'   - Unchecks Ribbon and TitleBar
+'   - Hides the Ribbon and shows the Status Bar, Scroll Bars, Formula Bar,
+'     Headings, Workbook Tabs, Gridlines and Title Bar, in the chosen target
+'     scope
+'   - Leaves the check boxes unchanged
+'   - Renders the structured result and refreshes the NOW column
 '
 ' ERROR POLICY
-'   - Does NOT raise to callers: the button feedback is best effort, and
-'     Demo_SetSelectionProfile logs per-control failures and traps unexpected
-'     ones
+'   - Does NOT raise to callers; Demo_ApplyView renders API failures and
+'     logs unexpected ones
 '
 ' DEPENDENCIES
 '   - DEMO_Btn_PlayFeedback
-'   - Demo_SetSelectionProfile
+'   - Demo_ApplyView
 '
 ' NOTES
-'   - This preset only sets the check boxes
-'   - It does NOT apply SHOW or HIDE by itself
+'   None
 '
 ' UPDATED
-'   2026-07-25
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
-' APPLY PROFILE
+' APPLY VIEW
 '------------------------------------------------------------------------------
         DEMO_Btn_PlayFeedback
-    'Select a worksheet-analysis-oriented bundle
-        Demo_SetSelectionProfile CallerProc:="Demo_PresetAnalyst", _
-            RibbonSelected:=False, StatusBarSelected:=True, ScrollBarsSelected:=True, _
-            FormulaBarSelected:=True, HeadingsSelected:=True, _
-            WorkbookTabsSelected:=True, GridlinesSelected:=True, _
-            TitleBarSelected:=False
+        Demo_ApplyView "ANALYST VIEW", _
+            UI_Hide, UI_Show, UI_Show, UI_Show, UI_Show, UI_Show, UI_Show, UI_Show
 
 End Sub
 
@@ -998,15 +1010,16 @@ Public Sub Demo_PresetMinimal()
 
 '
 '------------------------------------------------------------------------------
-'                            SELECT MINIMAL PRESET
+'                            APPLY THE MINIMAL VIEW
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Pre-select a profile focused on major application chrome rather than
-'   worksheet aids
+'   Keep only the window frame, the Status Bar and the Scroll Bars, for a
+'   clean presentation of the sheet
 '
 ' WHY THIS EXISTS
-'   A minimal-shell scenario often focuses on the application frame, bars, and
-'   navigation chrome
+'   A preset shows a complete, named view in one click. Each preset states
+'   the target of all eight elements, which a selection of check boxes cannot
+'   express (#22)
 '
 ' INPUTS
 '   None
@@ -1015,84 +1028,135 @@ Public Sub Demo_PresetMinimal()
 '   Nothing
 '
 ' BEHAVIOR
-'   - Plays the button-click feedback
-'   - Checks Ribbon, StatusBar, ScrollBars, FormulaBar and TitleBar through
-'     Demo_SetSelectionProfile
-'   - Unchecks Headings, WorkbookTabs and Gridlines
+'   - Hides the Ribbon, Formula Bar, Headings, Workbook Tabs and Gridlines,
+'     and shows the Status Bar, Scroll Bars and Title Bar, in the chosen
+'     target scope
+'   - Leaves the check boxes unchanged
+'   - Renders the structured result and refreshes the NOW column
 '
 ' ERROR POLICY
-'   - Does NOT raise to callers: the button feedback is best effort, and
-'     Demo_SetSelectionProfile logs per-control failures and traps unexpected
-'     ones
+'   - Does NOT raise to callers; Demo_ApplyView renders API failures and
+'     logs unexpected ones
 '
 ' DEPENDENCIES
 '   - DEMO_Btn_PlayFeedback
-'   - Demo_SetSelectionProfile
+'   - Demo_ApplyView
 '
 ' NOTES
-'   - This preset only sets the check boxes
-'   - It does NOT apply SHOW or HIDE by itself
+'   None
 '
 ' UPDATED
-'   2026-07-25
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
-' APPLY PROFILE
+' APPLY VIEW
 '------------------------------------------------------------------------------
         DEMO_Btn_PlayFeedback
-    'Select a minimal-shell-oriented bundle
-        Demo_SetSelectionProfile CallerProc:="Demo_PresetMinimal", _
-            RibbonSelected:=True, StatusBarSelected:=True, ScrollBarsSelected:=True, _
-            FormulaBarSelected:=True, HeadingsSelected:=False, _
-            WorkbookTabsSelected:=False, GridlinesSelected:=False, _
-            TitleBarSelected:=True
+        Demo_ApplyView "MINIMAL VIEW", _
+            UI_Hide, UI_Show, UI_Show, UI_Hide, UI_Hide, UI_Hide, UI_Hide, UI_Show
 
 End Sub
 
-Public Sub Demo_CaptureUIState(Optional ByVal ShowConfirmation As Boolean = _
-    True)
+Public Sub Demo_ShowAllUI()
+
 '
 '------------------------------------------------------------------------------
-'                               CAPTURE UI STATE
+'                          SHOW EVERY MANAGED ELEMENT
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Capture the current managed Excel UI state through the core module snapshot
-'   API
+'   Show all eight managed elements, the title bar included, and report the
+'   result
 '
 ' WHY THIS EXISTS
-'   The demo becomes more useful when users can:
-'     - capture the current baseline
-'     - experiment with show / hide actions
-'     - restore the captured baseline later
+'   A hidden title bar or Ribbon must always be recoverable, also without a
+'   snapshot and after a VBA project reset has discarded one. This is the
+'   demo's recovery action
 '
 ' INPUTS
-'   ShowConfirmation
-'     Optional ByVal. TRUE (the default) shows a message box after the
-'     capture; FALSE captures without one
+'   None
 '
 ' RETURNS
 '   Nothing
 '
 ' BEHAVIOR
-'   - Delegates to UI_CaptureExcelUIState
-'   - Optionally shows a confirmation message
+'   - Applies UI_Show to all eight elements in every Excel window, whatever
+'     target scope is chosen
+'   - Leaves the check boxes unchanged
+'   - Renders the structured result and refreshes the NOW column
 '
 ' ERROR POLICY
-'   - Does NOT raise to callers
-'   - Unexpected failures are written to the Immediate Window
+'   - Does NOT raise to callers; Demo_ApplyView renders API failures and
+'     logs unexpected ones
 '
 ' DEPENDENCIES
 '   - DEMO_Btn_PlayFeedback
-'   - UI_CaptureExcelUIState
-'   - Demo_LogFailure
+'   - Demo_ApplyView
 '
 ' NOTES
-'   Runs from the CAPTURE STATE button (btn_UI_CaptureState), which passes no
-'   argument, so the confirmation is shown
+'   It does the same as UI_ShowExcelUI, through UI_SetExcelUI_WithResult so
+'   that a failure is rendered. The title bar it shows is the active window's
 '
 ' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' APPLY VIEW
+'------------------------------------------------------------------------------
+        DEMO_Btn_PlayFeedback
+        Demo_ApplyView "SHOW ALL UI", _
+            UI_Show, UI_Show, UI_Show, UI_Show, UI_Show, UI_Show, UI_Show, UI_Show, _
+            ForceAllWindows:=True
+
+End Sub
+
+Public Sub Demo_CaptureUIState()
+
+'
+'------------------------------------------------------------------------------
+'                           CAPTURE CURRENT UI STATE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Capture the current managed UI state as the snapshot, and render the
+'   structured result
+'
+' WHY THIS EXISTS
+'   The demo shows the snapshot lifecycle: capture, modify, restore, clear
+'
+' INPUTS
+'   None
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Calls UI_CaptureExcelUIState_WithResult, which replaces any earlier
+'     snapshot
+'   - Renders the result, every element that could not be read included
+'   - Leaves the check boxes and the UI unchanged
+'
+' ERROR POLICY
+'   - Does NOT raise to callers; an unexpected failure is written to the
+'     Immediate Window
+'
+' DEPENDENCIES
+'   - DEMO_Btn_PlayFeedback
+'   - UI_CaptureExcelUIState_WithResult
+'   - Demo_GetDemoSheet
+'   - Demo_RenderApiResult
+'
+' NOTES
+'   A capture that reports failures still leaves a usable snapshot: only the
+'   elements it could not read are left out of it
+'
+' HISTORY
+'   2026-12-17 - Renders the structured result instead of a message box that
+'                confirmed even a failed capture (#22).
 '   2026-07-25
+'
+' UPDATED
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -1101,25 +1165,27 @@ Public Sub Demo_CaptureUIState(Optional ByVal ShowConfirmation As Boolean = _
     'The value is deliberate: it stays the bare procedure name, without the module prefix
     Const PROC_NAME As String = "Demo_CaptureUIState"   'Procedure name for diagnostics
 
+    Dim WS              As Worksheet    'Demo worksheet
+    Dim Succeeded       As Boolean      'Structured result flag
+    Dim FailureCount    As Long         'Structured result failure count
+    Dim FailureList     As Variant      'Structured result failure list
+
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
         On Error GoTo ErrorHandler
         DEMO_Btn_PlayFeedback
+        Set WS = Demo_GetDemoSheet
 
 '------------------------------------------------------------------------------
-' CAPTURE SNAPSHOT
+' CAPTURE
 '------------------------------------------------------------------------------
-        UI_CaptureExcelUIState
+        Succeeded = UI_CaptureExcelUIState_WithResult( _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList)
 
-'------------------------------------------------------------------------------
-' INFORM USER
-'------------------------------------------------------------------------------
-    'Show the demo capture confirmation when requested
-        If ShowConfirmation Then
-            MsgBox "Current Excel UI state captured.", vbInformation, _
-                "Excel UI Demo"
-        End If
+        Demo_RenderApiResult WS, "CAPTURE STATE", "the snapshot is replaced", _
+            Succeeded, FailureCount, FailureList
 
 '------------------------------------------------------------------------------
 ' EXIT PROCEDURE
@@ -1140,15 +1206,14 @@ Public Sub Demo_ResetUIToCapturedState()
 
 '
 '------------------------------------------------------------------------------
-'                          RESET UI TO CAPTURED STATE
+'                          RESTORE CAPTURED UI STATE
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Restore the managed Excel UI to the most recently captured explicit
-'   snapshot through the core module reset API
+'   Restore the captured snapshot with the chosen Ribbon policy, and render
+'   the structured result
 '
 ' WHY THIS EXISTS
-'   The demo becomes more useful when users can experiment safely and then
-'   return to a captured baseline
+'   The demo shows the snapshot lifecycle: capture, modify, restore, clear
 '
 ' INPUTS
 '   None
@@ -1157,29 +1222,37 @@ Public Sub Demo_ResetUIToCapturedState()
 '   Nothing
 '
 ' BEHAVIOR
-'   - Rejects reset when no snapshot is available
-'   - Delegates to UI_ResetExcelUIToSnapshot
-'   - Synchronizes the check boxes back to the current visible state
+'   - Reads the Ribbon policy cell; an unknown choice is rendered as a
+'     failure and nothing is restored
+'   - Calls UI_ResetExcelUIToSnapshot_WithResult with that policy. Without a
+'     snapshot, the API itself reports NoSnapshot
+'   - Renders the result and refreshes the NOW column
+'   - Leaves the check boxes unchanged, and keeps the snapshot
 '
 ' ERROR POLICY
-'   - Does NOT raise to callers
-'   - Unexpected failures are written to the Immediate Window
+'   - Does NOT raise to callers; an unexpected failure is written to the
+'     Immediate Window
 '
 ' DEPENDENCIES
 '   - DEMO_Btn_PlayFeedback
-'   - UI_HasExcelUIStateSnapshot
-'   - UI_ResetExcelUIToSnapshot
-'   - Demo_SyncCheckBoxesToUI
-'   - Demo_LogFailure
+'   - UI_ResetExcelUIToSnapshot_WithResult
+'   - Demo_GetDemoSheet
+'   - Demo_TryReadRibbonPolicy
+'   - Demo_RenderApiResult
+'   - Demo_RenderResult
+'   - Demo_WriteUIState
 '
 ' NOTES
-'   - Runs from the RESET STATE button (btn_UI_ResetState)
-'   - With no captured state it shows a message box and changes nothing
-'   - Demo_SyncCheckBoxesToUI is called with PlayFeedback FALSE, so the
-'     button feedback plays once, on entry
+'   With "Activate captured window", focus moves to the captured window and
+'   back, so workbook and window activation events run
+'
+' HISTORY
+'   2026-12-17 - Takes the Ribbon policy, renders the structured result, and
+'                no longer rewrites the check boxes (#22, #44).
+'   2026-07-25
 '
 ' UPDATED
-'   2026-07-25
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -1188,32 +1261,41 @@ Public Sub Demo_ResetUIToCapturedState()
     'The value is deliberate: it stays the bare procedure name, without the module prefix
     Const PROC_NAME As String = "Demo_ResetUIToCapturedState"   'Procedure name for diagnostics
 
+    Dim WS              As Worksheet                'Demo worksheet
+    Dim Policy          As UIRibbonRestorePolicy    'Chosen Ribbon policy
+    Dim PolicyText      As String                   'Chosen Ribbon policy, as written
+    Dim Succeeded       As Boolean                  'Structured result flag
+    Dim FailureCount    As Long                     'Structured result failure count
+    Dim FailureList     As Variant                  'Structured result failure list
+
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
         On Error GoTo ErrorHandler
         DEMO_Btn_PlayFeedback
+        Set WS = Demo_GetDemoSheet
 
 '------------------------------------------------------------------------------
-' VALIDATE SNAPSHOT AVAILABILITY
+' READ THE RIBBON POLICY
 '------------------------------------------------------------------------------
-    'Reject reset when no explicit snapshot is currently available
-        If Not UI_HasExcelUIStateSnapshot Then
-            MsgBox "No captured Excel UI state is available.", vbExclamation, _
-                "Excel UI Demo"
+        If Not Demo_TryReadRibbonPolicy(WS, Policy, PolicyText) Then
+            Demo_RenderResult WS, "RESTORE STATE", OUTCOME_FAILED, _
+                "Unknown Ribbon restore choice '" & PolicyText & _
+                "'. Pick one from the list; nothing was restored."
             GoTo SafeExit
         End If
 
 '------------------------------------------------------------------------------
-' RESET TO SNAPSHOT
+' RESTORE
 '------------------------------------------------------------------------------
-        UI_ResetExcelUIToSnapshot
+        Succeeded = UI_ResetExcelUIToSnapshot_WithResult( _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList, _
+            RibbonPolicy:=Policy)
 
-'------------------------------------------------------------------------------
-' RESYNCHRONIZE DEMO CHECK BOXES
-'------------------------------------------------------------------------------
-    'Synchronize the demo check boxes back to the current visible state after reset
-        Demo_SyncCheckBoxesToUI False
+        Demo_RenderApiResult WS, "RESTORE STATE", "Ribbon: " & PolicyText, _
+            Succeeded, FailureCount, FailureList
+        Demo_WriteUIState WS
 
 '------------------------------------------------------------------------------
 ' EXIT PROCEDURE
@@ -1230,137 +1312,75 @@ ErrorHandler:
 
 End Sub
 
-'
-'------------------------------------------------------------------------------
-'
-'                         SHARED PRIVATE ORCHESTRATION
-'
-'------------------------------------------------------------------------------
-'
+Public Sub Demo_ClearSnapshot()
 
-Private Sub Demo_ApplySelectedUI(ByVal SelectedVisibility As UIVisibility, ByVal _
-    CallerProc As String)
 '
 '------------------------------------------------------------------------------
-'                         APPLY SELECTED UI VISIBILITY
+'                              CLEAR THE SNAPSHOT
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Shared worker for applying SHOW or HIDE to the UI elements selected on the
-'   demo worksheet
+'   Release the captured snapshot, and render what happened
 '
 ' WHY THIS EXISTS
-'   The public SHOW and HIDE entry points are structurally identical except for
-'   the requested tri-state action, so shared logic is centralized here
+'   The snapshot keeps a live reference to every captured window. Clearing
+'   it is the last step of the lifecycle the demo shows
 '
 ' INPUTS
-'   SelectedVisibility
-'     Requested action for checked elements:
-'       - UI_Show
-'       - UI_Hide
-'
-'   CallerProc
-'     Public caller procedure name used for diagnostics
+'   None
 '
 ' RETURNS
 '   Nothing
 '
 ' BEHAVIOR
-'   - Reads each demo check box
-'   - Maps checked => SelectedVisibility
-'   - Maps unchecked => UI_LeaveUnchanged
-'   - Applies UI_SetExcelUI when at least one control is selected
+'   - Reports when there was no snapshot to clear
+'   - Otherwise calls UI_ClearExcelUIStateSnapshot and reports that the
+'     snapshot was released
+'   - Leaves the check boxes and the UI unchanged
 '
 ' ERROR POLICY
-'   - Does NOT raise to callers
-'   - Unexpected failures are written to the Immediate Window
+'   - Does NOT raise to callers; an unexpected failure is written to the
+'     Immediate Window
 '
 ' DEPENDENCIES
-'   - Demo_CheckBoxToUIVisibility
-'   - Demo_HasAnySelectedChange
-'   - UI_SetExcelUI
-'   - Demo_LogFailure
+'   - DEMO_Btn_PlayFeedback
+'   - UI_HasExcelUIStateSnapshot
+'   - UI_ClearExcelUIStateSnapshot
+'   - Demo_GetDemoSheet
+'   - Demo_RenderResult
 '
 ' NOTES
-'   - A check box that cannot be read is logged by
-'     Demo_CheckBoxToUIVisibility and counts as unselected, so one missing
-'     control does not stop the others
-'   - With nothing selected it shows a message box and does not call
-'     UI_SetExcelUI
+'   RESTORE STATE after a clear reports NoSnapshot
 '
 ' UPDATED
-'   2026-07-25
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Const PROC_NAME As String = "M_EXCEL_UI_DEMO.Demo_ApplySelectedUI"
+    'The value is deliberate: it stays the bare procedure name, without the module prefix
+    Const PROC_NAME As String = "Demo_ClearSnapshot"    'Procedure name for diagnostics
 
-    Dim WS              As Worksheet    'Demo worksheet
-    Dim RibbonVis       As UIVisibility 'Resolved Ribbon visibility
-    Dim StatusBarVis    As UIVisibility 'Resolved StatusBar visibility
-    Dim ScrollBarsVis   As UIVisibility 'Resolved ScrollBars visibility
-    Dim FormulaBarVis   As UIVisibility 'Resolved FormulaBar visibility
-    Dim HeadingsVis     As UIVisibility 'Resolved Headings visibility
-    Dim WorkbookTabsVis As UIVisibility 'Resolved WorkbookTabs visibility
-    Dim GridlinesVis    As UIVisibility 'Resolved Gridlines visibility
-    Dim TitleBarVis     As UIVisibility 'Resolved TitleBar visibility
+    Dim WS  As Worksheet    'Demo worksheet
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
         On Error GoTo ErrorHandler
-        Set WS = ThisWorkbook.Worksheets(DEMO_SHEET_NAME)
+        DEMO_Btn_PlayFeedback
+        Set WS = Demo_GetDemoSheet
 
 '------------------------------------------------------------------------------
-' RESOLVE REQUESTED UI STATE
+' CLEAR
 '------------------------------------------------------------------------------
-    'Resolve Ribbon request from the related check box
-        RibbonVis = Demo_CheckBoxToUIVisibility(WS, CB_RIBBON, _
-            SelectedVisibility, CallerProc)
-    'Resolve StatusBar request from the related check box
-        StatusBarVis = Demo_CheckBoxToUIVisibility(WS, CB_STATUSBAR, _
-            SelectedVisibility, CallerProc)
-    'Resolve ScrollBars request from the related check box
-        ScrollBarsVis = Demo_CheckBoxToUIVisibility(WS, CB_SCROLLBARS, _
-            SelectedVisibility, CallerProc)
-    'Resolve FormulaBar request from the related check box
-        FormulaBarVis = Demo_CheckBoxToUIVisibility(WS, CB_FORMULABAR, _
-            SelectedVisibility, CallerProc)
-    'Resolve Headings request from the related check box
-        HeadingsVis = Demo_CheckBoxToUIVisibility(WS, CB_HEADINGS, _
-            SelectedVisibility, CallerProc)
-    'Resolve WorkbookTabs request from the related check box
-        WorkbookTabsVis = Demo_CheckBoxToUIVisibility(WS, CB_WORKBOOKTABS, _
-            SelectedVisibility, CallerProc)
-    'Resolve Gridlines request from the related check box
-        GridlinesVis = Demo_CheckBoxToUIVisibility(WS, CB_GRIDLINES, _
-            SelectedVisibility, CallerProc)
-    'Resolve TitleBar request from the related check box
-        TitleBarVis = Demo_CheckBoxToUIVisibility(WS, CB_TITLEBAR, _
-            SelectedVisibility, CallerProc)
-
-'------------------------------------------------------------------------------
-' VALIDATE SELECTION
-'------------------------------------------------------------------------------
-    'Reject empty selection so the user understands why nothing happened
-        If Not Demo_HasAnySelectedChange(RibbonVis, StatusBarVis, ScrollBarsVis, _
-            FormulaBarVis, HeadingsVis, WorkbookTabsVis, GridlinesVis, TitleBarVis) _
-            Then
-        'Inform the user that no options were selected
-            MsgBox "No UI elements are selected.", vbInformation, _
-                "Excel UI Demo"
-            GoTo SafeExit
+        If Not UI_HasExcelUIStateSnapshot Then
+            Demo_RenderResult WS, "CLEAR SNAPSHOT", OUTCOME_INFO, _
+                "There was no snapshot to clear."
+        Else
+            UI_ClearExcelUIStateSnapshot
+            Demo_RenderResult WS, "CLEAR SNAPSHOT", OUTCOME_OK, _
+                "The snapshot was released."
         End If
-
-'------------------------------------------------------------------------------
-' APPLY REQUESTED STATE
-'------------------------------------------------------------------------------
-    'Apply the requested visibility only to the selected UI elements
-        UI_SetExcelUI Ribbon:=RibbonVis, StatusBar:=StatusBarVis, _
-            ScrollBars:=ScrollBarsVis, FormulaBar:=FormulaBarVis, _
-            Headings:=HeadingsVis, WorkbookTabs:=WorkbookTabsVis, _
-            Gridlines:=GridlinesVis, TitleBar:=TitleBarVis
 
 '------------------------------------------------------------------------------
 ' EXIT PROCEDURE
@@ -1372,8 +1392,958 @@ SafeExit:
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
 ErrorHandler:
-        Demo_LogFailure CallerProc, "Unexpected", Demo_GetRuntimeErrorText
+        Demo_LogFailure PROC_NAME, "Unexpected", Demo_GetRuntimeErrorText
         Resume SafeExit
+
+End Sub
+
+Public Function Demo_LastResultText() _
+    As String
+'
+'------------------------------------------------------------------------------
+'                          READ THE LAST RESULT TEXT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Return the text of the LAST RESULT area of the demo sheet
+'
+' WHY THIS EXISTS
+'   The demo checks in M_DEMO_CLEANUP_TESTS assert what an action rendered
+'   without knowing the sheet's layout
+'
+' INPUTS
+'   None
+'
+' RETURNS
+'   String
+'     The text of the result area, or an empty string when the demo sheet
+'     cannot be read
+'
+' BEHAVIOR
+'   - Reads the top-left cell of the merged result area
+'
+' ERROR POLICY
+'   - Does NOT raise to callers
+'
+' DEPENDENCIES
+'   - Demo_GetDemoSheet
+'
+' NOTES
+'   None
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' READ RESULT
+'------------------------------------------------------------------------------
+        On Error Resume Next
+        Demo_LastResultText = CStr(Demo_GetDemoSheet.Range(RESULT_CELL).Value)
+
+End Function
+
+'
+'------------------------------------------------------------------------------
+'
+'                         SHARED PRIVATE ORCHESTRATION
+'
+'------------------------------------------------------------------------------
+'
+
+Private Function Demo_GetDemoSheet() _
+    As Worksheet
+'
+'------------------------------------------------------------------------------
+'                            RESOLVE THE DEMO SHEET
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Return the DEMO_UI worksheet of the workbook that holds this module
+'
+' RETURNS
+'   Worksheet
+'     The demo sheet. Raises error 9 when it does not exist
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' RESOLVE
+'------------------------------------------------------------------------------
+        Set Demo_GetDemoSheet = ThisWorkbook.Worksheets(DEMO_SHEET_NAME)
+
+End Function
+
+Private Sub Demo_ApplySelectedUI( _
+    ByVal SelectedVisibility As UIVisibility, _
+    ByVal ActionTitle As String)
+'
+'------------------------------------------------------------------------------
+'                          APPLY SELECTED UI ELEMENTS
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Shared implementation for Demo_ShowSelectedUI and Demo_HideSelectedUI
+'
+' WHY THIS EXISTS
+'   The SHOW and HIDE actions differ only in the visibility they apply to the
+'   checked elements
+'
+' INPUTS
+'   SelectedVisibility
+'     The visibility to apply to every checked element: UI_Show or UI_Hide
+'
+'   ActionTitle
+'     The action name rendered in the result area
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Reads the target scope; an unknown choice is rendered as a failure and
+'     nothing is applied
+'   - Translates every check box: checked => SelectedVisibility, unchecked
+'     or unreadable => UI_LeaveUnchanged
+'   - With nothing selected, renders that and applies nothing
+'   - Otherwise applies the request through Demo_SetAndRender, which renders
+'     the result and refreshes the NOW column
+'   - Never writes the check boxes
+'
+' ERROR POLICY
+'   - Does NOT raise to callers; an unexpected failure is written to the
+'     Immediate Window
+'
+' DEPENDENCIES
+'   - Demo_GetDemoSheet
+'   - Demo_TryReadTargetScope
+'   - Demo_CheckBoxToUIVisibility
+'   - Demo_HasAnySelectedChange
+'   - Demo_SetAndRender
+'   - Demo_RenderResult
+'
+' NOTES
+'   None
+'
+' HISTORY
+'   2026-12-17 - Applies through UI_SetExcelUI_WithResult in the chosen target
+'                scope and renders the result; no message box (#22).
+'   2026-07-25
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_DEMO.Demo_ApplySelectedUI"
+
+    Dim WS              As Worksheet            'Demo worksheet
+    Dim Scope           As UIWindowTargetScope  'Chosen target scope
+    Dim ScopeText       As String               'Chosen target scope, as written
+    Dim RibbonVis       As UIVisibility         'Resolved Ribbon visibility
+    Dim StatusBarVis    As UIVisibility         'Resolved StatusBar visibility
+    Dim ScrollBarsVis   As UIVisibility         'Resolved ScrollBars visibility
+    Dim FormulaBarVis   As UIVisibility         'Resolved FormulaBar visibility
+    Dim HeadingsVis     As UIVisibility         'Resolved Headings visibility
+    Dim WorkbookTabsVis As UIVisibility         'Resolved WorkbookTabs visibility
+    Dim GridlinesVis    As UIVisibility         'Resolved Gridlines visibility
+    Dim TitleBarVis     As UIVisibility         'Resolved TitleBar visibility
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+        On Error GoTo ErrorHandler
+        Set WS = Demo_GetDemoSheet
+
+'------------------------------------------------------------------------------
+' READ THE TARGET SCOPE
+'------------------------------------------------------------------------------
+        If Not Demo_TryReadTargetScope(WS, Scope, ScopeText) Then
+            Demo_RenderResult WS, ActionTitle, OUTCOME_FAILED, _
+                "Unknown target scope '" & ScopeText & _
+                "'. Pick one from the list; nothing was applied."
+            GoTo SafeExit
+        End If
+
+'------------------------------------------------------------------------------
+' READ THE SELECTION
+'------------------------------------------------------------------------------
+    'Resolve every element from its check box
+        RibbonVis = Demo_CheckBoxToUIVisibility(WS, CB_RIBBON, _
+            SelectedVisibility, PROC_NAME)
+        StatusBarVis = Demo_CheckBoxToUIVisibility(WS, CB_STATUSBAR, _
+            SelectedVisibility, PROC_NAME)
+        ScrollBarsVis = Demo_CheckBoxToUIVisibility(WS, CB_SCROLLBARS, _
+            SelectedVisibility, PROC_NAME)
+        FormulaBarVis = Demo_CheckBoxToUIVisibility(WS, CB_FORMULABAR, _
+            SelectedVisibility, PROC_NAME)
+        HeadingsVis = Demo_CheckBoxToUIVisibility(WS, CB_HEADINGS, _
+            SelectedVisibility, PROC_NAME)
+        WorkbookTabsVis = Demo_CheckBoxToUIVisibility(WS, CB_WORKBOOKTABS, _
+            SelectedVisibility, PROC_NAME)
+        GridlinesVis = Demo_CheckBoxToUIVisibility(WS, CB_GRIDLINES, _
+            SelectedVisibility, PROC_NAME)
+        TitleBarVis = Demo_CheckBoxToUIVisibility(WS, CB_TITLEBAR, _
+            SelectedVisibility, PROC_NAME)
+
+    'Say why nothing happens when nothing is selected
+        If Not Demo_HasAnySelectedChange(RibbonVis, StatusBarVis, ScrollBarsVis, _
+            FormulaBarVis, HeadingsVis, WorkbookTabsVis, GridlinesVis, TitleBarVis) _
+            Then
+            Demo_RenderResult WS, ActionTitle, OUTCOME_INFO, _
+                "Nothing is selected. Check at least one element, then run the " & _
+                "action again."
+            GoTo SafeExit
+        End If
+
+'------------------------------------------------------------------------------
+' APPLY
+'------------------------------------------------------------------------------
+        Demo_SetAndRender WS, ActionTitle, "scope: " & ScopeText, Scope, _
+            RibbonVis, StatusBarVis, ScrollBarsVis, FormulaBarVis, _
+            HeadingsVis, WorkbookTabsVis, GridlinesVis, TitleBarVis
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+        Exit Sub
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+        Demo_LogFailure PROC_NAME, "Unexpected", Demo_GetRuntimeErrorText
+        Resume SafeExit
+
+End Sub
+
+Private Sub Demo_ApplyView( _
+    ByVal ActionTitle As String, _
+    ByVal RibbonVis As UIVisibility, _
+    ByVal StatusBarVis As UIVisibility, _
+    ByVal ScrollBarsVis As UIVisibility, _
+    ByVal FormulaBarVis As UIVisibility, _
+    ByVal HeadingsVis As UIVisibility, _
+    ByVal WorkbookTabsVis As UIVisibility, _
+    ByVal GridlinesVis As UIVisibility, _
+    ByVal TitleBarVis As UIVisibility, _
+    Optional ByVal ForceAllWindows As Boolean = False)
+'
+'------------------------------------------------------------------------------
+'                            APPLY A COMPLETE VIEW
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Shared implementation of the preset views and SHOW ALL UI: apply one
+'   target state to all eight elements
+'
+' WHY THIS EXISTS
+'   A view states every element, so it ignores the selection. Only the
+'   target scope comes from the sheet
+'
+' INPUTS
+'   ActionTitle
+'     The action name rendered in the result area
+'
+'   RibbonVis, StatusBarVis, ScrollBarsVis, FormulaBarVis, HeadingsVis,
+'   WorkbookTabsVis, GridlinesVis, TitleBarVis
+'     The target of each element
+'
+'   ForceAllWindows
+'     True to apply to every Excel window whatever scope is chosen
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Reads the target scope unless ForceAllWindows is set; an unknown
+'     choice is rendered as a failure and nothing is applied
+'   - Applies the view through Demo_SetAndRender
+'   - Never reads or writes the check boxes
+'
+' ERROR POLICY
+'   - Does NOT raise to callers; an unexpected failure is written to the
+'     Immediate Window
+'
+' DEPENDENCIES
+'   - Demo_GetDemoSheet
+'   - Demo_TryReadTargetScope
+'   - Demo_SetAndRender
+'   - Demo_RenderResult
+'
+' NOTES
+'   None
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_DEMO.Demo_ApplyView"
+
+    Dim WS          As Worksheet            'Demo worksheet
+    Dim Scope       As UIWindowTargetScope  'Target scope applied
+    Dim ScopeText   As String               'Target scope, as rendered
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+        On Error GoTo ErrorHandler
+        Set WS = Demo_GetDemoSheet
+
+'------------------------------------------------------------------------------
+' RESOLVE THE TARGET SCOPE
+'------------------------------------------------------------------------------
+        If ForceAllWindows Then
+            Scope = UI_TargetAllExcelWindows
+            ScopeText = SCOPE_ALL
+        ElseIf Not Demo_TryReadTargetScope(WS, Scope, ScopeText) Then
+            Demo_RenderResult WS, ActionTitle, OUTCOME_FAILED, _
+                "Unknown target scope '" & ScopeText & _
+                "'. Pick one from the list; nothing was applied."
+            GoTo SafeExit
+        End If
+
+'------------------------------------------------------------------------------
+' APPLY
+'------------------------------------------------------------------------------
+        Demo_SetAndRender WS, ActionTitle, "scope: " & ScopeText, Scope, _
+            RibbonVis, StatusBarVis, ScrollBarsVis, FormulaBarVis, _
+            HeadingsVis, WorkbookTabsVis, GridlinesVis, TitleBarVis
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+        Exit Sub
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+        Demo_LogFailure PROC_NAME, "Unexpected", Demo_GetRuntimeErrorText
+        Resume SafeExit
+
+End Sub
+
+Private Sub Demo_SetAndRender( _
+    ByVal WS As Worksheet, _
+    ByVal ActionTitle As String, _
+    ByVal ContextText As String, _
+    ByVal Scope As UIWindowTargetScope, _
+    ByVal RibbonVis As UIVisibility, _
+    ByVal StatusBarVis As UIVisibility, _
+    ByVal ScrollBarsVis As UIVisibility, _
+    ByVal FormulaBarVis As UIVisibility, _
+    ByVal HeadingsVis As UIVisibility, _
+    ByVal WorkbookTabsVis As UIVisibility, _
+    ByVal GridlinesVis As UIVisibility, _
+    ByVal TitleBarVis As UIVisibility)
+'
+'------------------------------------------------------------------------------
+'                    APPLY A REQUEST AND RENDER ITS RESULT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Call UI_SetExcelUI_WithResult, render its result and refresh the NOW
+'   column
+'
+' WHY THIS EXISTS
+'   SHOW, HIDE, the presets and SHOW ALL UI end the same way
+'
+' INPUTS
+'   WS
+'     The demo sheet
+'
+'   ActionTitle, ContextText
+'     The action name and its context, rendered in the result area
+'
+'   Scope
+'     The window target scope passed to the API
+'
+'   RibbonVis, StatusBarVis, ScrollBarsVis, FormulaBarVis, HeadingsVis,
+'   WorkbookTabsVis, GridlinesVis, TitleBarVis
+'     The request for each element
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Applies the request, renders the result, then refreshes the NOW column
+'
+' ERROR POLICY
+'   - Lets an unexpected error reach the caller's handler
+'
+' DEPENDENCIES
+'   - UI_SetExcelUI_WithResult
+'   - Demo_RenderApiResult
+'   - Demo_WriteUIState
+'
+' NOTES
+'   None
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_DEMO.Demo_SetAndRender"
+
+    Dim Succeeded       As Boolean  'Structured result flag
+    Dim FailureCount    As Long     'Structured result failure count
+    Dim FailureList     As Variant  'Structured result failure list
+
+'------------------------------------------------------------------------------
+' APPLY
+'------------------------------------------------------------------------------
+        Succeeded = UI_SetExcelUI_WithResult( _
+            Ribbon:=RibbonVis, _
+            StatusBar:=StatusBarVis, _
+            ScrollBars:=ScrollBarsVis, _
+            FormulaBar:=FormulaBarVis, _
+            Headings:=HeadingsVis, _
+            WorkbookTabs:=WorkbookTabsVis, _
+            Gridlines:=GridlinesVis, _
+            TitleBar:=TitleBarVis, _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList, _
+            TargetScope:=Scope)
+
+'------------------------------------------------------------------------------
+' RENDER
+'------------------------------------------------------------------------------
+        Demo_RenderApiResult WS, ActionTitle, ContextText, Succeeded, _
+            FailureCount, FailureList
+        Demo_WriteUIState WS
+
+End Sub
+
+Private Function Demo_TryReadTargetScope( _
+    ByVal WS As Worksheet, _
+    ByRef Scope As UIWindowTargetScope, _
+    ByRef ScopeText As String) _
+    As Boolean
+'
+'------------------------------------------------------------------------------
+'                            READ THE TARGET SCOPE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Translate the target scope cell into a UIWindowTargetScope value
+'
+' INPUTS
+'   WS
+'     The demo sheet
+'
+'   Scope
+'     ByRef. Receives the scope when the function returns True
+'
+'   ScopeText
+'     ByRef. Receives the cell's text, trimmed
+'
+' RETURNS
+'   Boolean
+'     True when the cell holds one of the three listed choices
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' READ
+'------------------------------------------------------------------------------
+        ScopeText = Trim$(CStr(WS.Range(SCOPE_CELL).Value))
+        Demo_TryReadTargetScope = True
+
+        Select Case ScopeText
+            Case SCOPE_ALL
+                Scope = UI_TargetAllExcelWindows
+            Case SCOPE_ACTIVE
+                Scope = UI_TargetActiveWindow
+            Case SCOPE_WORKBOOK
+                Scope = UI_TargetActiveWorkbookWindows
+            Case Else
+                Demo_TryReadTargetScope = False
+        End Select
+
+End Function
+
+Private Function Demo_TryReadRibbonPolicy( _
+    ByVal WS As Worksheet, _
+    ByRef Policy As UIRibbonRestorePolicy, _
+    ByRef PolicyText As String) _
+    As Boolean
+'
+'------------------------------------------------------------------------------
+'                        READ THE RIBBON RESTORE POLICY
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Translate the Ribbon restore cell into a UIRibbonRestorePolicy value
+'
+' INPUTS
+'   WS
+'     The demo sheet
+'
+'   Policy
+'     ByRef. Receives the policy when the function returns True
+'
+'   PolicyText
+'     ByRef. Receives the cell's text, trimmed
+'
+' RETURNS
+'   Boolean
+'     True when the cell holds one of the three listed choices
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' READ
+'------------------------------------------------------------------------------
+        PolicyText = Trim$(CStr(WS.Range(POLICY_CELL).Value))
+        Demo_TryReadRibbonPolicy = True
+
+        Select Case PolicyText
+            Case POLICY_REFUSE
+                Policy = UI_RibbonRefuseInactiveWindow
+            Case POLICY_ACTIVATE
+                Policy = UI_RibbonActivateCapturedWindow
+            Case POLICY_LEAVE
+                Policy = UI_RibbonLeaveUnchanged
+            Case Else
+                Demo_TryReadRibbonPolicy = False
+        End Select
+
+End Function
+
+Private Sub Demo_RenderApiResult( _
+    ByVal WS As Worksheet, _
+    ByVal ActionTitle As String, _
+    ByVal ContextText As String, _
+    ByVal Succeeded As Boolean, _
+    ByVal FailureCount As Long, _
+    ByRef FailureList As Variant)
+'
+'------------------------------------------------------------------------------
+'                        RENDER A STRUCTURED API RESULT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Render the result of a _WithResult call, every failure entry included
+'
+' WHY THIS EXISTS
+'   A failed or partial action must not look successful (#22). Each entry
+'   names its stage and, for a window, the window's label
+'
+' INPUTS
+'   WS
+'     The demo sheet
+'
+'   ActionTitle, ContextText
+'     The action name and its context, rendered on the first line
+'
+'   Succeeded, FailureCount, FailureList
+'     The structured result of the call
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Writes "OK: no failure was reported." when the call succeeded
+'   - Otherwise writes the failure count and one line per entry of the list.
+'     When the count is larger than the list, it says how many entries are
+'     missing
+'
+' ERROR POLICY
+'   - Lets an unexpected error reach the caller's handler
+'
+' DEPENDENCIES
+'   - Demo_RenderResult
+'
+' NOTES
+'   The list is Empty or a 1-based String array, as the API documents
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_DEMO.Demo_RenderApiResult"
+
+    Dim Body        As String   'Text rendered under the first line
+    Dim Listed      As Long     'Entries present in FailureList
+    Dim EntryIndex  As Long     'Entry being rendered
+
+'------------------------------------------------------------------------------
+' BUILD TEXT
+'------------------------------------------------------------------------------
+    'A clean result is one line
+        If Succeeded Then
+            Demo_RenderResult WS, ActionTitle & " | " & ContextText, OUTCOME_OK, _
+                "OK: no failure was reported."
+            Exit Sub
+        End If
+
+    'Otherwise list every entry the call returned
+        Body = "FAILED: " & CStr(FailureCount) & " failure(s)."
+
+        If IsArray(FailureList) Then
+            For EntryIndex = LBound(FailureList) To UBound(FailureList)
+                Body = Body & vbLf & "- " & CStr(FailureList(EntryIndex))
+                Listed = Listed + 1
+            Next EntryIndex
+        End If
+
+        If FailureCount > Listed Then
+            Body = Body & vbLf & "- " & CStr(FailureCount - Listed) & _
+                " more failure(s) could not be added to the list."
+        End If
+
+'------------------------------------------------------------------------------
+' RENDER
+'------------------------------------------------------------------------------
+        Demo_RenderResult WS, ActionTitle & " | " & ContextText, OUTCOME_FAILED, _
+            Body
+
+End Sub
+
+Private Sub Demo_RenderResult( _
+    ByVal WS As Worksheet, _
+    ByVal TitleText As String, _
+    ByVal Outcome As Long, _
+    ByVal BodyText As String)
+'
+'------------------------------------------------------------------------------
+'                          WRITE THE LAST RESULT AREA
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Write a title line, the time and a body into the LAST RESULT area, and
+'   color the area by outcome
+'
+' INPUTS
+'   WS
+'     The demo sheet
+'
+'   TitleText
+'     The action, and its context when it has one
+'
+'   Outcome
+'     OUTCOME_OK, OUTCOME_FAILED or OUTCOME_INFO
+'
+'   BodyText
+'     The text under the title line
+'
+' RETURNS
+'   Nothing
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' WRITE
+'------------------------------------------------------------------------------
+    'Write the text first, so a failed fill cannot hide it
+        WS.Range(RESULT_CELL).Value = TitleText & " | " & _
+            Format$(Now, "yyyy-mm-dd hh:nn:ss") & vbLf & BodyText
+
+    'Color the area by outcome
+        Select Case Outcome
+            Case OUTCOME_OK
+                WS.Range(RESULT_RANGE).Interior.Color = RGB(226, 239, 218)
+            Case OUTCOME_FAILED
+                WS.Range(RESULT_RANGE).Interior.Color = RGB(248, 203, 173)
+            Case Else
+                WS.Range(RESULT_RANGE).Interior.Color = RGB(242, 242, 242)
+        End Select
+
+End Sub
+
+Private Sub Demo_WriteUIState( _
+    ByVal WS As Worksheet)
+'
+'------------------------------------------------------------------------------
+'                             WRITE THE NOW COLUMN
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Write the current state of all eight elements into the NOW column
+'
+' WHY THIS EXISTS
+'   The state has a column of its own, so the selection is never rewritten
+'   from it (#22)
+'
+' INPUTS
+'   WS
+'     The demo sheet
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Reads the Status Bar, Scroll Bars and Formula Bar from Application
+'   - Reads the active window once and keeps its Window.hWnd. Its Ribbon,
+'     Headings, Workbook Tabs, Gridlines and frame caption are read from it;
+'     the title bar is read from that handle, not from Application.Hwnd
+'   - After the reads, checks that the same window is still active. When it
+'     is not, or no window is active, the window cells read "Unknown"
+'   - A value that cannot be read is written as "Unknown" and logged
+'
+' ERROR POLICY
+'   - Does NOT raise to callers; an unexpected failure is written to the
+'     Immediate Window
+'
+' DEPENDENCIES
+'   - Demo_TryGetRibbonVisibility
+'   - Demo_TryGetFrameCaptionVisible
+'   - Demo_WriteStateCell
+'   - Demo_LogFailure
+'
+' NOTES
+'   The reads are not one atomic snapshot: Excel offers none. Proving the
+'   active window by its handle after the reads keeps one refresh from
+'   describing two windows
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_DEMO.Demo_WriteUIState"
+
+    Dim ActiveWin       As Window   'Window the window-level cells describe
+    Dim WindowKnown     As Boolean  'The window stayed active during the reads
+    Dim RibbonKnown     As Boolean  'The Ribbon read succeeded
+    Dim RibbonVisible   As Boolean  'Ribbon visibility
+    Dim TitleKnown      As Boolean  'The frame read succeeded
+    Dim TitleVisible    As Boolean  'Title bar visibility
+    Dim FailMsg         As String   'Reason a read failed
+#If VBA7 Then
+    Dim FrameHwnd   As LongPtr  'Frame of the window read
+#Else
+    Dim FrameHwnd   As Long 'Frame of the window read
+#End If
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+        On Error GoTo ErrorHandler
+
+'------------------------------------------------------------------------------
+' WRITE APPLICATION-LEVEL STATE
+'------------------------------------------------------------------------------
+        Demo_WriteStateCell WS, STATE_STATUSBAR, True, Application.DisplayStatusBar
+        Demo_WriteStateCell WS, STATE_SCROLLBARS, True, Application.DisplayScrollBars
+        Demo_WriteStateCell WS, STATE_FORMULABAR, True, Application.DisplayFormulaBar
+
+'------------------------------------------------------------------------------
+' READ ONE WINDOW
+'------------------------------------------------------------------------------
+    'Pin the window the window-level cells describe
+        Set ActiveWin = Application.ActiveWindow
+
+        If ActiveWin Is Nothing Then
+            Demo_LogFailure PROC_NAME, "ActiveWindow", "no window is active"
+        Else
+            FrameHwnd = ActiveWin.hWnd
+
+        'Read the Ribbon and the frame of that window
+            RibbonKnown = Demo_TryGetRibbonVisibility(RibbonVisible, FailMsg)
+            If Not RibbonKnown Then
+                Demo_LogFailure PROC_NAME, "RibbonState", FailMsg
+            End If
+
+            TitleKnown = Demo_TryGetFrameCaptionVisible(FrameHwnd, TitleVisible, FailMsg)
+            If Not TitleKnown Then
+                Demo_LogFailure PROC_NAME, "TitleBarState", FailMsg
+            End If
+
+        'Write the window cells only when the same window is still active
+            If Not Application.ActiveWindow Is Nothing Then
+                WindowKnown = (Application.ActiveWindow.hWnd = FrameHwnd)
+            End If
+
+            If Not WindowKnown Then
+                Demo_LogFailure PROC_NAME, "ActiveWindow", _
+                    "another window became active during the read"
+            End If
+        End If
+
+'------------------------------------------------------------------------------
+' WRITE WINDOW-DEPENDENT STATE
+'------------------------------------------------------------------------------
+        If WindowKnown Then
+            Demo_WriteStateCell WS, STATE_RIBBON, RibbonKnown, RibbonVisible
+            Demo_WriteStateCell WS, STATE_HEADINGS, True, ActiveWin.DisplayHeadings
+            Demo_WriteStateCell WS, STATE_WORKBOOKTABS, True, ActiveWin.DisplayWorkbookTabs
+            Demo_WriteStateCell WS, STATE_GRIDLINES, True, ActiveWin.DisplayGridlines
+            Demo_WriteStateCell WS, STATE_TITLEBAR, TitleKnown, TitleVisible
+        Else
+            Demo_WriteStateCell WS, STATE_RIBBON, False, False
+            Demo_WriteStateCell WS, STATE_HEADINGS, False, False
+            Demo_WriteStateCell WS, STATE_WORKBOOKTABS, False, False
+            Demo_WriteStateCell WS, STATE_GRIDLINES, False, False
+            Demo_WriteStateCell WS, STATE_TITLEBAR, False, False
+        End If
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+        Set ActiveWin = Nothing
+        Exit Sub
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+        Demo_LogFailure PROC_NAME, "Unexpected", Demo_GetRuntimeErrorText
+        Resume SafeExit
+
+End Sub
+
+Private Sub Demo_WriteStateCell( _
+    ByVal WS As Worksheet, _
+    ByVal CellAddress As String, _
+    ByVal IsKnown As Boolean, _
+    ByVal IsVisible As Boolean)
+'
+'------------------------------------------------------------------------------
+'                             WRITE ONE STATE CELL
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Write "Visible", "Hidden" or "Unknown" into one cell of the NOW column
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' WRITE
+'------------------------------------------------------------------------------
+        If Not IsKnown Then
+            WS.Range(CellAddress).Value = STATE_UNKNOWN
+        ElseIf IsVisible Then
+            WS.Range(CellAddress).Value = STATE_VISIBLE
+        Else
+            WS.Range(CellAddress).Value = STATE_HIDDEN
+        End If
+
+End Sub
+
+Private Sub Demo_FormatStateCells( _
+    ByVal Target As Range)
+'
+'------------------------------------------------------------------------------
+'                             FORMAT THE NOW CELLS
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Format a block of NOW cells as read-only output: grey, centered, bordered
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' FORMAT
+'------------------------------------------------------------------------------
+        With Target
+            .Interior.Color = RGB(242, 242, 242)
+            .Font.Color = RGB(64, 64, 64)
+            .Font.Italic = True
+            .HorizontalAlignment = xlCenter
+            .VerticalAlignment = xlCenter
+        End With
+        DEMO_Set_RangeBorder Target
+
+End Sub
+
+Private Sub Demo_AddChoiceList( _
+    ByVal WS As Worksheet, _
+    ByVal ValueRange As Range, _
+    ByVal ListRange As Range, _
+    ByVal Choices As Variant)
+'
+'------------------------------------------------------------------------------
+'                         ADD A DROP-DOWN CHOICE LIST
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Write the choices into a hidden list range, merge the value range and
+'   turn it into a drop-down of those choices, the first one selected
+'
+' WHY THIS EXISTS
+'   A list validation that refers to cells works with every list separator.
+'   A literal list in Formula1 depends on the regional settings
+'
+' INPUTS
+'   WS
+'     The demo sheet
+'
+'   ValueRange
+'     The cells that hold the choice; they are merged into one
+'
+'   ListRange
+'     One column with one cell per choice, in a hidden column
+'
+'   Choices
+'     A zero-based array of the choice texts
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Writes the choices down ListRange, one per cell
+'   - Merges ValueRange and replaces its validation with a list of ListRange
+'   - Selects the first choice
+'
+' ERROR POLICY
+'   - Lets an unexpected error reach Demo_CreateDemoSheet, which raises it
+'
+' DEPENDENCIES
+'   - Range.Validation
+'
+' NOTES
+'   None
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_DEMO.Demo_AddChoiceList"
+
+    Dim ChoiceIndex As Long 'Choice being written
+
+'------------------------------------------------------------------------------
+' WRITE CHOICES
+'------------------------------------------------------------------------------
+        For ChoiceIndex = LBound(Choices) To UBound(Choices)
+            ListRange.Cells(ChoiceIndex - LBound(Choices) + 1, 1).Value = _
+                Choices(ChoiceIndex)
+        Next ChoiceIndex
+
+'------------------------------------------------------------------------------
+' BUILD DROP-DOWN
+'------------------------------------------------------------------------------
+        ValueRange.Merge
+        ValueRange.HorizontalAlignment = xlLeft
+
+        With ValueRange.Validation
+            .Delete
+            .Add Type:=xlValidateList, AlertStyle:=xlValidAlertStop, _
+                Formula1:="=" & ListRange.Address(True, True)
+            .IgnoreBlank = False
+            .InCellDropdown = True
+        End With
+
+        ValueRange.Cells(1, 1).Value = Choices(LBound(Choices))
 
 End Sub
 
@@ -1391,12 +2361,8 @@ Private Sub Demo_SetSelectionProfile(ByVal CallerProc As String, ByVal _
 '   selection profile
 '
 ' WHY THIS EXISTS
-'   The demo exposes convenience actions such as:
-'     - Select All
-'     - Clear All
-'     - preset bundles
-'
-'   A shared writer keeps those actions concise and consistent
+'   SELECT ALL and CLEAR ALL both write all eight check boxes. A shared
+'   writer keeps them concise and consistent
 '
 ' INPUTS
 '   CallerProc
@@ -1663,9 +2629,8 @@ Private Function Demo_TryGetRibbonVisibility(ByRef IsVisible As Boolean, ByRef _
 '   Attempt to read current Ribbon visibility
 '
 ' WHY THIS EXISTS
-'   The demo needs to synchronize worksheet check boxes with the current Excel
-'   UI state, but Ribbon visibility is not exposed through a simple dedicated
-'   Application Boolean property
+'   The NOW column shows the current Ribbon state, but Ribbon visibility is
+'   not exposed through a simple dedicated Application Boolean property
 '
 ' INPUTS
 '   IsVisible
@@ -1761,21 +2726,35 @@ ErrorHandler:
 
 End Function
 
-Private Function Demo_TryGetTitleBarVisibility(ByRef IsVisible As Boolean, ByRef _
-    FailMsg As String) As Boolean
+#If VBA7 Then
+Private Function Demo_TryGetFrameCaptionVisible( _
+    ByVal FrameHwnd As LongPtr, _
+    ByRef IsVisible As Boolean, _
+    ByRef FailMsg As String) _
+    As Boolean
+#Else
+Private Function Demo_TryGetFrameCaptionVisible( _
+    ByVal FrameHwnd As Long, _
+    ByRef IsVisible As Boolean, _
+    ByRef FailMsg As String) _
+    As Boolean
+#End If
 '
 '------------------------------------------------------------------------------
 '                          READ TITLE BAR VISIBILITY
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Attempt to read current title-bar visibility for the Excel window
-'   represented by Application.Hwnd
+'   Attempt to read the title-bar visibility of one Excel frame, named by its
+'   handle
 '
 ' WHY THIS EXISTS
 '   Title-bar state is managed through WinAPI in EXCEL_UI, so the demo needs a
-'   corresponding read-side helper for synchronization
+'   corresponding read-side helper for the NOW column
 '
 ' INPUTS
+'   FrameHwnd
+'     The frame to read: the Window.hWnd of the window the caller describes
+'
 '   IsVisible
 '     Receives current title-bar visibility on success: TRUE only when the
 '     complete WS_CAPTION mask (WS_BORDER and WS_DLGFRAME) is set
@@ -1788,7 +2767,7 @@ Private Function Demo_TryGetTitleBarVisibility(ByRef IsVisible As Boolean, ByRef
 '   FALSE => read failed
 '
 ' BEHAVIOR
-'   - Reads Application.Hwnd and fails when it is zero
+'   - Fails when FrameHwnd is zero
 '   - Clears the thread last-error, reads GWL_STYLE with the API of the
 '     compilation branch and captures Err.LastDllError in the next statement
 '   - A zero style with a non-zero captured error is a failure; a zero style
@@ -1800,7 +2779,6 @@ Private Function Demo_TryGetTitleBarVisibility(ByRef IsVisible As Boolean, ByRef
 '   - Returns FALSE and populates FailMsg on failure
 '
 ' DEPENDENCIES
-'   - Application.Hwnd
 '   - Demo_SetLastError (kernel32 SetLastError)
 '   - Demo_GetWindowLongPtr or Demo_GetWindowLong (user32), by compilation
 '     branch
@@ -1809,8 +2787,9 @@ Private Function Demo_TryGetTitleBarVisibility(ByRef IsVisible As Boolean, ByRef
 '
 ' NOTES
 '   The read uses this module's own Declare statements and does not call
-'   M_EXCEL_UI_TITLEBAR. It describes the window Application.Hwnd names at the
-'   instant of the call; no handle is kept
+'   M_EXCEL_UI_TITLEBAR. The caller passes the frame of the window it reads
+'   everything else from, so the title bar and the window-level cells describe
+'   the same window (#22)
 '
 ' WINAPI ERROR CAPTURE
 '   SetLastError 0, the style read into a local and the Err.LastDllError
@@ -1819,25 +2798,25 @@ Private Function Demo_TryGetTitleBarVisibility(ByRef IsVisible As Boolean, ByRef
 '   style with a non-zero captured error is a failure.
 '
 ' HISTORY
+'   2026-12-17 - Reads the frame the caller names instead of Application.Hwnd,
+'                and was renamed from Demo_TryGetFrameCaptionVisible (#22).
 '   2026-11-18 - Tests the complete WS_CAPTION mask instead of any caption
 '                bit (#6).
 '   2026-11-15 - Err.LastDllError captured right after the call (#144).
 '   2026-07-25
 '
 ' UPDATED
-'   2026-11-18
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
 ' DECLARE
 '------------------------------------------------------------------------------
-    Const PROC_NAME As String = "M_EXCEL_UI_DEMO.Demo_TryGetTitleBarVisibility"
+    Const PROC_NAME As String = "M_EXCEL_UI_DEMO.Demo_TryGetFrameCaptionVisible"
 
 #If VBA7 Then
-    Dim xlHnd       As LongPtr  'Excel window handle from Application.Hwnd
     Dim StyleValue  As LongPtr  'Current window style value
 #Else
-    Dim xlHnd       As Long 'Excel window handle from Application.Hwnd
     Dim StyleValue  As Long 'Current window style value
 #End If
     Dim LastErr As Long 'Last Win32 error after API call
@@ -1847,12 +2826,11 @@ Private Function Demo_TryGetTitleBarVisibility(ByRef IsVisible As Boolean, ByRef
 '------------------------------------------------------------------------------
         On Error GoTo ErrorHandler
     'Initialize outputs and default result
-        Demo_TryGetTitleBarVisibility = False
+        Demo_TryGetFrameCaptionVisible = False
         IsVisible = False
         FailMsg = vbNullString
-        xlHnd = Application.hWnd
     'Reject invalid window handle deterministically
-        If xlHnd = 0 Then
+        If FrameHwnd = 0 Then
             FailMsg = "invalid Excel window handle"
             GoTo SafeExit
         End If
@@ -1866,14 +2844,14 @@ Private Function Demo_TryGetTitleBarVisibility(ByRef IsVisible As Boolean, ByRef
     #If VBA7 Then
         #If Win64 Then
     'Read the current window style using the 64-bit API
-        StyleValue = Demo_GetWindowLongPtr(xlHnd, DEMO_GWL_STYLE)
+        StyleValue = Demo_GetWindowLongPtr(FrameHwnd, DEMO_GWL_STYLE)
         #Else
     'Read the current window style using the 32-bit API under VBA7
-        StyleValue = Demo_GetWindowLong(xlHnd, DEMO_GWL_STYLE)
+        StyleValue = Demo_GetWindowLong(FrameHwnd, DEMO_GWL_STYLE)
         #End If
     #Else
     'Read the current window style using the legacy 32-bit API
-        StyleValue = Demo_GetWindowLong(xlHnd, DEMO_GWL_STYLE)
+        StyleValue = Demo_GetWindowLong(FrameHwnd, DEMO_GWL_STYLE)
     #End If
 
     'Capture the native error in the very next statement, before any other
@@ -1884,7 +2862,7 @@ Private Function Demo_TryGetTitleBarVisibility(ByRef IsVisible As Boolean, ByRef
     'with a non-zero captured error is a failure
         If StyleValue = 0 And LastErr <> 0 Then
             FailMsg = "GetWindowLong/GetWindowLongPtr failed reading the window style; " & _
-                "Err.LastDllError=" & CStr(LastErr) & "; hWnd=" & CStr(xlHnd)
+                "Err.LastDllError=" & CStr(LastErr) & "; hWnd=" & CStr(FrameHwnd)
             GoTo SafeExit
         End If
 
@@ -1898,7 +2876,7 @@ Private Function Demo_TryGetTitleBarVisibility(ByRef IsVisible As Boolean, ByRef
 '------------------------------------------------------------------------------
 ' RETURN SUCCESS
 '------------------------------------------------------------------------------
-        Demo_TryGetTitleBarVisibility = True
+        Demo_TryGetFrameCaptionVisible = True
 
 '------------------------------------------------------------------------------
 ' EXIT PROCEDURE

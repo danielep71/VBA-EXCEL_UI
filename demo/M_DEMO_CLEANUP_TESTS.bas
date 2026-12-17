@@ -14,7 +14,8 @@ Option Explicit
 '   DEMO_Sheet_BuildTemplate (#74), and for the page-break handling of both
 '   procedures (#187). Its page-break scenarios report a host that cannot lay
 '   out a sheet as a skip, not as a failure (#199). It also holds the entry
-'   points tools\Check-EXCEL_UI.ps1 runs through Application.Run (#197).
+'   points tools\Check-EXCEL_UI.ps1 runs through Application.Run (#197),
+'   and the selector checks of the demo sheet (#22).
 '
 ' WHY THIS EXISTS
 '   The demo-cleanup source fixtures in tools/ check the shape of the cleanup
@@ -43,6 +44,9 @@ Option Explicit
 '   - A page-break scenario whose arrange step meets a page-layout error (1004)
 '     stops there and is counted as skipped, with the error text in its SKIP
 '     line; the summary line names every skipped scenario
+'   - Demo_Test_RunSelectorChecks drives the demo actions on DEMO_UI and
+'     checks the elements they change, the selection they keep and the
+'     result they render (Z01-Z05)
 '   - Demo_Test_RunLogged runs one demo macro and returns a one-line verdict;
 '     Demo_Test_TitleBarState returns the title-bar state as text
 '
@@ -51,6 +55,8 @@ Option Explicit
 '     when any check failed, vbObjectError + 2201 when none failed but a
 '     scenario was skipped, and re-raises an error that stopped the run. A
 '     skip is not a pass
+'   - Demo_Test_RunSelectorChecks raises vbObjectError + 2199 after cleanup
+'     when any check failed, and re-raises an error that stopped the run
 '   - A scenario records an unexpected error as a failed check and does not
 '     raise
 '   - Demo_Test_RunLogged and Demo_Test_TitleBarState return text instead of
@@ -65,7 +71,9 @@ Option Explicit
 '     seams and the tDEMOFastModeState type
 '   - M_EXCEL_UI_DEMO: Demo_CreateDemoSheet, Demo_ClearAllUI,
 '     Demo_HideSelectedUI and Demo_ShowSelectedUI, which Demo_Test_RunLogged
-'     runs on request
+'     runs on request, and the actions Demo_Test_RunSelectorChecks drives
+'   - M_EXCEL_UI: UI_SetExcelUI_WithResult, UI_ClearExcelUIStateSnapshot and
+'     UI_RuntimeTryGetRibbonVisible
 '   - M_EXCEL_UI_TITLEBAR: UI_TryGetTitleBarVisible
 '   - Excel object model: Application settings, Workbooks, worksheet
 '     protection, Shapes, OLEObjects and page breaks
@@ -78,6 +86,7 @@ Option Explicit
 '
 ' PUBLIC SURFACE
 '   - Demo_Test_RunCleanupChecks
+'   - Demo_Test_RunSelectorChecks
 '   - Demo_Test_RunLogged and Demo_Test_TitleBarState, which
 '     tools\Check-EXCEL_UI.ps1 calls through Application.Run
 '
@@ -160,6 +169,10 @@ Option Explicit
 '   - Demo_Test_RunCleanupChecks works only in a temporary workbook it
 '     creates and closes without saving; no existing workbook or sheet is
 '     touched
+'   - Demo_Test_RunSelectorChecks works on DEMO_UI in this workbook and adds
+'     one temporary workbook that it closes without saving. It changes the
+'     Excel UI and the snapshot, and writes back the elements, the selection
+'     and the options it found; the snapshot is left cleared
 '   - Demo_Test_RunLogged runs the demo macro it is given in this workbook:
 '     Demo_CreateDemoSheet rebuilds DEMO_UI, and the HIDE and SHOW actions
 '     change the Excel UI. It appends to the log file it is given
@@ -205,6 +218,7 @@ Option Explicit
 '   1.1.3
 '
 ' HISTORY
+'   2026-12-17 - Demo_Test_RunSelectorChecks, Z01-Z05 (#22).
 '   2026-12-13 - The header matches the v1.1.3 behavior: scenarios of one
 '                kind share a procedure, EVIDENCE lists the checks of each
 '                kind, and SAFETY separates Demo_Test_RunCleanupChecks from
@@ -224,7 +238,7 @@ Option Explicit
 '   2026-11-06 - Added for #71.
 '
 ' UPDATED
-'   2026-12-13
+'   2026-12-17
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -374,6 +388,14 @@ Option Explicit
     'Cleanup diagnostic markers written by DEMO_Sheet_Reset
     Private Const CLEANUP_MARKER    As String = "Cleanup failure: "
     Private Const SELECTION_MARKER  As String = " | EnableSelection: "
+
+    'Demo sheet cells and choices the selector checks use; mirror M_EXCEL_UI_DEMO
+    Private Const SEL_SHEET_NAME        As String = "DEMO_UI"
+    Private Const SEL_SCOPE_CELL        As String = "H18"
+    Private Const SEL_POLICY_CELL       As String = "H19"
+    Private Const SEL_SCOPE_ALL         As String = "All windows"
+    Private Const SEL_POLICY_DEFAULT    As String = "Refuse inactive window"
+    Private Const SEL_ELEMENTS          As Long = 8
 
     'Raised by the runner when any check failed
     Private Const ERR_RUN_FAILED    As Long = vbObjectError + 2199
@@ -666,6 +688,199 @@ ErrorHandler:
 
 End Sub
 
+Public Sub Demo_Test_RunSelectorChecks()
+
+'
+'------------------------------------------------------------------------------
+'                         RUN THE DEMO SELECTOR CHECKS
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Drive the demo actions of M_EXCEL_UI_DEMO on the demo sheet and check what
+'   they change, what they leave alone and what they render (#22)
+'
+' WHY THIS EXISTS
+'   The check boxes are only the selection for the next action. These checks
+'   prove that SHOW and HIDE touch only the checked elements, that no action
+'   but SELECT ALL and CLEAR ALL rewrites the selection, and that a failure is
+'   rendered instead of looking like a success
+'
+' INPUTS
+'   None
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Builds the demo sheet when it is missing, and activates it
+'   - Records the state of the eight elements, the selection and the two
+'     option cells, and sets the options to their defaults
+'   - Z01: one-hot SHOW. For each element, from all eight hidden, only that
+'     element checked, SHOW makes only that element visible
+'   - Z02: one-hot HIDE. The same from all eight visible
+'   - Z03: a mixed selection of an active-window, an application-level and a
+'     window-level element
+'   - Z04: REFRESH STATE, CAPTURE, a preset view, RESTORE, CLEAR SNAPSHOT,
+'     RESTORE without a snapshot and SHOW ALL UI each leave the selection as
+'     it was, and each renders the expected outcome
+'   - Z05: a restore whose captured workbook has closed renders the failure
+'     and names that workbook
+'   - Writes back the recorded state, selection and options, and clears the
+'     snapshot, on every exit
+'   - Prints one line per scenario and a DEMO SELECTOR CHECKS summary
+'
+' ERROR POLICY
+'   Raises vbObjectError + 2199 after cleanup when any check failed, and
+'   re-raises an error that stopped the run itself
+'
+' DEPENDENCIES
+'   - M_EXCEL_UI_DEMO: Demo_CreateDemoSheet and the demo actions, and
+'     Demo_LastResultText
+'   - M_EXCEL_UI: UI_SetExcelUI_WithResult, UI_ClearExcelUIStateSnapshot
+'   - M_DEMO_BUILDER: DEMO_CB_TryGetState, DEMO_CB_TrySetState
+'   - DEMO_CT_SelectorOneHot, DEMO_CT_SelectorMixed, DEMO_CT_SelectorKept,
+'     DEMO_CT_SelectorClosedWindow, DEMO_CT_ReadStates, DEMO_CT_ReadSelection,
+'     DEMO_CT_ApplyStates and DEMO_CT_WriteSelection
+'
+' NOTES
+'   Needs a real Excel host and the demo workbook, where tools\Check-EXCEL_UI.ps1
+'   runs it. It hides and shows the Ribbon and the title bar, and it replaces
+'   and then clears the EXCEL_UI snapshot. It is not part of release
+'   certification
+'
+' CALLED FROM
+'   - Demo_Test_RunLogged
+'   - Invoked directly, from the Immediate window or the Macros dialog
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    'The value is deliberate: it stays the bare procedure name, without the module prefix
+    Const PROC_NAME As String = "Demo_Test_RunSelectorChecks"
+
+    Dim WS                  As Worksheet    'Demo sheet
+    Dim EntryStates         As String       'Element states on entry, as V/H/?
+    Dim EntrySelection      As String       'Selection on entry, as 1/0/?
+    Dim EntryScope          As Variant      'Target scope cell on entry
+    Dim EntryPolicy         As Variant      'Ribbon policy cell on entry
+    Dim EntryRecorded       As Boolean      'The entry values above are valid
+    Dim Summary             As String       'Summary line
+    Dim RaisedNumber        As Long         'Error that stopped the run
+    Dim RaisedSource        As String       'Source of that error
+    Dim RaisedDescription   As String       'Text of that error
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+    'Start from zero counters
+        mChecks = 0
+        mFailures = 0
+        mScenarios = 0
+        mScenarioFailures = 0
+        mSkipped = 0
+        mSkippedNames = vbNullString
+        mSkipReason = vbNullString
+        mPrintMuted = False
+
+        On Error GoTo ErrorHandler
+
+        DEMO_CT_Print PROC_NAME & ": START " & Format$(Now, "yyyy-mm-dd hh:nn:ss")
+
+'------------------------------------------------------------------------------
+' ARRANGE THE DEMO SHEET
+'------------------------------------------------------------------------------
+    'Build the sheet when it is missing, then make it the active sheet
+        ThisWorkbook.Activate
+
+        If Not DEMO_CT_SheetExists(ThisWorkbook, SEL_SHEET_NAME) Then
+            Demo_CreateDemoSheet
+        End If
+
+        Set WS = ThisWorkbook.Worksheets(SEL_SHEET_NAME)
+        WS.Activate
+
+    'Record what the run changes, then set the default options
+        EntryStates = DEMO_CT_ReadStates()
+        EntrySelection = DEMO_CT_ReadSelection(WS)
+        EntryScope = WS.Range(SEL_SCOPE_CELL).Value
+        EntryPolicy = WS.Range(SEL_POLICY_CELL).Value
+        EntryRecorded = True
+
+        WS.Range(SEL_SCOPE_CELL).Value = SEL_SCOPE_ALL
+        WS.Range(SEL_POLICY_CELL).Value = SEL_POLICY_DEFAULT
+
+'------------------------------------------------------------------------------
+' RUN SCENARIOS
+'------------------------------------------------------------------------------
+        DEMO_CT_SelectorOneHot WS, "Z01_OneHotShow", True
+        DEMO_CT_SelectorOneHot WS, "Z02_OneHotHide", False
+        DEMO_CT_SelectorMixed WS, "Z03_MixedSelection"
+        DEMO_CT_SelectorKept WS, "Z04_SelectionKept"
+        DEMO_CT_SelectorClosedWindow WS, "Z05_ClosedWindowRendered"
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+    'Write back what the run changed; the snapshot is released
+        On Error Resume Next
+        UI_ClearExcelUIStateSnapshot
+
+        If EntryRecorded Then
+            ThisWorkbook.Activate
+            WS.Activate
+            DEMO_CT_ApplyStates EntryStates
+            DEMO_CT_WriteSelection WS, EntrySelection
+            WS.Range(SEL_SCOPE_CELL).Value = EntryScope
+            WS.Range(SEL_POLICY_CELL).Value = EntryPolicy
+        End If
+
+        Set WS = Nothing
+        On Error GoTo 0
+
+    'Print the summary line
+        If RaisedNumber = 0 And mFailures = 0 Then
+            Summary = "DEMO SELECTOR CHECKS: PASS"
+        Else
+            Summary = "DEMO SELECTOR CHECKS: FAIL"
+        End If
+        Summary = Summary & " | scenarios " & CStr(mScenarios) & _
+                  ", failed " & CStr(mScenarioFailures) & _
+                  " | checks " & CStr(mChecks) & _
+                  ", failed " & CStr(mFailures)
+        If RaisedNumber <> 0 Then
+            Summary = Summary & " | run stopped: " & CStr(RaisedNumber) & _
+                      " | " & RaisedSource & " | " & RaisedDescription
+        End If
+        DEMO_CT_Print Summary
+
+    'Report a failed run to the caller; the handler is already disabled
+        If RaisedNumber <> 0 Then
+            Err.Raise RaisedNumber, RaisedSource, RaisedDescription
+        End If
+        If mFailures <> 0 Then
+            Err.Raise ERR_RUN_FAILED, PROC_NAME, _
+                      CStr(mFailures) & " of " & CStr(mChecks) & " selector checks failed"
+        End If
+
+        Exit Sub
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+    'Capture before the cleanup touches Err
+        RaisedNumber = Err.Number
+        RaisedSource = Err.Source
+        RaisedDescription = Err.Description
+
+        Resume SafeExit
+
+End Sub
+
 Public Function Demo_Test_RunLogged( _
     ByVal MacroName As String, _
     ByVal LogPath As String) _
@@ -687,9 +902,9 @@ Public Function Demo_Test_RunLogged( _
 '
 ' INPUTS
 '   MacroName
-'     Demo_Test_RunCleanupChecks, or one of the demo actions the script
-'     drives: Demo_CreateDemoSheet, Demo_ClearAllUI, Demo_HideSelectedUI and
-'     Demo_ShowSelectedUI
+'     Demo_Test_RunCleanupChecks, Demo_Test_RunSelectorChecks, or one of
+'     the demo actions the script drives: Demo_CreateDemoSheet,
+'     Demo_ClearAllUI, Demo_HideSelectedUI and Demo_ShowSelectedUI
 '
 '   LogPath
 '     The log file to append to. Empty runs the macro with no sink
@@ -712,9 +927,9 @@ Public Function Demo_Test_RunLogged( _
 '   failure never changes the macro's PASS or FAIL
 '
 ' DEPENDENCIES
-'   - Demo_Test_RunCleanupChecks, Demo_CreateDemoSheet, Demo_ClearAllUI,
-'     Demo_HideSelectedUI and Demo_ShowSelectedUI (M_EXCEL_UI_DEMO), selected
-'     by MacroName
+'   - Demo_Test_RunCleanupChecks, Demo_Test_RunSelectorChecks,
+'     Demo_CreateDemoSheet, Demo_ClearAllUI, Demo_HideSelectedUI and
+'     Demo_ShowSelectedUI (M_EXCEL_UI_DEMO), selected by MacroName
 '   - DEMO_CT_Print, and the module-level log sink mLogSinkPath and
 '     mLogSinkFailure it feeds
 '
@@ -724,11 +939,12 @@ Public Function Demo_Test_RunLogged( _
 '   Immediate window
 '
 ' HISTORY
+'   2026-12-17 - Runs Demo_Test_RunSelectorChecks (#22).
 '   2026-11-27 - RESULT: INCOMPLETE for a run that only skipped (#199).
 '   2026-11-16 - Added for the scripted Excel checks (#197).
 '
 ' UPDATED
-'   2026-11-27
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -774,6 +990,9 @@ Public Function Demo_Test_RunLogged( _
 
             Case "Demo_ShowSelectedUI"
                 Demo_ShowSelectedUI
+
+            Case "Demo_Test_RunSelectorChecks"
+                Demo_Test_RunSelectorChecks
 
             Case Else
                 Err.Raise ERR_UNKNOWN_MACRO, PROC_NAME, "unknown macro: " & MacroName
@@ -6365,6 +6584,817 @@ Private Function DEMO_CT_SheetText( _
                             " tables=" & CStr(WS.ListObjects.Count) & _
                             " widthC=" & CStr(WS.Columns(3).ColumnWidth) & _
                             " row10hidden=" & CStr(WS.Rows(10).Hidden)
+
+End Function
+
+Private Sub DEMO_CT_SelectorOneHot( _
+    ByVal WS As Worksheet, _
+    ByVal Scenario As String, _
+    ByVal ShowAction As Boolean)
+'
+'------------------------------------------------------------------------------
+'                     CHECK ONE ELEMENT SELECTED AT A TIME
+'------------------------------------------------------------------------------
+' PURPOSE
+'   For each of the eight elements, select only that one and check that SHOW
+'   (or HIDE) changes that element only
+'
+' WHY THIS EXISTS
+'   An unchecked element must receive UI_LeaveUnchanged (#22)
+'
+' INPUTS
+'   WS
+'     The demo sheet
+'
+'   Scenario
+'     The scenario name printed on its result line
+'
+'   ShowAction
+'     True to start from all hidden and run SHOW; False to start from all
+'     visible and run HIDE
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - For each element: applies the opposite baseline to all eight, writes a
+'     selection with only that element, runs the action, then checks the
+'     eight states and that the selection is unchanged
+'
+' ERROR POLICY
+'   - An unexpected error is a failed check; the scenario ends
+'
+' DEPENDENCIES
+'   - DEMO_CT_ApplyStates, DEMO_CT_WriteSelection, DEMO_CT_ReadStates,
+'     DEMO_CT_ReadSelection, DEMO_CT_CheckText
+'   - Demo_ShowSelectedUI, Demo_HideSelectedUI
+'
+' NOTES
+'   None
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_DEMO_CLEANUP_TESTS.DEMO_CT_SelectorOneHot"
+
+    Dim FailuresBefore  As Long     'Failures when the scenario started
+    Dim ElementIndex    As Long     'Element selected in this pass
+    Dim Baseline        As String   'All eight in the opposite state
+    Dim Picked          As String   'Only this element selected
+    Dim Expected        As String   'States expected after the action
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+        FailuresBefore = DEMO_CT_BeginScenario()
+        On Error GoTo ErrorHandler
+
+        If ShowAction Then
+            Baseline = String$(SEL_ELEMENTS, "H")
+        Else
+            Baseline = String$(SEL_ELEMENTS, "V")
+        End If
+
+'------------------------------------------------------------------------------
+' RUN EACH ELEMENT
+'------------------------------------------------------------------------------
+        For ElementIndex = 1 To SEL_ELEMENTS
+
+        'Only this element is selected, and only it may change
+            Picked = String$(SEL_ELEMENTS, "0")
+            Mid$(Picked, ElementIndex, 1) = "1"
+            Expected = Baseline
+            Mid$(Expected, ElementIndex, 1) = IIf(ShowAction, "V", "H")
+
+            DEMO_CT_ApplyStates Baseline
+            DEMO_CT_WriteSelection WS, Picked
+
+            If ShowAction Then
+                Demo_ShowSelectedUI
+            Else
+                Demo_HideSelectedUI
+            End If
+
+            DEMO_CT_CheckText Scenario & ".States." & DEMO_CT_ElementName(ElementIndex), _
+                              Expected, DEMO_CT_ReadStates()
+            DEMO_CT_CheckText Scenario & ".Selection." & DEMO_CT_ElementName(ElementIndex), _
+                              Picked, DEMO_CT_ReadSelection(WS)
+
+        Next ElementIndex
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+        DEMO_CT_EndScenario Scenario, FailuresBefore
+        Exit Sub
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+        DEMO_CT_Fail Scenario & ".Unexpected", DEMO_CT_ErrText(Err.Number, Err.Source, Err.Description)
+        Resume SafeExit
+
+End Sub
+
+Private Sub DEMO_CT_SelectorMixed( _
+    ByVal WS As Worksheet, _
+    ByVal Scenario As String)
+'
+'------------------------------------------------------------------------------
+'                           CHECK A MIXED SELECTION
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Select the Ribbon, the Status Bar and the Gridlines, run SHOW from all
+'   hidden, and check that exactly those three become visible
+'
+' INPUTS
+'   WS
+'     The demo sheet
+'
+'   Scenario
+'     The scenario name printed on its result line
+'
+' RETURNS
+'   Nothing
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_DEMO_CLEANUP_TESTS.DEMO_CT_SelectorMixed"
+
+    Dim FailuresBefore  As Long 'Failures when the scenario started
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+        FailuresBefore = DEMO_CT_BeginScenario()
+        On Error GoTo ErrorHandler
+
+'------------------------------------------------------------------------------
+' RUN
+'------------------------------------------------------------------------------
+        DEMO_CT_ApplyStates "HHHHHHHH"
+        DEMO_CT_WriteSelection WS, "11000010"
+        Demo_ShowSelectedUI
+
+        DEMO_CT_CheckText Scenario & ".States", "VVHHHHVH", DEMO_CT_ReadStates()
+        DEMO_CT_CheckText Scenario & ".Selection", "11000010", DEMO_CT_ReadSelection(WS)
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+        DEMO_CT_EndScenario Scenario, FailuresBefore
+        Exit Sub
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+        DEMO_CT_Fail Scenario & ".Unexpected", DEMO_CT_ErrText(Err.Number, Err.Source, Err.Description)
+        Resume SafeExit
+
+End Sub
+
+Private Sub DEMO_CT_SelectorKept( _
+    ByVal WS As Worksheet, _
+    ByVal Scenario As String)
+'
+'------------------------------------------------------------------------------
+'              CHECK THAT NO OTHER ACTION REWRITES THE SELECTION
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Run every demo action that is not a selection action, check after each
+'   one that the selection is unchanged and that the result area renders the
+'   expected outcome
+'
+' WHY THIS EXISTS
+'   Before #22 the sync, the restore and the sheet build rewrote the check
+'   boxes from the current state, replacing the user's selection
+'
+' INPUTS
+'   WS
+'     The demo sheet
+'
+'   Scenario
+'     The scenario name printed on its result line
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Writes the selection 10101010 and runs, in order: REFRESH STATE,
+'     CAPTURE STATE, the ANALYST view, RESTORE STATE, CLEAR SNAPSHOT,
+'     RESTORE STATE without a snapshot, and SHOW ALL UI
+'   - After each, checks the selection and the start of the rendered result
+'   - Checks the states the ANALYST view, the restore and SHOW ALL UI leave
+'
+' ERROR POLICY
+'   - An unexpected error is a failed check; the scenario ends
+'
+' DEPENDENCIES
+'   - The demo actions of M_EXCEL_UI_DEMO and Demo_LastResultText
+'   - DEMO_CT_CheckKept, DEMO_CT_ApplyStates, DEMO_CT_WriteSelection,
+'     DEMO_CT_ReadStates, DEMO_CT_CheckText
+'
+' NOTES
+'   The capture is taken with every element visible, so the restore after
+'   the ANALYST view must show the Ribbon again
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_DEMO_CLEANUP_TESTS.DEMO_CT_SelectorKept"
+
+    Const KEPT_PATTERN  As String = "10101010"
+
+    Dim FailuresBefore  As Long 'Failures when the scenario started
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+        FailuresBefore = DEMO_CT_BeginScenario()
+        On Error GoTo ErrorHandler
+
+        DEMO_CT_ApplyStates "VVVVVVVV"
+        DEMO_CT_WriteSelection WS, KEPT_PATTERN
+
+'------------------------------------------------------------------------------
+' RUN EACH ACTION
+'------------------------------------------------------------------------------
+        Demo_RefreshUIState
+        DEMO_CT_CheckKept WS, Scenario & ".Refresh", KEPT_PATTERN, vbNullString
+
+        Demo_CaptureUIState
+        DEMO_CT_CheckKept WS, Scenario & ".Capture", KEPT_PATTERN, "OK:"
+
+        Demo_PresetAnalyst
+        DEMO_CT_CheckKept WS, Scenario & ".Analyst", KEPT_PATTERN, "OK:"
+        DEMO_CT_CheckText Scenario & ".Analyst.States", "HVVVVVVV", DEMO_CT_ReadStates()
+
+        Demo_ResetUIToCapturedState
+        DEMO_CT_CheckKept WS, Scenario & ".Restore", KEPT_PATTERN, "OK:"
+        DEMO_CT_CheckText Scenario & ".Restore.States", "VVVVVVVV", DEMO_CT_ReadStates()
+
+        Demo_ClearSnapshot
+        DEMO_CT_CheckKept WS, Scenario & ".Clear", KEPT_PATTERN, "The snapshot was released."
+
+        Demo_ResetUIToCapturedState
+        DEMO_CT_CheckKept WS, Scenario & ".RestoreNoSnapshot", KEPT_PATTERN, "FAILED: "
+        DEMO_CT_Check InStr(1, Demo_LastResultText, "NoSnapshot", vbBinaryCompare) > 0, _
+                      Scenario & ".RestoreNoSnapshot.Entry", "[" & Demo_LastResultText & "]"
+
+        DEMO_CT_ApplyStates "HHHHHHHH"
+        Demo_ShowAllUI
+        DEMO_CT_CheckKept WS, Scenario & ".ShowAll", KEPT_PATTERN, "OK:"
+        DEMO_CT_CheckText Scenario & ".ShowAll.States", "VVVVVVVV", DEMO_CT_ReadStates()
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+        DEMO_CT_EndScenario Scenario, FailuresBefore
+        Exit Sub
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+        DEMO_CT_Fail Scenario & ".Unexpected", DEMO_CT_ErrText(Err.Number, Err.Source, Err.Description)
+        Resume SafeExit
+
+End Sub
+
+Private Sub DEMO_CT_SelectorClosedWindow( _
+    ByVal WS As Worksheet, _
+    ByVal Scenario As String)
+'
+'------------------------------------------------------------------------------
+'                   CHECK THAT A WINDOW FAILURE IS RENDERED
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Capture with a temporary workbook open, close it, restore, and check that
+'   the result area reports the failure and names the closed workbook
+'
+' WHY THIS EXISTS
+'   A partial restore must not look successful, and it must name the window
+'   it could not restore (#22)
+'
+' INPUTS
+'   WS
+'     The demo sheet
+'
+'   Scenario
+'     The scenario name printed on its result line
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Adds a workbook, captures, closes the workbook without saving, makes
+'     the demo sheet active again and restores
+'   - Checks that the result starts with FAILED and holds a WindowIdentity
+'     entry with the workbook's name
+'   - Clears the snapshot and closes the workbook on every exit
+'
+' ERROR POLICY
+'   - An unexpected error is a failed check; the scenario ends
+'
+' DEPENDENCIES
+'   - Demo_CaptureUIState, Demo_ResetUIToCapturedState, Demo_LastResultText
+'   - UI_ClearExcelUIStateSnapshot
+'   - DEMO_CT_Check
+'
+' NOTES
+'   None
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_DEMO_CLEANUP_TESTS.DEMO_CT_SelectorClosedWindow"
+
+    Dim FailuresBefore  As Long     'Failures when the scenario started
+    Dim TempWorkbook    As Workbook 'Workbook captured and then closed
+    Dim TempName        As String   'Its name
+    Dim ResultText      As String   'Text the restore rendered
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+        FailuresBefore = DEMO_CT_BeginScenario()
+        On Error GoTo ErrorHandler
+
+'------------------------------------------------------------------------------
+' CAPTURE, CLOSE, RESTORE
+'------------------------------------------------------------------------------
+        Set TempWorkbook = Workbooks.Add(xlWBATWorksheet)
+        TempName = TempWorkbook.Name
+
+        Demo_CaptureUIState
+
+        TempWorkbook.Close SaveChanges:=False
+        Set TempWorkbook = Nothing
+
+        ThisWorkbook.Activate
+        WS.Activate
+        Demo_ResetUIToCapturedState
+
+'------------------------------------------------------------------------------
+' CHECK THE RENDERED FAILURE
+'------------------------------------------------------------------------------
+        ResultText = Demo_LastResultText
+
+        DEMO_CT_Check InStr(1, ResultText, vbLf & "FAILED: ", vbBinaryCompare) > 0, _
+                      Scenario & ".Failed", "[" & ResultText & "]"
+        DEMO_CT_Check InStr(1, ResultText, "WindowIdentity [", vbBinaryCompare) > 0, _
+                      Scenario & ".WindowIdentity", "[" & ResultText & "]"
+        DEMO_CT_Check InStr(1, ResultText, TempName, vbBinaryCompare) > 0, _
+                      Scenario & ".NamesWorkbook", "expected [" & TempName & "] in [" & ResultText & "]"
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+        On Error Resume Next
+        UI_ClearExcelUIStateSnapshot
+        If Not TempWorkbook Is Nothing Then
+            TempWorkbook.Close SaveChanges:=False
+        End If
+        Set TempWorkbook = Nothing
+        ThisWorkbook.Activate
+        WS.Activate
+        On Error GoTo 0
+
+        DEMO_CT_EndScenario Scenario, FailuresBefore
+        Exit Sub
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+        DEMO_CT_Fail Scenario & ".Unexpected", DEMO_CT_ErrText(Err.Number, Err.Source, Err.Description)
+        Resume SafeExit
+
+End Sub
+
+Private Sub DEMO_CT_CheckKept( _
+    ByVal WS As Worksheet, _
+    ByVal CheckName As String, _
+    ByVal Pattern As String, _
+    ByVal ResultStart As String)
+'
+'------------------------------------------------------------------------------
+'                 CHECK THE SELECTION AND THE RENDERED RESULT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Check that the selection still reads Pattern and, unless ResultStart is
+'   empty, that the second line of the result area starts with ResultStart
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_DEMO_CLEANUP_TESTS.DEMO_CT_CheckKept"
+
+    Dim ResultText  As String   'Text of the result area
+
+'------------------------------------------------------------------------------
+' CHECK
+'------------------------------------------------------------------------------
+        DEMO_CT_CheckText CheckName & ".Selection", Pattern, DEMO_CT_ReadSelection(WS)
+
+        If Len(ResultStart) > 0 Then
+            ResultText = Demo_LastResultText
+            DEMO_CT_Check InStr(1, ResultText, vbLf & ResultStart, vbBinaryCompare) > 0, _
+                          CheckName & ".Result", "expected a line starting [" & ResultStart & _
+                          "] in [" & ResultText & "]"
+        End If
+
+End Sub
+
+Private Function DEMO_CT_ReadStates() _
+    As String
+'
+'------------------------------------------------------------------------------
+'                        READ THE EIGHT ELEMENT STATES
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Read the eight managed elements independently of the demo, in the order
+'   Ribbon, Status Bar, Scroll Bars, Formula Bar, Headings, Workbook Tabs,
+'   Gridlines, Title Bar
+'
+' RETURNS
+'   String
+'     Eight characters: V visible, H hidden, ? unreadable
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_DEMO_CLEANUP_TESTS.DEMO_CT_ReadStates"
+
+    Dim ElementIndex    As Long     'Element being read
+    Dim IsVisible       As Boolean  'Its visibility
+    Dim States          As String   'Characters read so far
+
+'------------------------------------------------------------------------------
+' READ
+'------------------------------------------------------------------------------
+        For ElementIndex = 1 To SEL_ELEMENTS
+            If Not DEMO_CT_TryReadElement(ElementIndex, IsVisible) Then
+                States = States & "?"
+            ElseIf IsVisible Then
+                States = States & "V"
+            Else
+                States = States & "H"
+            End If
+        Next ElementIndex
+
+        DEMO_CT_ReadStates = States
+
+End Function
+
+Private Function DEMO_CT_TryReadElement( _
+    ByVal ElementIndex As Long, _
+    ByRef IsVisible As Boolean) _
+    As Boolean
+'
+'------------------------------------------------------------------------------
+'                            READ ONE ELEMENT STATE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Read one element through the production readers and Application, never
+'   through the demo's own NOW column
+'
+' WHY THIS EXISTS
+'   The checks must not trust the column the code under test writes
+'
+' INPUTS
+'   ElementIndex
+'     1 Ribbon, 2 Status Bar, 3 Scroll Bars, 4 Formula Bar, 5 Headings,
+'     6 Workbook Tabs, 7 Gridlines, 8 Title Bar
+'
+'   IsVisible
+'     Receives the element's visibility when the read succeeds
+'
+' RETURNS
+'   Boolean
+'     True when the element could be read
+'
+' BEHAVIOR
+'   - The Ribbon and the title bar are read through the production readers
+'   - The other six are read from Application and the active window
+'
+' ERROR POLICY
+'   - Does not raise; a failed read returns False
+'
+' DEPENDENCIES
+'   - UI_RuntimeTryGetRibbonVisible, UI_TryGetTitleBarVisible
+'
+' NOTES
+'   None
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_DEMO_CLEANUP_TESTS.DEMO_CT_TryReadElement"
+
+    Dim FailMsg As String   'Reason a production read failed
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+        On Error GoTo ErrorHandler
+
+'------------------------------------------------------------------------------
+' READ
+'------------------------------------------------------------------------------
+        DEMO_CT_TryReadElement = True
+
+        Select Case ElementIndex
+            Case 1
+                DEMO_CT_TryReadElement = UI_RuntimeTryGetRibbonVisible(IsVisible, FailMsg)
+            Case 2
+                IsVisible = Application.DisplayStatusBar
+            Case 3
+                IsVisible = Application.DisplayScrollBars
+            Case 4
+                IsVisible = Application.DisplayFormulaBar
+            Case 5
+                IsVisible = ActiveWindow.DisplayHeadings
+            Case 6
+                IsVisible = ActiveWindow.DisplayWorkbookTabs
+            Case 7
+                IsVisible = ActiveWindow.DisplayGridlines
+            Case 8
+                DEMO_CT_TryReadElement = UI_TryGetTitleBarVisible(IsVisible, FailMsg)
+            Case Else
+                DEMO_CT_TryReadElement = False
+        End Select
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+        Exit Function
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+        DEMO_CT_TryReadElement = False
+
+End Function
+
+Private Sub DEMO_CT_ApplyStates( _
+    ByVal States As String)
+'
+'------------------------------------------------------------------------------
+'                          APPLY EIGHT ELEMENT STATES
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Apply a V/H string to the eight elements in every window through the
+'   production API
+'
+' WHY THIS EXISTS
+'   Each scenario starts from a known baseline that the demo did not set
+'
+' INPUTS
+'   States
+'     Eight characters in element order: V show, H hide, anything else
+'     leaves the element unchanged
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - One UI_SetExcelUI_WithResult call on all Excel windows
+'
+' ERROR POLICY
+'   - A failed apply is a failed check named Arrange.<States>; an error
+'     raised by the call reaches the caller
+'
+' DEPENDENCIES
+'   - UI_SetExcelUI_WithResult, DEMO_CT_StateRequest, DEMO_CT_Fail
+'
+' NOTES
+'   None
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_DEMO_CLEANUP_TESTS.DEMO_CT_ApplyStates"
+
+    Dim FailureCount    As Long     'Failures the API reported
+    Dim FailureList     As Variant  'Their list
+
+'------------------------------------------------------------------------------
+' APPLY
+'------------------------------------------------------------------------------
+        If Not UI_SetExcelUI_WithResult( _
+            Ribbon:=DEMO_CT_StateRequest(States, 1), _
+            StatusBar:=DEMO_CT_StateRequest(States, 2), _
+            ScrollBars:=DEMO_CT_StateRequest(States, 3), _
+            FormulaBar:=DEMO_CT_StateRequest(States, 4), _
+            Headings:=DEMO_CT_StateRequest(States, 5), _
+            WorkbookTabs:=DEMO_CT_StateRequest(States, 6), _
+            Gridlines:=DEMO_CT_StateRequest(States, 7), _
+            TitleBar:=DEMO_CT_StateRequest(States, 8), _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList) Then
+            DEMO_CT_Fail "Arrange." & States, CStr(FailureCount) & " failure(s) applying the baseline"
+        End If
+
+End Sub
+
+Private Function DEMO_CT_StateRequest( _
+    ByVal States As String, _
+    ByVal ElementIndex As Long) _
+    As UIVisibility
+'
+'------------------------------------------------------------------------------
+'                        TRANSLATE ONE STATE CHARACTER
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Turn the V/H/? character of one element into a UIVisibility request
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' TRANSLATE
+'------------------------------------------------------------------------------
+        Select Case Mid$(States, ElementIndex, 1)
+            Case "V"
+                DEMO_CT_StateRequest = UI_Show
+            Case "H"
+                DEMO_CT_StateRequest = UI_Hide
+            Case Else
+                DEMO_CT_StateRequest = UI_LeaveUnchanged
+        End Select
+
+End Function
+
+Private Function DEMO_CT_ReadSelection( _
+    ByVal WS As Worksheet) _
+    As String
+'
+'------------------------------------------------------------------------------
+'                              READ THE SELECTION
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Read the eight check boxes of the demo sheet in element order
+'
+' RETURNS
+'   String
+'     Eight characters: 1 checked, 0 unchecked, ? unreadable
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_DEMO_CLEANUP_TESTS.DEMO_CT_ReadSelection"
+
+    Dim ElementIndex    As Long     'Check box being read
+    Dim IsChecked       As Boolean  'Its state
+    Dim FailMsg         As String   'Reason a read failed
+    Dim Marks           As String   'Characters read so far
+
+'------------------------------------------------------------------------------
+' READ
+'------------------------------------------------------------------------------
+        For ElementIndex = 1 To SEL_ELEMENTS
+            If Not DEMO_CB_TryGetState(WS, DEMO_CT_ElementCheckBox(ElementIndex), IsChecked, FailMsg) Then
+                Marks = Marks & "?"
+            ElseIf IsChecked Then
+                Marks = Marks & "1"
+            Else
+                Marks = Marks & "0"
+            End If
+        Next ElementIndex
+
+        DEMO_CT_ReadSelection = Marks
+
+End Function
+
+Private Sub DEMO_CT_WriteSelection( _
+    ByVal WS As Worksheet, _
+    ByVal Marks As String)
+'
+'------------------------------------------------------------------------------
+'                             WRITE THE SELECTION
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Write a 1/0 string to the eight check boxes, as a user's clicks would;
+'   a ? character leaves its check box unchanged
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_DEMO_CLEANUP_TESTS.DEMO_CT_WriteSelection"
+
+    Dim ElementIndex    As Long     'Check box being written
+    Dim Mark            As String   'Its character
+    Dim FailMsg         As String   'Reason a write failed
+
+'------------------------------------------------------------------------------
+' WRITE
+'------------------------------------------------------------------------------
+        For ElementIndex = 1 To SEL_ELEMENTS
+            Mark = Mid$(Marks, ElementIndex, 1)
+            If Mark = "1" Or Mark = "0" Then
+                If Not DEMO_CB_TrySetState(WS, DEMO_CT_ElementCheckBox(ElementIndex), _
+                                           Mark = "1", FailMsg) Then
+                    DEMO_CT_Fail "Arrange.Selection", FailMsg
+                End If
+            End If
+        Next ElementIndex
+
+End Sub
+
+Private Function DEMO_CT_ElementCheckBox( _
+    ByVal ElementIndex As Long) _
+    As String
+'
+'------------------------------------------------------------------------------
+'                         NAME AN ELEMENT'S CHECK BOX
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Return the demo check-box name of an element, mirroring the CB_
+'   constants of M_EXCEL_UI_DEMO
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' NAME
+'------------------------------------------------------------------------------
+        DEMO_CT_ElementCheckBox = CStr(Choose(ElementIndex, "chkRibbon", "chkStatusBar", _
+            "chkScrollBars", "chkFormulaBar", "chkHeadings", "chkWorkbookTabs", _
+            "chkGridlines", "chkTitleBar"))
+
+End Function
+
+Private Function DEMO_CT_ElementName( _
+    ByVal ElementIndex As Long) _
+    As String
+'
+'------------------------------------------------------------------------------
+'                               NAME AN ELEMENT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Return the element name used in check names
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' NAME
+'------------------------------------------------------------------------------
+        DEMO_CT_ElementName = CStr(Choose(ElementIndex, "Ribbon", "StatusBar", _
+            "ScrollBars", "FormulaBar", "Headings", "WorkbookTabs", _
+            "Gridlines", "TitleBar"))
 
 End Function
 

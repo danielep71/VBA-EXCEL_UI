@@ -136,7 +136,8 @@ class ContractTests(unittest.TestCase):
     def test_the_demo_macros_are_what_the_demo_entry_point_runs(self) -> None:
         body = vba_procedure(DEMO_TESTS, script_value("DemoLoggedMacro"))
         macros = [script_value(name) for name in
-                  ("DemoCleanupMacro", "DemoBuildMacro", "DemoClearMacro", "DemoHideMacro", "DemoShowMacro")]
+                  ("DemoCleanupMacro", "DemoBuildMacro", "DemoClearMacro", "DemoHideMacro", "DemoShowMacro",
+                   "DemoSelectorMacro")]
         self.assertEqual(case_labels(body), macros)
         publics = vba_publics(*sorted((ROOT / "demo").glob("*.bas")))
         for name in [*macros, script_value("DemoLoggedMacro"), script_value("DemoTitleBarStateMacro")]:
@@ -306,7 +307,7 @@ class LogSinkSourceTests(unittest.TestCase):
     def test_every_demo_harness_line_goes_through_the_sink(self) -> None:
         text = read(DEMO_TESTS)
         self.assertEqual(re.findall(r"(?m)^[ \t]*Debug\.Print (.*)$", text), ["LineText"])
-        self.assertEqual(len(re.findall(r"(?m)^[ \t]*DEMO_CT_Print ", text)), 9)
+        self.assertEqual(len(re.findall(r"(?m)^[ \t]*DEMO_CT_Print ", text)), 11)
 
     def test_the_entry_points_report_instead_of_raising(self) -> None:
         for path, name in ((TEST_CERTIFICATION, "TST_RunRunnerWithLog"), (DEMO_TESTS, "Demo_Test_RunLogged")):
@@ -643,8 +644,8 @@ class ScriptRunTests(unittest.TestCase):
             "FAIL preflight", "FAIL certification", "FAIL open-development", "FAIL Test_EXCEL_UI_RunCore",
             "FAIL Test_EXCEL_UI_RunAll", "FAIL Test_EXCEL_UI_RunRibbonSdiProbe", "FAIL close-development",
             "FAIL demo-build", "FAIL demo-open", "FAIL demo-compile", "FAIL demo-cleanup-checks",
-            "FAIL demo-create-sheet-1", "FAIL demo-create-sheet-2", "FAIL default-printer", "FAIL demo-titlebar",
-            "FAIL close-demo"])
+            "FAIL demo-create-sheet-1", "FAIL demo-create-sheet-2", "FAIL demo-selector-checks",
+            "FAIL default-printer", "FAIL demo-titlebar", "FAIL close-demo"])
         self.assertTrue(all(line.endswith("not run: the preflight failed") for line in summary[2:-1]))
         self.assertNotIn("[", "".join(summary[1:-1]))
         self.assertIn("RESULT: FAIL", completed.stdout)
@@ -679,8 +680,8 @@ class ScriptRunTests(unittest.TestCase):
                 self.assertEqual(summary[-1], "RESULT: FAIL | SMOKE")
                 self.assertIn("RESULT: FAIL | SMOKE", completed.stdout)
                 not_run = ["certification", "demo-build", "demo-open", "demo-compile", "demo-cleanup-checks",
-                           "demo-create-sheet-1", "demo-create-sheet-2", "default-printer", "demo-titlebar",
-                           "close-demo"]
+                           "demo-create-sheet-1", "demo-create-sheet-2", "demo-selector-checks", "default-printer",
+                           "demo-titlebar", "close-demo"]
                 self.assertEqual(summary[1], "Mode: smoke; not run: " + ", ".join(not_run))
                 steps = [line.split(":", 1)[0] for line in summary[2:-1]]
                 self.assertEqual(steps, [

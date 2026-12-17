@@ -27,11 +27,14 @@ For the commit checked out in this repository:
    sheet, is skipped, not failed. The step is then SKIP, which is not a pass;
 9. demo-create-sheet-1 and demo-create-sheet-2: time two runs of
    Demo_CreateDemoSheet, and warn above -SlowBuildSeconds;
-10. default-printer: records the name and status of the Windows default
+10. demo-selector-checks: runs Demo_Test_RunSelectorChecks, which drives the
+    demo actions and checks the elements they change, the selection they keep
+    and the result they render;
+11. default-printer: records the name and status of the Windows default
     printer;
-11. demo-titlebar: selects only chkTitleBar on the demo sheet, runs the HIDE
+12. demo-titlebar: selects only chkTitleBar on the demo sheet, runs the HIDE
     and SHOW actions, and reads the title bar back after each;
-12. close-demo: closes the demo workbook without saving and quits that Excel
+13. close-demo: closes the demo workbook without saving and quits that Excel
     instance.
 
 Smoke: with -Smoke the script checks only that the commit builds, compiles and
@@ -156,6 +159,7 @@ $RunnerMacro = 'TST_RunRunnerWithLog'
 $DemoLoggedMacro = 'Demo_Test_RunLogged'
 $DemoTitleBarStateMacro = 'Demo_Test_TitleBarState'
 $DemoCleanupMacro = 'Demo_Test_RunCleanupChecks'
+$DemoSelectorMacro = 'Demo_Test_RunSelectorChecks'
 $DemoBuildMacro = 'Demo_CreateDemoSheet'
 $DemoClearMacro = 'Demo_ClearAllUI'
 $DemoHideMacro = 'Demo_HideSelectedUI'
@@ -863,6 +867,7 @@ $fullSteps = @(
     (New-CheckStep 'demo-cleanup-checks' 'demo-cleanup-checks.log'),
     (New-CheckStep 'demo-create-sheet-1' 'demo-create-sheet-1.log'),
     (New-CheckStep 'demo-create-sheet-2' 'demo-create-sheet-2.log'),
+    (New-CheckStep 'demo-selector-checks' 'demo-selector-checks.log'),
     (New-CheckStep 'default-printer' ''),
     (New-CheckStep 'demo-titlebar' $titleBarLog),
     (New-CheckStep 'close-demo' '')
@@ -884,7 +889,8 @@ else {
     $notRun = @()
 }
 $runnerNames = @($runnerList)
-$demoChecks = @('demo-cleanup-checks', 'demo-create-sheet-1', 'demo-create-sheet-2', 'demo-titlebar')
+$demoChecks = @('demo-cleanup-checks', 'demo-create-sheet-1', 'demo-create-sheet-2', 'demo-selector-checks',
+    'demo-titlebar')
 
 $script:Session = [ordered]@{
     schema           = 1
@@ -1132,6 +1138,13 @@ try {
                         Set-CheckStep $name 'FAIL' ($outcome.Detail + '; ' + $timing) -Seconds $outcome.Seconds
                     }
                 }
+
+                # --- demo-selector-checks ---------------------------------------
+                $step = Find-CheckStep 'demo-selector-checks'
+                Set-CheckStep $step.name 'RUNNING' $DemoSelectorMacro
+                $outcome = Invoke-LoggedMacro -State $demoState -EntryPoint $DemoLoggedMacro -Macro $DemoSelectorMacro `
+                    -LogPath (Join-Path $script:BundleDir $step.log)
+                Set-CheckStep $step.name (Get-OutcomeStatus $outcome) $outcome.Detail -Seconds $outcome.Seconds
             }
             else {
                 Skip-CheckStep $demoChecks 'the demo workbook did not compile'

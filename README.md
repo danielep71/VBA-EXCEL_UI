@@ -1031,6 +1031,23 @@ demo/M_DEMO_BUILDER.bas
 demo/M_DEMO_CLEANUP_TESTS.bas
 ```
 
+The demo sheet, `DEMO_UI`, shows each feature of the API on one page:
+
+- The check boxes are only the **selection** for the next **SHOW SELECTED
+  UI** or **HIDE SELECTED UI**. An unchecked element is left unchanged. Only
+  **SELECT ALL**, **CLEAR ALL** and **RESET SHEET** change the check boxes.
+- The **NOW** column shows the current state of each element, read from the
+  active window. **REFRESH STATE** reads it again; it never changes the
+  check boxes.
+- **KIOSK**, **ANALYST** and **MINIMAL** apply a complete view of all eight
+  elements. **SHOW ALL UI** shows every element in every window.
+- **Target scope** chooses the windows that SHOW, HIDE and the views reach.
+  **Ribbon restore** chooses the `RibbonPolicy` of **RESTORE STATE**.
+- **CAPTURE STATE**, **RESTORE STATE** and **CLEAR SNAPSHOT** drive the
+  snapshot.
+- **LAST RESULT** shows the outcome of the last action. A failure lists each
+  entry the API returned, so a partial result never looks like a success.
+
 The macro-enabled demo workbook is intentionally **not committed to Git**.
 
 A tested demo workbook is published as a GitHub Release asset, named for the tag it was built from:
@@ -1044,9 +1061,11 @@ attached asset. The most recent is `EXCEL_UI_DEMO_v1.1.2.xlsm` on
 [v1.1.2](https://github.com/danielep71/VBA-EXCEL_UI/releases/tag/v1.1.2).
 
 > [!NOTE]
-> The demo workbook is not a behavioral reference. Its worksheet control
-> wiring can lag the current demo source, and a rebuilt demo is scheduled for
-> `1.2.0`; until then, the examples in this document are authoritative.
+> The published workbooks predate the demo sheet described above, and their
+> control wiring does not match it. Until a release carries a workbook built
+> from this source, build one with `tools\Sync-EXCEL_UI-VBA.ps1 -Mode Demo
+> -NewWorkbook`, as [CONTRIBUTING.md](CONTRIBUTING.md) shows. The examples in
+> this document remain the reference for the API.
 
 From v1.1.3, the Release workflow attaches the source archives
 `VBA-EXCEL_UI-X.Y.Z.zip` and `VBA-EXCEL_UI-X.Y.Z.tar.gz` and their

@@ -451,7 +451,7 @@ class WinApiErrorCapture(GateTestCase):
     def test_fails_when_the_demo_reads_its_error_after_another_statement(self) -> None:
         capture = "        LastErr = Err.LastDllError\r\n"
         self.repo.replace(DEMO, capture, "        FailMsg = vbNullString\r\n" + capture)
-        self.assertFails("Demo_TryGetTitleBarVisibility: Err.LastDllError read after an intervening statement",
+        self.assertFails("Demo_TryGetFrameCaptionVisible: Err.LastDllError read after an intervening statement",
                          "Demo_GetWindowLongPtr is not immediately followed by its Err.LastDllError capture")
 
     def test_fails_when_the_demo_drops_out_of_scope(self) -> None:
