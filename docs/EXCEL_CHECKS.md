@@ -255,8 +255,10 @@ cannot run because one it depends on failed is a `FAIL` that says which.
     action except **SELECT ALL** and **CLEAR ALL** changes the check boxes,
     and that a restore whose captured workbook has closed shows the failure
     and names that workbook. It reads each element through the public API,
-    not through the sheet's state column. On exit it puts back the elements,
-    the check boxes and the options it found, and clears the snapshot.
+    not through the sheet's state column. Its baselines reach every window,
+    so on exit it puts back the elements, the Headings, Workbook Tabs and
+    Gridlines of each window that was open, the check boxes and the options
+    it found, and clears the snapshot.
 11. **default-printer.** Records the name, the **Work offline** setting, the
     status and whether it is a network printer, of the Windows default
     printer, from `Win32_Printer`. Excel lays sheets out through that

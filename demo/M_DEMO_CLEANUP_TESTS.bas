@@ -725,7 +725,9 @@ Public Sub Demo_Test_RunSelectorChecks()
 '   - Z05: a restore whose captured workbook has closed renders the failure
 '     and names that workbook
 '   - Writes back the recorded state, selection and options, and clears the
-'     snapshot, on every exit
+'     snapshot, on every exit. The scenarios apply their baselines to every
+'     window, so the Headings, Workbook Tabs and Gridlines of each window open
+'     on entry are recorded and written back to that window
 '   - Prints one line per scenario and a DEMO SELECTOR CHECKS summary
 '
 ' ERROR POLICY
@@ -739,7 +741,8 @@ Public Sub Demo_Test_RunSelectorChecks()
 '   - M_DEMO_BUILDER: DEMO_CB_TryGetState, DEMO_CB_TrySetState
 '   - DEMO_CT_SelectorOneHot, DEMO_CT_SelectorMixed, DEMO_CT_SelectorKept,
 '     DEMO_CT_SelectorClosedWindow, DEMO_CT_ReadStates, DEMO_CT_ReadSelection,
-'     DEMO_CT_ApplyStates and DEMO_CT_WriteSelection
+'     DEMO_CT_ApplyStates, DEMO_CT_WriteSelection, DEMO_CT_RecordWindows and
+'     DEMO_CT_RestoreWindows
 '
 ' NOTES
 '   Needs a real Excel host and the demo workbook, where tools\Check-EXCEL_UI.ps1
@@ -766,6 +769,7 @@ Public Sub Demo_Test_RunSelectorChecks()
     Dim EntrySelection      As String       'Selection on entry, as 1/0/?
     Dim EntryScope          As Variant      'Target scope cell on entry
     Dim EntryPolicy         As Variant      'Ribbon policy cell on entry
+    Dim EntryWindows        As Collection   'Window-level settings of every window on entry
     Dim EntryRecorded       As Boolean      'The entry values above are valid
     Dim Summary             As String       'Summary line
     Dim RaisedNumber        As Long         'Error that stopped the run
@@ -807,6 +811,7 @@ Public Sub Demo_Test_RunSelectorChecks()
         EntrySelection = DEMO_CT_ReadSelection(WS)
         EntryScope = WS.Range(SEL_SCOPE_CELL).Value
         EntryPolicy = WS.Range(SEL_POLICY_CELL).Value
+        Set EntryWindows = DEMO_CT_RecordWindows()
         EntryRecorded = True
 
         WS.Range(SEL_SCOPE_CELL).Value = SEL_SCOPE_ALL
@@ -833,12 +838,14 @@ SafeExit:
             ThisWorkbook.Activate
             WS.Activate
             DEMO_CT_ApplyStates EntryStates
+            DEMO_CT_RestoreWindows EntryWindows
             DEMO_CT_WriteSelection WS, EntrySelection
             WS.Range(SEL_SCOPE_CELL).Value = EntryScope
             WS.Range(SEL_POLICY_CELL).Value = EntryPolicy
         End If
 
         Set WS = Nothing
+        Set EntryWindows = Nothing
         On Error GoTo 0
 
     'Print the summary line
@@ -7266,6 +7273,120 @@ Private Function DEMO_CT_StateRequest( _
         End Select
 
 End Function
+
+Private Function DEMO_CT_RecordWindows() _
+    As Collection
+'
+'------------------------------------------------------------------------------
+'               RECORD THE WINDOW-LEVEL SETTINGS OF EACH WINDOW
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Record Headings, Workbook Tabs and Gridlines of every Excel window, each
+'   with its own Window object
+'
+' WHY THIS EXISTS
+'   The selector scenarios apply their baselines to every window. Writing
+'   back the demo window's values would overwrite the settings each other
+'   window had
+'
+' INPUTS
+'   None
+'
+' RETURNS
+'   Collection
+'     One Array(Window, Headings, WorkbookTabs, Gridlines) per window that
+'     could be read
+'
+' BEHAVIOR
+'   - Reads each window of Application.Windows; a window that cannot be read
+'     is left out
+'
+' ERROR POLICY
+'   - Does not raise
+'
+' DEPENDENCIES
+'   - Excel object model: Application.Windows
+'
+' NOTES
+'   None
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_DEMO_CLEANUP_TESTS.DEMO_CT_RecordWindows"
+
+    Dim Recorded    As Collection   'Settings read so far
+    Dim W           As Window       'Window being read
+    Dim Entry       As Variant      'Its settings
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+        On Error Resume Next
+        Set Recorded = New Collection
+
+'------------------------------------------------------------------------------
+' READ EACH WINDOW
+'------------------------------------------------------------------------------
+        For Each W In Application.Windows
+            Err.Clear
+            Entry = Array(W, W.DisplayHeadings, W.DisplayWorkbookTabs, W.DisplayGridlines)
+            If Err.Number = 0 Then
+                Recorded.Add Entry
+            End If
+        Next W
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+        On Error GoTo 0
+        Set DEMO_CT_RecordWindows = Recorded
+
+End Function
+
+Private Sub DEMO_CT_RestoreWindows( _
+    ByVal Recorded As Collection)
+'
+'------------------------------------------------------------------------------
+'             WRITE BACK THE WINDOW-LEVEL SETTINGS OF EACH WINDOW
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Write the settings DEMO_CT_RecordWindows read back to each window that
+'   is still open; a failed write is a failed check
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_DEMO_CLEANUP_TESTS.DEMO_CT_RestoreWindows"
+
+    Dim Entry   As Variant  'Settings of one window
+
+'------------------------------------------------------------------------------
+' WRITE EACH WINDOW
+'------------------------------------------------------------------------------
+        If Recorded Is Nothing Then Exit Sub
+
+        On Error Resume Next
+        For Each Entry In Recorded
+            Err.Clear
+            Entry(0).DisplayHeadings = Entry(1)
+            Entry(0).DisplayWorkbookTabs = Entry(2)
+            Entry(0).DisplayGridlines = Entry(3)
+            If Err.Number <> 0 Then
+                DEMO_CT_Fail "Cleanup.Windows", DEMO_CT_ErrText(Err.Number, Err.Source, Err.Description)
+            End If
+        Next Entry
+        On Error GoTo 0
+
+End Sub
 
 Private Function DEMO_CT_ReadSelection( _
     ByVal WS As Worksheet) _
