@@ -886,7 +886,8 @@ issue, so keeping the state word true is up to you.
 
 ## 🚀 Pull requests
 
-A pull request should answer:
+The pull request template asks what changes and why, the issue, the
+verification and the compatibility impact. A pull request should answer:
 
 ```text
 What problem does this solve?
@@ -931,39 +932,6 @@ issue reference — at the merge.
   the issue, including the Excel check for a VBA change.
 - Otherwise write `Refs #N`. I close the issue by hand once the rest is done,
   with a *Resolution* section.
-
-<a id="pull-request-reference"></a>
-
-### Pull request reference
-
-The pull request template asks for the classification and the affected
-surface in one line each. Choose from these lists.
-
-#### Change classification
-
-- Defect correction
-- Backward-compatible capability
-- Breaking API, behavior, deployment, or migration change
-- Internal refactor with no intended supported-behavior change
-- Test, fixture, reference-data, or validation change
-- Performance change
-- Security or trust-boundary hardening
-- Documentation-only change
-- Repository tooling, workflow, or governance change
-- Packaging or release preparation
-- Excel-state ownership or recovery change
-- Window identity, title-bar, Ribbon, or WinAPI change
-- Snapshot, diagnostic, or structured-result change
-
-#### Affected surface
-
-- Public `UI_*` facade
-- Runtime and application-level UI state
-- Snapshot capture and restoration
-- Title-bar and native-window integration
-- Multi-window targeting and identity
-- Diagnostics and recovery
-- No runtime or supported surface — documentation/repository-only
 
 <a id="documentation-and-release-hygiene"></a>
 

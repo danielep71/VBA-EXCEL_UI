@@ -307,9 +307,9 @@ Where policy requires a pull request, make these items easy to verify:
 - compatibility, migration, and security notes;
 - remaining limitations.
 
-The pull request template has a *Release pull request* table for the final
-head SHA, the reviewed SHA, the certified SHA and tree, the final Wiki SHA and
-the tag candidate.
+Record in the description of the release pull request the final head SHA, the
+reviewed SHA, the certified SHA and tree, the final Wiki SHA and, after the
+merge, the tag candidate.
 
 ### Release readiness
 
