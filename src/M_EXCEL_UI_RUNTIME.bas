@@ -37,6 +37,8 @@ Option Private Module
 '     insertion order, and logs them to the Immediate Window on request.
 '   - Reads and writes the Ribbon and Boolean object-model properties without
 '     raising, reading first so that a value already correct is not written.
+'   - Writes the Scroll Bars and then writes back each window's Workbook Tabs,
+'     which Excel changes with them.
 '   - Provides the quiet-update scope that suppresses ScreenUpdating and
 '     restores it only when a readback confirmed that this scope suppressed it.
 '   - Builds the shared diagnostic text: the Err description, the window label
@@ -172,6 +174,8 @@ Option Private Module
 '   1.1.3
 '
 ' HISTORY
+'   2026-12-17 - Added UI_RuntimeSetScrollBarsKeepingTabs: a Scroll Bars
+'                write no longer changes the Workbook Tabs (#348).
 '   2026-12-17 - The empty-list row says "could not be allocated", as README
 '                and the Wiki do, and the text above it says that storing
 '                the first array in the buffer is part of allocating it
@@ -1626,6 +1630,165 @@ ErrorHandler:
         FailMsg = UI_RuntimeBuildErrorText
 
 End Function
+
+Public Sub UI_RuntimeSetScrollBarsKeepingTabs( _
+    ByVal ProcName As String, _
+    ByVal ShowScrollBars As Boolean, _
+    ByVal LogFailures As Boolean, _
+    ByRef Succeeded As Boolean, _
+    ByRef FailureCount As Long, _
+    ByRef FailureList As Variant, _
+    ByVal CaptureFailureList As Boolean)
+'
+'------------------------------------------------------------------------------
+'            SET THE SCROLL BARS AND KEEP EACH WINDOW'S SHEET TABS
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Writes Application.DisplayScrollBars and then writes back the
+'   DisplayWorkbookTabs value each window had before that write.
+'
+' WHY THIS EXISTS
+'   Excel also changes DisplayWorkbookTabs when DisplayScrollBars changes:
+'   showing the Scroll Bars showed the sheet tabs, and hiding them hid the
+'   tabs. A caller who changes the Scroll Bars and leaves the Workbook Tabs
+'   unchanged must find the tabs as they were (#348).
+'
+' INPUTS
+'   ProcName
+'     Public caller name used for diagnostics.
+'
+'   ShowScrollBars
+'     Requested Application.DisplayScrollBars value.
+'
+'   LogFailures
+'     True to emit Immediate Window diagnostics.
+'
+'   Succeeded / FailureCount / FailureList / CaptureFailureList
+'     The caller's result contract, passed to UI_RuntimeHandleFailure.
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Reads DisplayWorkbookTabs of every window in Application.Windows.
+'   - Writes DisplayScrollBars only when it differs from ShowScrollBars.
+'   - Writes back DisplayWorkbookTabs of each window whose value it read and
+'     whose value is now different; a window it could not read is left alone.
+'
+' ERROR POLICY
+'   - Does not raise.
+'   - Records a failed Scroll Bars write as "ScrollBars" and a failed write
+'     back as "WorkbookTabs [<window>]", and goes on with the other windows.
+'   - An unexpected error is recorded as "ScrollBars".
+'
+' DEPENDENCIES
+'   - UI_RuntimeTryGetBooleanProperty
+'   - UI_RuntimeTrySetBooleanPropertyIfNeeded
+'   - UI_RuntimeHandleFailure
+'   - UI_RuntimeBuildWindowLabel
+'   - UI_RuntimeBuildErrorText
+'
+' NOTES
+'   The callers write the requested Workbook Tabs after the application-level
+'   elements, so a request that sets both still gets the requested tabs.
+'
+' CALLED FROM
+'   - M_EXCEL_UI
+'   - M_EXCEL_UI_SNAPSHOT
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_RUNTIME.UI_RuntimeSetScrollBarsKeepingTabs"
+
+    Dim WindowCount     As Long     'Windows open before the write
+    Dim TabWindows()    As Object   'Those windows
+    Dim TabValues()     As Boolean  'Their Workbook Tabs before the write
+    Dim TabKnown()      As Boolean  'The value above could be read
+    Dim WindowIndex     As Long     'Window being read or written
+    Dim Msg             As String   'Per-step failure reason
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+    'Route unexpected runtime errors to the error handler
+        On Error GoTo ErrorHandler
+
+'------------------------------------------------------------------------------
+' RECORD THE WORKBOOK TABS
+'------------------------------------------------------------------------------
+    'Read the sheet-tab state of every window before Excel can change it
+        WindowCount = Application.Windows.Count
+
+        If WindowCount > 0 Then
+            ReDim TabWindows(1 To WindowCount)
+            ReDim TabValues(1 To WindowCount)
+            ReDim TabKnown(1 To WindowCount)
+
+            For WindowIndex = 1 To WindowCount
+                Set TabWindows(WindowIndex) = Application.Windows(WindowIndex)
+                TabKnown(WindowIndex) = UI_RuntimeTryGetBooleanProperty( _
+                    TabWindows(WindowIndex), "DisplayWorkbookTabs", _
+                    TabValues(WindowIndex), Msg)
+            Next WindowIndex
+        End If
+
+'------------------------------------------------------------------------------
+' WRITE THE SCROLL BARS
+'------------------------------------------------------------------------------
+    'Write the requested value; a value already correct is not written
+        If Not UI_RuntimeTrySetBooleanPropertyIfNeeded( _
+            Application, "DisplayScrollBars", ShowScrollBars, Msg) Then
+
+            UI_RuntimeHandleFailure _
+                ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
+                CaptureFailureList, "ScrollBars", Msg
+        End If
+
+'------------------------------------------------------------------------------
+' WRITE BACK THE WORKBOOK TABS
+'------------------------------------------------------------------------------
+    'Write back each recorded value that Excel changed
+        For WindowIndex = 1 To WindowCount
+            If TabKnown(WindowIndex) Then
+                If Not UI_RuntimeTrySetBooleanPropertyIfNeeded( _
+                    TabWindows(WindowIndex), "DisplayWorkbookTabs", _
+                    TabValues(WindowIndex), Msg) Then
+
+                    UI_RuntimeHandleFailure _
+                        ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
+                        CaptureFailureList, _
+                        "WorkbookTabs [" & UI_RuntimeBuildWindowLabel(TabWindows(WindowIndex)) & "]", _
+                        Msg
+                End If
+            End If
+        Next WindowIndex
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+    'Exit before the error-handler block
+        Exit Sub
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+    'Capture the error text before any other call
+        Msg = UI_RuntimeBuildErrorText
+
+    'Record it against the Scroll Bars and stop
+        UI_RuntimeHandleFailure _
+            ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
+            CaptureFailureList, "ScrollBars", Msg
+        Resume SafeExit
+
+End Sub
 
 Public Function UI_RuntimeTryGetRibbonVisible( _
     ByRef IsVisible As Boolean, _

@@ -108,6 +108,11 @@ The public API remains concentrated in `M_EXCEL_UI`. Internal responsibilities a
 Scroll Bars and Formula Bar are genuinely application-level and affect the whole
 Excel process.
 
+Excel also changes each window's Workbook Tabs when the Scroll Bars change. The
+API writes back the Workbook Tabs each window had, so a call that changes only
+the Scroll Bars leaves the sheet tabs as they were
+([#348](https://github.com/danielep71/VBA-EXCEL_UI/issues/348)).
+
 The Ribbon and the title bar are **not** application-level, despite having no
 window argument in their APIs. Modern Excel uses the Single Document Interface,
 in which each workbook window is a separate top-level window with its own Ribbon
@@ -775,7 +780,7 @@ raise, with the failure in the error it carries.
 [`tools/certification-manifest.json`](tools/certification-manifest.json) is the
 release contract: the units, in the order a run executes them, and the
 mandatory cases of each, named by the procedure that runs them. Version 4 lists
-68 cases in six units. Two of them, `CertificationSelfTest` and
+69 cases in six units. Two of them, `CertificationSelfTest` and
 `OwnershipCleanupChecks`, are isolated units: each calls certification itself,
 so each runs once before the live record opens, with no certification active,
 and is recorded afterwards. Their nested runs cannot reach the accounting of the
