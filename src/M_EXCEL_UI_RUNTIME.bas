@@ -148,6 +148,8 @@ Option Private Module
 '   can fail under the same pressure; the list is then left as it was.
 '
 '   When the FIRST entry cannot be allocated, no slot exists to hold a marker.
+'   Allocating it covers both building the one-entry array and storing that
+'   array in the buffer; either step can fail, and both read the same.
 '   The list is then left Empty - never a partial array, and never whatever
 '   non-array value the buffer held - and the count still advances. A later
 '   entry in the same pass can start a new list, which then holds fewer
@@ -157,7 +159,7 @@ Option Private Module
 '
 '       FailureCount = 0, list Empty      no failure was recorded
 '       FailureCount > 0, list Empty      the first entry could not be
-'                                         allocated or published
+'                                         allocated
 '       FailureCount > entries in list    the list is degraded or truncated
 '
 '   When list capture was not requested the list is never touched, so an
@@ -170,6 +172,10 @@ Option Private Module
 '   1.1.3
 '
 ' HISTORY
+'   2026-12-17 - The empty-list row says "could not be allocated", as README
+'                and the Wiki do, and the text above it says that storing
+'                the first array in the buffer is part of allocating it
+'                (#318). No behavior change.
 '   2026-12-14 - Writes the truncation marker in place through the
 '                Variant instead of copying the failure list into a local
 '                array and back (#277).
@@ -192,7 +198,7 @@ Option Private Module
 '   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
 ' UPDATED
-'   2026-12-14
+'   2026-12-17
 '==============================================================================
 
 '------------------------------------------------------------------------------

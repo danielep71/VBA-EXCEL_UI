@@ -107,6 +107,14 @@ Use only the categories needed by a release.
   `v1.1.3` on `51174dc01c3daf7883a76fc8c2ddefb6c8ac1d44`, the merge commit of
   #320. The release notes published with the tag still show them open, as
   they were when the tag was taken.
+- Two module headers agree with README, INSTALLATION and the Wiki
+  ([#318](https://github.com/danielep71/VBA-EXCEL_UI/issues/318)).
+  `M_EXCEL_UI_TITLEBAR` says it compiles for 32-bit Office and that releases
+  are certified on 64-bit Office only, instead of saying it supports 32-bit
+  Office. `M_EXCEL_UI_RUNTIME` says that an `Empty` list with a positive
+  count means the first entry could not be allocated, and that storing the
+  first array in the buffer is part of allocating it. Only comments changed;
+  no VBA statement did.
 
 ### 🔧 Changed
 
