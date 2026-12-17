@@ -1804,8 +1804,8 @@ Private Function TST_CertManifestCase( _
 '   - Clears UnitName and CaseId and sets the result to FALSE.
 '   - Looks Index up in a Select Case. Cases 1 and 2 are the two isolated
 '     units, 3 to 48 belong to the RegressionPack unit, 49 to the
-'     SnapshotIdentity unit, 50 to 55 to the TitleBarSdiIdentity unit and 56 to
-'     63 to the AchievedStateVerification unit.
+'     SnapshotIdentity unit, 50 to 59 to the TitleBarSdiIdentity unit and 60 to
+'     67 to the AchievedStateVerification unit.
 '   - For a listed Index it sets UnitName and CaseId and returns TRUE. Any
 '     other Index leaves both empty and returns FALSE.
 '
@@ -1824,11 +1824,12 @@ Private Function TST_CertManifestCase( _
 '   - TST_CertLoadExpected
 '
 ' HISTORY
+'   2026-12-17 - Registers the four Ribbon restore policy cases (#44).
 '   2026-12-13 - Registers TST_Case_WithResult_ListPublishFailure (#276).
 '   2026-11-27 - Added (#42).
 '
 ' UPDATED
-'   2026-12-13
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -2061,34 +2062,50 @@ Private Function TST_CertManifestCase( _
                 CaseId = "TST_Case_TitleBarClosedFrameReopenedIsRefused"
 
             Case 56
-                UnitName = "AchievedStateVerification"
-                CaseId = "TST_Case_AchievedAppLevelState"
+                UnitName = "TitleBarSdiIdentity"
+                CaseId = "TST_Case_RibbonActivatePolicyRestoresCapturedWindow"
 
             Case 57
-                UnitName = "AchievedStateVerification"
-                CaseId = "TST_Case_AchievedWindowStateAllWindows"
+                UnitName = "TitleBarSdiIdentity"
+                CaseId = "TST_Case_RibbonActivatePolicyRefusesClosedWindow"
 
             Case 58
-                UnitName = "AchievedStateVerification"
-                CaseId = "TST_Case_AchievedWindowStateActiveWindow"
+                UnitName = "TitleBarSdiIdentity"
+                CaseId = "TST_Case_RibbonActivatePolicyReportsEachFailure"
 
             Case 59
-                UnitName = "AchievedStateVerification"
-                CaseId = "TST_Case_AchievedWindowStateActiveWorkbookWindows"
+                UnitName = "TitleBarSdiIdentity"
+                CaseId = "TST_Case_RibbonPolicyLeaveUnchangedAndInvalid"
 
             Case 60
                 UnitName = "AchievedStateVerification"
-                CaseId = "TST_Case_AchievedTitleBarFrameState"
+                CaseId = "TST_Case_AchievedAppLevelState"
 
             Case 61
                 UnitName = "AchievedStateVerification"
-                CaseId = "TST_Case_AchievedRibbonOwningWindow"
+                CaseId = "TST_Case_AchievedWindowStateAllWindows"
 
             Case 62
                 UnitName = "AchievedStateVerification"
-                CaseId = "TST_Case_AchievedOutcomesAreDistinct"
+                CaseId = "TST_Case_AchievedWindowStateActiveWindow"
 
             Case 63
+                UnitName = "AchievedStateVerification"
+                CaseId = "TST_Case_AchievedWindowStateActiveWorkbookWindows"
+
+            Case 64
+                UnitName = "AchievedStateVerification"
+                CaseId = "TST_Case_AchievedTitleBarFrameState"
+
+            Case 65
+                UnitName = "AchievedStateVerification"
+                CaseId = "TST_Case_AchievedRibbonOwningWindow"
+
+            Case 66
+                UnitName = "AchievedStateVerification"
+                CaseId = "TST_Case_AchievedOutcomesAreDistinct"
+
+            Case 67
                 UnitName = "AchievedStateVerification"
                 CaseId = "TST_Case_AchievedMismatchFailsTheUnit"
 
@@ -2256,10 +2273,11 @@ Private Sub TST_CertDispatchCase( _
 '   - TST_CertRunCase
 '
 ' HISTORY
+'   2026-12-17 - Dispatches the four Ribbon restore policy cases (#44).
 '   2026-11-27 - Added (#42).
 '
 ' UPDATED
-'   2026-11-27
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -2432,6 +2450,18 @@ Private Sub TST_CertDispatchCase( _
 
             Case "TST_Case_TitleBarClosedFrameReopenedIsRefused"
                 TST_Case_TitleBarClosedFrameReopenedIsRefused
+
+            Case "TST_Case_RibbonActivatePolicyRestoresCapturedWindow"
+                TST_Case_RibbonActivatePolicyRestoresCapturedWindow
+
+            Case "TST_Case_RibbonActivatePolicyRefusesClosedWindow"
+                TST_Case_RibbonActivatePolicyRefusesClosedWindow
+
+            Case "TST_Case_RibbonActivatePolicyReportsEachFailure"
+                TST_Case_RibbonActivatePolicyReportsEachFailure
+
+            Case "TST_Case_RibbonPolicyLeaveUnchangedAndInvalid"
+                TST_Case_RibbonPolicyLeaveUnchangedAndInvalid
 
             Case "TST_Case_AchievedAppLevelState"
                 TST_Case_AchievedAppLevelState

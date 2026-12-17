@@ -14,7 +14,7 @@
 [![Modules](https://img.shields.io/badge/Production_modules-4-1f3a5f?style=for-the-badge)](INSTALLATION.md)
 [![Release](https://img.shields.io/github/v/release/danielep71/VBA-EXCEL_UI?style=for-the-badge&label=Release&color=2ea44f)](https://github.com/danielep71/VBA-EXCEL_UI/releases/latest)
 [![Excel certification](https://img.shields.io/badge/Excel_certification-6%2F6_units_PASS-2ea44f?style=for-the-badge)](#-regression-testing)
-[![Regression](https://img.shields.io/badge/Regression-63_cases_%C2%B7_70_observations-2ea44f?style=for-the-badge)](#what-the-case-inventory-covers)
+[![Regression](https://img.shields.io/badge/Regression-67_cases_%C2%B7_70_observations-2ea44f?style=for-the-badge)](#what-the-case-inventory-covers)
 [![License](https://img.shields.io/badge/License-MIT-2ea44f?style=for-the-badge)](LICENSE)
 [![OpenSSF Best Practices](https://img.shields.io/cii/level/18296?style=for-the-badge&label=OpenSSF%20Best%20Practices)](https://www.bestpractices.dev/projects/18296)
 
@@ -130,7 +130,10 @@ that is active at that moment, which need not be the window it was captured
 from. From v1.1.3, restore fails closed instead: when the captured window is not the active one, it reports a
 Ribbon failure, writes nothing and activates no window. That correction is
 certified on Excel 16.0 build 20430, 64-bit
-([#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23)). Measurements
+([#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23)). From v1.2.0,
+a caller can opt in to restoring the Ribbon by activating its captured window
+and then returning focus
+([#44](https://github.com/danielep71/VBA-EXCEL_UI/issues/44)). Measurements
 are in [docs/RIBBON_SDI_BEHAVIOR.md](docs/RIBBON_SDI_BEHAVIOR.md).
 
 ---
@@ -298,6 +301,21 @@ OK = UI_ResetExcelUIToSnapshot_WithResult( _
         FailureList:=FailureList)
 ```
 
+By default the Ribbon is restored only while the window it was captured from
+is active. To restore it from any window, let the restore activate that window
+and then return focus:
+
+```vb
+OK = UI_ResetExcelUIToSnapshot_WithResult( _
+        FailureCount:=FailureCount, _
+        FailureList:=FailureList, _
+        RibbonPolicy:=UI_RibbonActivateCapturedWindow)
+```
+
+The activation fires `Workbook_WindowActivate` and `Workbook_WindowDeactivate`
+in your code, twice: once for the captured window and once for the return. See
+[Ribbon restore policies](#ribbon-restore-policies).
+
 When the snapshot is no longer needed:
 
 ```vb
@@ -347,19 +365,28 @@ Public Enum UIWindowTargetScope
 End Enum
 ```
 
+```vb
+Public Enum UIRibbonRestorePolicy
+    UI_RibbonRefuseInactiveWindow = 0
+    UI_RibbonActivateCapturedWindow = 1
+    UI_RibbonLeaveUnchanged = 2
+End Enum
+```
+
 ### API reference
 
 | Member | Type | Purpose | Diagnostic behavior |
 |---|---|---|---|
 | `UIVisibility` | Public enum | Show, hide, or leave unchanged | Not applicable |
 | `UIWindowTargetScope` | Public enum | Select window-level target scope | Invalid values are controlled by the apply path |
+| `UIRibbonRestorePolicy` | Public enum | Choose how snapshot restore treats the Ribbon | Invalid values are a `RibbonPolicy` failure |
 | `UI_SetExcelUI` | Public `Sub` | Apply selective managed UI state | Logs failures |
 | `UI_SetExcelUI_WithResult` | Public `Function` | Apply selective state with structured result | Boolean + count + optional list |
 | `UI_HideExcelUI` | Public `Sub` | Hide all managed UI elements | Fail-soft; logs failures |
 | `UI_ShowExcelUI` | Public `Sub` | Show all managed UI elements | Fail-soft; logs failures |
 | `UI_CaptureExcelUIState` | Public `Sub` | Capture a managed baseline | Best effort; logs failures |
 | `UI_CaptureExcelUIState_WithResult` | Public `Function` | Capture with ordered structured diagnostics | Boolean + count + optional list |
-| `UI_ResetExcelUIToSnapshot` | Public `Sub` | Restore the current snapshot | Best effort; logs failures |
+| `UI_ResetExcelUIToSnapshot` | Public `Sub` | Restore the current snapshot, with an optional `RibbonPolicy` | Best effort; logs failures |
 | `UI_ResetExcelUIToSnapshot_WithResult` | Public `Function` | Restore with ordered structured diagnostics | Boolean + count + optional list |
 | `UI_HasExcelUIStateSnapshot` | Public `Function` | Report snapshot availability | Returns `Boolean` |
 | `UI_ClearExcelUIStateSnapshot` | Public `Sub` | Discard snapshot state | No return value |
@@ -371,6 +398,11 @@ Window targeting, added in `1.1.0`, is backward compatible:
 - `TargetScope` is optional and trailing;
 - the default is `UI_TargetAllExcelWindows`;
 - existing calls therefore keep their previous behavior.
+
+The Ribbon restore policy, added in `1.2.0`, follows the same rule: `RibbonPolicy`
+is an optional trailing parameter of `UI_ResetExcelUIToSnapshot` and
+`UI_ResetExcelUIToSnapshot_WithResult`, and its default,
+`UI_RibbonRefuseInactiveWindow`, is the v1.1.3 behavior.
 
 ---
 
@@ -475,6 +507,44 @@ Otherwise it reports a Ribbon failure, writes nothing and activates no window.
 This fail-closed restore is certified on Excel 16.0 build 20430, 64-bit
 ([#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23)); see
 [docs/RIBBON_SDI_BEHAVIOR.md](docs/RIBBON_SDI_BEHAVIOR.md).
+
+<a id="ribbon-restore-policies"></a>
+
+### Ribbon restore policies
+
+From v1.2.0, the optional `RibbonPolicy` argument of both restore calls decides
+what happens to the Ribbon
+([#44](https://github.com/danielep71/VBA-EXCEL_UI/issues/44)):
+
+| Policy | When the captured window is not active |
+|---|---|
+| `UI_RibbonRefuseInactiveWindow` (default) | A `Ribbon` failure; nothing is written and no window is activated. |
+| `UI_RibbonActivateCapturedWindow` | The captured window is activated, the Ribbon is written, and the window that was active is activated again. |
+| `UI_RibbonLeaveUnchanged` | The Ribbon is not read or written, and nothing is reported for it. |
+
+Under every policy a captured window that has closed is a `Ribbon` failure, and
+nothing is activated. Any other value is a `RibbonPolicy` failure: the Ribbon
+is left alone and the other elements are still restored.
+
+The activation policy proves each step by the window's handle, never by
+caption or position:
+
+1. It checks that the captured window is still open and still reports the
+   captured `Window.hWnd`.
+2. It records the active window and its handle.
+3. It activates the captured window and checks that it became active. If it
+   did not, it reports `RibbonActivate` and writes nothing.
+4. It writes the Ribbon, and reports `Ribbon` if the write fails.
+5. If focus moved, it checks that the window that was active is still open
+   with the same handle, activates it and checks that it became active.
+   Otherwise it reports `RibbonFocus` and leaves focus where it is.
+
+The failures appear in that order in the result, before the application-level
+and window-level elements. Activation is visible: it fires the window and
+workbook activation events in your code twice, and it does not change
+`Application.EnableEvents`. It runs inside the restore's quiet-update scope,
+after the title bar. When no window was active before the restore, focus stays
+on the captured window.
 
 Every captured element carries a `Known` flag recording whether its value was actually readable — the Ribbon, the title bar, the three application-level properties, and each window's Headings, Workbook Tabs and Gridlines. Capture continues after an element-level failure, and restoration never writes a value that was not successfully captured. A partial capture is therefore still a usable snapshot.
 
@@ -699,8 +769,8 @@ raise, with the failure in the error it carries.
 
 [`tools/certification-manifest.json`](tools/certification-manifest.json) is the
 release contract: the units, in the order a run executes them, and the
-mandatory cases of each, named by the procedure that runs them. Version 3 lists
-63 cases in six units. Two of them, `CertificationSelfTest` and
+mandatory cases of each, named by the procedure that runs them. Version 4 lists
+67 cases in six units. Two of them, `CertificationSelfTest` and
 `OwnershipCleanupChecks`, are isolated units: each calls certification itself,
 so each runs once before the live record opens, with no certification active,
 and is recorded afterwards. Their nested runs cannot reach the accounting of the
@@ -919,6 +989,14 @@ The suite covers:
   another window is active or the captured window has closed
   (`TST_Case_RibbonRestoreRefusesOtherActiveWindow`,
   `TST_Case_RibbonRestoreRefusesClosedWindow`, from v1.1.3);
+- the Ribbon activation policy restoring the captured window's Ribbon from
+  another window and returning focus, refusing a closed captured window, and
+  reporting a failed activation, a failed write and a lost entry window in
+  order; the leave-unchanged policy skipping the Ribbon and an unknown policy
+  being reported (`TST_Case_RibbonActivatePolicyRestoresCapturedWindow`,
+  `TST_Case_RibbonActivatePolicyRefusesClosedWindow`,
+  `TST_Case_RibbonActivatePolicyReportsEachFailure`,
+  `TST_Case_RibbonPolicyLeaveUnchangedAndInvalid`, from v1.2.0);
 - a failed non-client frame refresh being recorded and retried instead of
   short-circuited as a no-op;
 - failure accumulation degrading visibly instead of raising when an existing
@@ -1049,7 +1127,7 @@ No third-party DLL, COM component, package manager, or non-standard VBA referenc
 - **Targeted window operations.** Headings, Workbook Tabs, and Gridlines support all windows, active window, or active-workbook windows.
 - **Retained identity, in memory only.** Window identity is retained by object reference; from v1.1.3 the title bar also pairs that object with its `Window.hWnd`. Snapshots do not survive VBA reset or Excel restart.
 - **Changed window set after capture.** New windows are unchanged; missing captured windows produce diagnostics.
-- **Ribbon restoration is not window-identity-safe.** Every Ribbon mechanism acts on the active window and accepts no window argument. In v1.1.2, a snapshot restored while a different window is active applied the captured value to that window. From v1.1.3, that restore fails closed instead: it reports a Ribbon failure and writes nothing ([#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23)). Restoring the Ribbon to its captured window by activating it is [#44](https://github.com/danielep71/VBA-EXCEL_UI/issues/44). See [docs/RIBBON_SDI_BEHAVIOR.md](docs/RIBBON_SDI_BEHAVIOR.md).
+- **Ribbon restoration is not window-identity-safe.** Every Ribbon mechanism acts on the active window and accepts no window argument. In v1.1.2, a snapshot restored while a different window is active applied the captured value to that window. From v1.1.3, that restore fails closed instead: it reports a Ribbon failure and writes nothing ([#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23)). From v1.2.0, `UI_RibbonActivateCapturedWindow` restores it by activating the captured window and returning focus, which fires activation events in caller code ([#44](https://github.com/danielep71/VBA-EXCEL_UI/issues/44)). See [docs/RIBBON_SDI_BEHAVIOR.md](docs/RIBBON_SDI_BEHAVIOR.md).
 - **Native frame corrections are certified.** v1.1.3 carries corrections
   for [#32](https://github.com/danielep71/VBA-EXCEL_UI/issues/32), [#45](https://github.com/danielep71/VBA-EXCEL_UI/issues/45) and [#6](https://github.com/danielep71/VBA-EXCEL_UI/issues/6). All three were certified
   on Excel on candidate heads, and the final source on Excel 16.0 build 20527 (64-bit) on 2026-12-16

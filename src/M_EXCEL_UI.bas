@@ -67,9 +67,12 @@ Option Private Module
 '     closed or recreated windows are reported and skipped rather than having
 '     another window's state applied to them.
 '   - The snapshot keeps the Ribbon value with the Window it was read from and
-'     that Window's Window.hWnd. Restore writes the Ribbon only while that
-'     window is open and active; otherwise it records a Ribbon failure, writes
-'     nothing and activates no window.
+'     that Window's Window.hWnd. By default restore writes the Ribbon only
+'     while that window is open and active; otherwise it records a Ribbon
+'     failure, writes nothing and activates no window. A caller can pass
+'     UI_RibbonActivateCapturedWindow to have restore activate the captured
+'     window, write the Ribbon and return focus to the window that was active,
+'     or UI_RibbonLeaveUnchanged to skip the Ribbon.
 '   - The snapshot keeps the title-bar value with the retained Window and its
 '     Window.hWnd. Restore writes through that handle only while it names a
 '     live window and the retained Window still reports it; otherwise it
@@ -90,6 +93,7 @@ Option Private Module
 '   Enums:
 '     - UIVisibility
 '     - UIWindowTargetScope
+'     - UIRibbonRestorePolicy
 '
 '   Selective application:
 '     - UI_SetExcelUI
@@ -149,6 +153,9 @@ Option Private Module
 '   1.1.3
 '
 ' HISTORY
+'   2026-12-17 - Snapshot restore takes an optional UIRibbonRestorePolicy:
+'                refuse an inactive captured window (the default), activate
+'                it and return focus, or leave the Ribbon unchanged (#44).
 '   2026-12-13 - The three WithResult functions publish FailureList through
 '                UI_RuntimePublishFailureList, so a FailureList variable that
 '                cannot take the list no longer loops the exit path (#276).
@@ -160,7 +167,7 @@ Option Private Module
 '   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
 ' UPDATED
-'   2026-12-13
+'   2026-12-17
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -181,6 +188,15 @@ Option Private Module
         UI_TargetAllExcelWindows = 0          'Apply to every current Excel window
         UI_TargetActiveWindow = 1             'Apply only to Application.ActiveWindow
         UI_TargetActiveWorkbookWindows = 2    'Apply to ActiveWorkbook.Windows
+    End Enum
+
+    'Ribbon restore policy. The default is zero so that callers that pass no policy
+    'keep the fail-closed restore: activating a window moves focus and fires
+    'workbook events, so it happens only when a caller asks for it.
+    Public Enum UIRibbonRestorePolicy
+        UI_RibbonRefuseInactiveWindow = 0     'Restore only while its window is active
+        UI_RibbonActivateCapturedWindow = 1   'Activate its window, write, return focus
+        UI_RibbonLeaveUnchanged = 2           'Do not touch the Ribbon
     End Enum
 
 
@@ -951,8 +967,9 @@ Public Function UI_HasExcelUIStateSnapshot() _
 
 End Function
 
-Public Sub UI_ResetExcelUIToSnapshot()
-
+Public Sub UI_ResetExcelUIToSnapshot( _
+    Optional ByVal RibbonPolicy As UIRibbonRestorePolicy = _
+        UI_RibbonRefuseInactiveWindow)
 '
 '------------------------------------------------------------------------------
 '                        RESTORE EXCEL UI FROM SNAPSHOT
@@ -966,7 +983,12 @@ Public Sub UI_ResetExcelUIToSnapshot()
 '   state produced by UI_ShowExcelUI.
 '
 ' INPUTS
-'   None
+'   RibbonPolicy
+'     Optional. How the Ribbon is restored when its captured window is not the
+'     active one: UI_RibbonRefuseInactiveWindow (the default) reports it and
+'     writes nothing, UI_RibbonActivateCapturedWindow activates that window,
+'     writes the Ribbon and returns focus, and UI_RibbonLeaveUnchanged skips
+'     the Ribbon.
 '
 ' RETURNS
 '   Nothing
@@ -989,11 +1011,19 @@ Public Sub UI_ResetExcelUIToSnapshot()
 '   Requires a snapshot. Prefer UI_ShowExcelUI for emergency recovery, because
 '   it works when no snapshot is available.
 '
+'   UI_RibbonActivateCapturedWindow moves focus twice, so Workbook and Window
+'   activation events fire in caller code; see
+'   UI_ResetExcelUIToSnapshot_WithResult.
+'
 ' CALLED FROM
 '   - Workbook and add-in code
 '
-' UPDATED
+' HISTORY
+'   2026-12-17 - Takes the optional RibbonPolicy (#44).
 '   2026-08-18
+'
+' UPDATED
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -1020,7 +1050,8 @@ Public Sub UI_ResetExcelUIToSnapshot()
             LogFailures:=True, _
             FailureCount:=IgnoredFailureCount, _
             FailureList:=IgnoredFailureList, _
-            CaptureFailureList:=False
+            CaptureFailureList:=False, _
+            RibbonPolicy:=CLng(RibbonPolicy)
 
 '------------------------------------------------------------------------------
 ' EXIT PROCEDURE
@@ -1041,7 +1072,9 @@ End Sub
 
 Public Function UI_ResetExcelUIToSnapshot_WithResult( _
     Optional ByRef FailureCount As Long = 0, _
-    Optional ByRef FailureList As Variant) _
+    Optional ByRef FailureList As Variant, _
+    Optional ByVal RibbonPolicy As UIRibbonRestorePolicy = _
+        UI_RibbonRefuseInactiveWindow) _
     As Boolean
 '
 '------------------------------------------------------------------------------
@@ -1069,6 +1102,17 @@ Public Function UI_ResetExcelUIToSnapshot_WithResult( _
 '     Variant: a variable of another type that cannot take the list is left
 '     as it was, and the call counts that as one more failure.
 '
+'   RibbonPolicy
+'     Optional. How the Ribbon is restored when its captured window is not the
+'     active one:
+'     UI_RibbonRefuseInactiveWindow    the default: a Ribbon failure, nothing
+'                                      written and no window activated
+'     UI_RibbonActivateCapturedWindow  activate the captured window, write the
+'                                      Ribbon, then activate the window that
+'                                      was active before
+'     UI_RibbonLeaveUnchanged          the Ribbon is not read or written
+'     Any other value is a RibbonPolicy failure and the Ribbon is not touched.
+'
 ' RETURNS
 '   Boolean
 '     True  => restoration recorded no failure.
@@ -1081,6 +1125,12 @@ Public Function UI_ResetExcelUIToSnapshot_WithResult( _
 '   - Leaves newly opened windows unchanged.
 '   - Reports closed, recreated or unusable captured windows without applying
 '     their state to a replacement window.
+'   - With UI_RibbonActivateCapturedWindow, activates the captured Ribbon
+'     window only after proving it is still the captured window, and returns
+'     focus only to the window that was active before, proved by its handle.
+'     It reports RibbonActivate when the captured window does not become
+'     active (nothing is written), Ribbon when the write fails, and
+'     RibbonFocus when focus cannot be returned, in that order.
 '   - Retains the snapshot after the restoration attempt.
 '
 ' ERROR POLICY
@@ -1100,12 +1150,22 @@ Public Function UI_ResetExcelUIToSnapshot_WithResult( _
 '   Calling this without a snapshot is not an unexpected error; it returns
 '   False with a single NoSnapshot entry.
 '
+'   UI_RibbonActivateCapturedWindow is observable. Activating the captured
+'   window and returning focus each fire Workbook_WindowDeactivate and
+'   Workbook_WindowActivate, and the matching Application events, in caller
+'   code; Application.EnableEvents is not changed. The activation happens
+'   inside the quiet-update scope, after the title bar and before the
+'   application-level and window-level elements. When no window was active
+'   on entry, focus stays on the captured window and nothing is reported for
+'   it.
+'
 ' CALLED FROM
 '   - Workbook and add-in orchestration code
 '   - M_EXCEL_UI_TEST_SNAPSHOT
 '   - M_EXCEL_UI_TEST_TITLEBAR
 '
 ' HISTORY
+'   2026-12-17 - Takes the optional RibbonPolicy (#44).
 '   2026-12-13 - Publishes FailureList through UI_RuntimePublishFailureList,
 '                so a variable that cannot take the list no longer loops the
 '                exit path (#276).
@@ -1113,7 +1173,7 @@ Public Function UI_ResetExcelUIToSnapshot_WithResult( _
 '   2026-08-18
 '
 ' UPDATED
-'   2026-12-13
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -1153,7 +1213,8 @@ Public Function UI_ResetExcelUIToSnapshot_WithResult( _
             LogFailures:=False, _
             FailureCount:=FailureCount, _
             FailureList:=InternalFailureList, _
-            CaptureFailureList:=CaptureFailureList)
+            CaptureFailureList:=CaptureFailureList, _
+            RibbonPolicy:=CLng(RibbonPolicy))
 
 '------------------------------------------------------------------------------
 ' EXIT PROCEDURE

@@ -81,6 +81,11 @@ Option Private Module
 '   Ribbon restoration
 '     - restore refuses the Ribbon while another window is active
 '     - restore reports a Ribbon whose window has closed
+'     - the activation policy restores the captured window and returns focus
+'     - the activation policy refuses a closed captured window
+'     - the activation policy reports each RibbonActivate, Ribbon and
+'       RibbonFocus failure in order
+'     - the leave-unchanged policy and an invalid policy value
 '
 '   Ribbon SDI probe
 '     - records how Ribbon visibility behaves across workbook windows; it
@@ -110,6 +115,16 @@ Option Private Module
 ' UPDATED
 '   2026-12-13
 '==============================================================================
+
+'------------------------------------------------------------------------------
+' PRIVATE CONSTANTS
+'------------------------------------------------------------------------------
+    'Ribbon activation faults, mirroring the private constants of M_EXCEL_UI_SNAPSHOT
+    'that UI_InternalInjectRibbonActivationFault arms. They are bit flags.
+    Private Const TEST_RIBBON_FAULT_NONE        As Long = 0 'No fault
+    Private Const TEST_RIBBON_FAULT_ACTIVATE    As Long = 1 'Captured window stays inactive
+    Private Const TEST_RIBBON_FAULT_WRITE       As Long = 2 'Ribbon write fails
+    Private Const TEST_RIBBON_FAULT_PRIOR_GONE  As Long = 4 'Entry window reads as closed
 
 '------------------------------------------------------------------------------
 ' RIBBON PROBE STATE
@@ -2452,5 +2467,1195 @@ ErrorHandler:
         FailDescription = Err.Description
 
         Resume SafeExit
+
+End Sub
+
+Public Sub TST_Case_RibbonActivatePolicyRestoresCapturedWindow()
+
+'
+'------------------------------------------------------------------------------
+'               VERIFY RIBBON RESTORED BY ACTIVATING ITS WINDOW
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Verify that the activation policy restores the Ribbon of the captured
+'   window while another window is active, and returns focus to that other
+'   window.
+'
+' WHY THIS EXISTS
+'   The default policy refuses this restore (#23). The activation policy
+'   (#44) must reach the captured window's Ribbon, leave the other window's
+'   Ribbon and frame alone, and give focus back to the window that had it.
+'
+' INPUTS
+'   None
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Captures with the anchor active and its Ribbon visible, then hides the
+'     anchor's Ribbon, activates a second window and hides its Ribbon too.
+'   - Restores with UI_RibbonActivateCapturedWindow and asserts a clean
+'     result.
+'   - Asserts the second window is active again, its Ribbon still hidden and
+'     its complete frame style unchanged.
+'   - Asserts the anchor's Ribbon is visible.
+'
+' ERROR POLICY
+'   - Raises after best-effort cleanup of the temporary workbook.
+'
+' DEPENDENCIES
+'   - TST_RibbonPolicyArrange
+'   - UI_ResetExcelUIToSnapshot_WithResult
+'   - UI_ClearExcelUIStateSnapshot
+'   - UI_SetExcelUI
+'   - TST_AssertResultSuccess
+'   - TST_AssertTrue
+'   - TST_AssertBooleanEquals
+'   - TST_AssertRibbonVisible
+'   - TST_TryGetRibbonVisible
+'   - TST_FrameStyleOrRaise
+'   - TST_AssertFrameUntouched
+'   - TST_SafeCloseWorkbook
+'   - TST_WaitUI
+'   - TST_Log
+'
+' NOTES
+'   Raises TEST_TITLEBAR_SDI_ERR_BASE + 151 when the second window's Ribbon
+'   cannot be read. The cleanup releases the snapshot and leaves the
+'   anchor's Ribbon visible.
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    'The value is deliberate: it stays the bare procedure name, without the module prefix
+    Const PROC_NAME As String = "TST_Case_RibbonActivatePolicyRestoresCapturedWindow"
+
+    Dim AnchorWindow    As Window   'Window the Ribbon is captured on
+    Dim SecondWorkbook  As Workbook 'Temporary second workbook
+    Dim SecondWindow    As Window   'Window active at restore time
+
+#If VBA7 Then
+    Dim SecondHwnd          As LongPtr  'Frame active at restore time
+    Dim SecondFrameBefore   As LongPtr  'Its style before restore
+#Else
+    Dim SecondHwnd          As Long 'Frame active at restore time
+    Dim SecondFrameBefore   As Long 'Its style before restore
+#End If
+
+    Dim RibbonVisible   As Boolean  'Ribbon read for assertions
+    Dim ReadMsg         As String   'Diagnostic from the Ribbon read
+
+    Dim OK              As Boolean  'Structured result flag
+    Dim FailureCount    As Long     'Structured result failure count
+    Dim FailureList     As Variant  'Structured result failure list
+
+    Dim HasFailure      As Boolean  'TRUE when a test failure occurred
+    Dim FailNumber      As Long     'Captured failure number
+    Dim FailSource      As String   'Captured failure source
+    Dim FailDescription As String   'Captured failure description
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+        On Error GoTo ErrorHandler
+
+        TST_Log PROC_NAME, "START", _
+            "Validating that the activation policy restores the captured window's Ribbon"
+
+'------------------------------------------------------------------------------
+' ARRANGE TWO WINDOWS WITH HIDDEN RIBBONS
+'------------------------------------------------------------------------------
+    'Capture on the anchor, then hide both Ribbons with the second window active
+        TST_RibbonPolicyArrange _
+            AnchorWindow:=AnchorWindow, _
+            SecondWorkbook:=SecondWorkbook, _
+            SecondWindow:=SecondWindow, _
+            CallerProc:=PROC_NAME
+
+    'Record the active frame exactly as it stands before restoration
+        SecondHwnd = SecondWindow.hWnd
+        SecondFrameBefore = TST_FrameStyleOrRaise(SecondHwnd, PROC_NAME)
+
+'------------------------------------------------------------------------------
+' RESTORE WITH THE ACTIVATION POLICY
+'------------------------------------------------------------------------------
+        OK = UI_ResetExcelUIToSnapshot_WithResult( _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList, _
+            RibbonPolicy:=UI_RibbonActivateCapturedWindow)
+
+        TST_WaitUI TEST_WAIT_SECONDS
+
+    'Every element, the Ribbon included, is restored
+        TST_AssertResultSuccess OK, FailureCount, FailureList, _
+            "RibbonActivatePolicy.Restore"
+
+'------------------------------------------------------------------------------
+' ASSERT FOCUS RETURNED AND THE SECOND WINDOW UNTOUCHED
+'------------------------------------------------------------------------------
+    'Focus is back on the window that was active before the restore
+        TST_AssertTrue _
+            ActualValue:=(ActiveWindow.hWnd = SecondHwnd), _
+            AssertionName:="RibbonActivatePolicy.FocusReturned"
+
+    'The second window kept its own hidden Ribbon
+        If Not TST_TryGetRibbonVisible(RibbonVisible, ReadMsg) Then
+            Err.Raise _
+                TEST_TITLEBAR_SDI_ERR_BASE + 151, _
+                PROC_NAME, _
+                "second window Ribbon read failed | " & ReadMsg
+        End If
+
+        TST_AssertBooleanEquals _
+            False, _
+            RibbonVisible, _
+            "RibbonActivatePolicy.SecondUnchanged"
+
+    'And every bit of its frame
+        TST_AssertFrameUntouched _
+            SecondHwnd, _
+            SecondFrameBefore, _
+            "RibbonActivatePolicy.SecondFrameUntouched"
+
+'------------------------------------------------------------------------------
+' ASSERT THE ANCHOR WAS RESTORED
+'------------------------------------------------------------------------------
+    'The captured window shows its Ribbon again
+        AnchorWindow.Activate
+        TST_WaitUI TEST_WAIT_SECONDS
+
+        TST_AssertRibbonVisible _
+            True, _
+            "RibbonActivatePolicy.AnchorRestored"
+
+'------------------------------------------------------------------------------
+' LOG PASS
+'------------------------------------------------------------------------------
+        TST_Log PROC_NAME, "PASS", _
+            "The captured window's Ribbon was restored and focus was returned"
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+    'Release the snapshot and the temporary workbook, and leave the anchor's
+    'Ribbon visible
+        On Error Resume Next
+        UI_ClearExcelUIStateSnapshot
+        TST_SafeCloseWorkbook SecondWorkbook
+
+        If Not AnchorWindow Is Nothing Then
+            AnchorWindow.Activate
+            UI_SetExcelUI Ribbon:=UI_Show
+        End If
+        On Error GoTo 0
+
+    'Raise the captured failure after cleanup when needed
+        If HasFailure Then
+            Err.Raise FailNumber, FailSource, FailDescription
+        End If
+
+        Exit Sub
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+        HasFailure = True
+        FailNumber = Err.Number
+        FailSource = Err.Source
+        FailDescription = Err.Description
+
+        Resume SafeExit
+
+End Sub
+
+Public Sub TST_Case_RibbonActivatePolicyRefusesClosedWindow()
+
+'
+'------------------------------------------------------------------------------
+'               VERIFY ACTIVATION POLICY REFUSES A CLOSED WINDOW
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Verify that the activation policy reports a captured Ribbon window that
+'   has closed, activates nothing and writes nothing to the surviving window.
+'
+' WHY THIS EXISTS
+'   The activation policy may move focus only to the window the value was
+'   read from. When that window has closed, activating whatever survives
+'   would apply the captured value to a window it never came from.
+'
+' INPUTS
+'   None
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Captures with a temporary window active and its Ribbon visible.
+'   - Closes that window and hides the surviving anchor's Ribbon.
+'   - Restores with UI_RibbonActivateCapturedWindow and asserts a Ribbon
+'     failure, and no RibbonActivate or RibbonFocus entry.
+'   - Asserts the anchor is still active, its Ribbon still hidden and its
+'     complete frame style unchanged.
+'
+' ERROR POLICY
+'   - Raises after best-effort cleanup of the temporary workbook.
+'
+' DEPENDENCIES
+'   - UI_SetExcelUI
+'   - UI_CaptureExcelUIState_WithResult
+'   - UI_ResetExcelUIToSnapshot_WithResult
+'   - UI_ClearExcelUIStateSnapshot
+'   - TST_AssertResultSuccess
+'   - TST_AssertFailureListContainsPrefix
+'   - TST_CountFailuresWithPrefix
+'   - TST_AssertTrue
+'   - TST_AssertRibbonVisible
+'   - TST_FrameStyleOrRaise
+'   - TST_AssertFrameUntouched
+'   - TST_SafeCloseWorkbook
+'   - TST_WaitUI
+'   - TST_Log
+'
+' NOTES
+'   Closing the captured window also invalidates its title-bar frame and its
+'   Window entry, so the result carries more than one failure. Raises
+'   TEST_TITLEBAR_SDI_ERR_BASE + 155 when no window is active.
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    'The value is deliberate: it stays the bare procedure name, without the module prefix
+    Const PROC_NAME As String = "TST_Case_RibbonActivatePolicyRefusesClosedWindow"
+
+    Dim AnchorWindow    As Window   'Window that survives the case
+    Dim DoomedWorkbook  As Workbook 'Temporary workbook to be closed
+    Dim DoomedWindow    As Window   'Window the Ribbon is captured on
+
+#If VBA7 Then
+    Dim AnchorHwnd          As LongPtr  'Frame active at restore time
+    Dim AnchorFrameBefore   As LongPtr  'Its style before restore
+#Else
+    Dim AnchorHwnd          As Long 'Frame active at restore time
+    Dim AnchorFrameBefore   As Long 'Its style before restore
+#End If
+
+    Dim OK              As Boolean  'Structured result flag
+    Dim FailureCount    As Long     'Structured result failure count
+    Dim FailureList     As Variant  'Structured result failure list
+
+    Dim HasFailure      As Boolean  'TRUE when a test failure occurred
+    Dim FailNumber      As Long     'Captured failure number
+    Dim FailSource      As String   'Captured failure source
+    Dim FailDescription As String   'Captured failure description
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+        On Error GoTo ErrorHandler
+
+        TST_Log PROC_NAME, "START", _
+            "Validating that the activation policy refuses a closed Ribbon window"
+
+'------------------------------------------------------------------------------
+' CAPTURE ON THE WINDOW THAT WILL CLOSE
+'------------------------------------------------------------------------------
+    'Hold the window that must remain untouched
+        Set AnchorWindow = ActiveWindow
+
+        If AnchorWindow Is Nothing Then
+            Err.Raise _
+                TEST_TITLEBAR_SDI_ERR_BASE + 155, _
+                PROC_NAME, _
+                "no active Excel window is available"
+        End If
+
+        Set DoomedWorkbook = Workbooks.Add
+        Set DoomedWindow = DoomedWorkbook.Windows(1)
+
+        DoomedWindow.Activate
+        TST_WaitUI TEST_WAIT_SECONDS
+
+        UI_SetExcelUI Ribbon:=UI_Show
+        TST_WaitUI TEST_WAIT_SECONDS
+
+        OK = UI_CaptureExcelUIState_WithResult( _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList)
+
+        TST_AssertResultSuccess OK, FailureCount, FailureList, _
+            "RibbonActivatePolicyClosed.Capture"
+
+'------------------------------------------------------------------------------
+' CLOSE THE CAPTURED WINDOW
+'------------------------------------------------------------------------------
+        TST_SafeCloseWorkbook DoomedWorkbook
+
+        Set DoomedWindow = Nothing
+        TST_WaitUI TEST_WAIT_SECONDS
+
+    'Hide the survivor's Ribbon, so a wrongful write would show it
+        AnchorWindow.Activate
+        TST_WaitUI TEST_WAIT_SECONDS
+
+        UI_SetExcelUI Ribbon:=UI_Hide
+        TST_WaitUI TEST_WAIT_SECONDS
+
+    'Record the surviving active frame exactly as it stands before restoration
+        AnchorHwnd = AnchorWindow.hWnd
+        AnchorFrameBefore = TST_FrameStyleOrRaise(AnchorHwnd, PROC_NAME)
+
+'------------------------------------------------------------------------------
+' RESTORE WITH THE ACTIVATION POLICY
+'------------------------------------------------------------------------------
+        OK = UI_ResetExcelUIToSnapshot_WithResult( _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList, _
+            RibbonPolicy:=UI_RibbonActivateCapturedWindow)
+
+        TST_WaitUI TEST_WAIT_SECONDS
+
+    'The closed owner is reported as a Ribbon failure
+        TST_AssertFailureListContainsPrefix _
+            Succeeded:=OK, _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList, _
+            ExpectedPrefix:="Ribbon | captured Ribbon window is no longer open or usable", _
+            AssertionName:="RibbonActivatePolicyClosed.Reported"
+
+    'Nothing was activated, so neither activation stage was reached
+        TST_AssertTrue _
+            ActualValue:=(TST_CountFailuresWithPrefix(FailureList, "RibbonActivate |") = 0), _
+            AssertionName:="RibbonActivatePolicyClosed.NoActivation"
+
+        TST_AssertTrue _
+            ActualValue:=(TST_CountFailuresWithPrefix(FailureList, "RibbonFocus |") = 0), _
+            AssertionName:="RibbonActivatePolicyClosed.NoFocusStep"
+
+'------------------------------------------------------------------------------
+' ASSERT THE SURVIVOR WAS LEFT ALONE
+'------------------------------------------------------------------------------
+    'The survivor is still the active window
+        TST_AssertTrue _
+            ActualValue:=(ActiveWindow.hWnd = AnchorHwnd), _
+            AssertionName:="RibbonActivatePolicyClosed.FocusUnchanged"
+
+    'It did not receive the closed window's captured value
+        TST_AssertRibbonVisible _
+            False, _
+            "RibbonActivatePolicyClosed.SurvivorUnchanged"
+
+    'Nor any change to its frame
+        TST_AssertFrameUntouched _
+            AnchorHwnd, _
+            AnchorFrameBefore, _
+            "RibbonActivatePolicyClosed.SurvivorFrameUntouched"
+
+'------------------------------------------------------------------------------
+' LOG PASS
+'------------------------------------------------------------------------------
+        TST_Log PROC_NAME, "PASS", _
+            "The closed Ribbon window was reported and nothing was activated"
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+    'Release the snapshot and any surviving temporary workbook, and leave the
+    'anchor's Ribbon visible
+        On Error Resume Next
+        UI_ClearExcelUIStateSnapshot
+        TST_SafeCloseWorkbook DoomedWorkbook
+
+        If Not AnchorWindow Is Nothing Then
+            AnchorWindow.Activate
+            UI_SetExcelUI Ribbon:=UI_Show
+        End If
+        On Error GoTo 0
+
+    'Raise the captured failure after cleanup when needed
+        If HasFailure Then
+            Err.Raise FailNumber, FailSource, FailDescription
+        End If
+
+        Exit Sub
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+        HasFailure = True
+        FailNumber = Err.Number
+        FailSource = Err.Source
+        FailDescription = Err.Description
+
+        Resume SafeExit
+
+End Sub
+
+Public Sub TST_Case_RibbonActivatePolicyReportsEachFailure()
+
+'
+'------------------------------------------------------------------------------
+'              VERIFY ACTIVATION POLICY FAILURES AND THEIR ORDER
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Verify that the activation policy reports a failed activation, a failed
+'   Ribbon write and a lost entry window as distinct stages, in a fixed
+'   order, and leaves focus where each contract says.
+'
+' WHY THIS EXISTS
+'   None of these failures can be provoked on demand on a real host. The
+'   UI_InternalInjectRibbonActivationFault seam arms each of them for one
+'   restore pass, so their stage, their order and their effect on focus and
+'   on the captured window's Ribbon can be asserted.
+'
+' INPUTS
+'   None
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   Each scenario starts with both Ribbons hidden and the second window
+'   active, arms one or more faults, and restores with
+'   UI_RibbonActivateCapturedWindow.
+'   - Activation fails: one RibbonActivate entry; the second window stays
+'     active and the anchor's Ribbon stays hidden.
+'   - Ribbon write fails: one Ribbon entry; focus is returned to the second
+'     window and the anchor's Ribbon stays hidden.
+'   - Write fails and the entry window reads as closed: a Ribbon entry, then
+'     a RibbonFocus entry; focus stays on the anchor.
+'   - The entry window reads as closed: one RibbonFocus entry; focus stays on
+'     the anchor and its Ribbon is visible, because the write succeeded.
+'
+' ERROR POLICY
+'   - Raises after best-effort cleanup of the temporary workbook.
+'
+' DEPENDENCIES
+'   - TST_RibbonPolicyArrange
+'   - TST_RibbonPolicyHideBoth
+'   - UI_InternalInjectRibbonActivationFault
+'   - UI_ResetExcelUIToSnapshot_WithResult
+'   - UI_ClearExcelUIStateSnapshot
+'   - UI_SetExcelUI
+'   - TST_AssertSingleFailurePrefix
+'   - TST_AssertTwoFailurePrefixes
+'   - TST_AssertTrue
+'   - TST_AssertRibbonVisible
+'   - TST_SafeCloseWorkbook
+'   - TST_WaitUI
+'   - TST_Log
+'
+' NOTES
+'   The cleanup disarms the seam, so a failed scenario cannot fault a later
+'   restore.
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    'The value is deliberate: it stays the bare procedure name, without the module prefix
+    Const PROC_NAME As String = "TST_Case_RibbonActivatePolicyReportsEachFailure"
+
+    Dim AnchorWindow    As Window   'Window the Ribbon is captured on
+    Dim SecondWorkbook  As Workbook 'Temporary second workbook
+    Dim SecondWindow    As Window   'Window active at restore time
+
+#If VBA7 Then
+    Dim AnchorHwnd  As LongPtr  'Frame of the captured window
+    Dim SecondHwnd  As LongPtr  'Frame active at restore time
+#Else
+    Dim AnchorHwnd  As Long 'Frame of the captured window
+    Dim SecondHwnd  As Long 'Frame active at restore time
+#End If
+
+    Dim OK              As Boolean  'Structured result flag
+    Dim FailureCount    As Long     'Structured result failure count
+    Dim FailureList     As Variant  'Structured result failure list
+
+    Dim HasFailure      As Boolean  'TRUE when a test failure occurred
+    Dim FailNumber      As Long     'Captured failure number
+    Dim FailSource      As String   'Captured failure source
+    Dim FailDescription As String   'Captured failure description
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+        On Error GoTo ErrorHandler
+
+        TST_Log PROC_NAME, "START", _
+            "Validating the failures of the Ribbon activation policy"
+
+'------------------------------------------------------------------------------
+' ARRANGE TWO WINDOWS WITH HIDDEN RIBBONS
+'------------------------------------------------------------------------------
+    'Capture on the anchor, then hide both Ribbons with the second window active
+        TST_RibbonPolicyArrange _
+            AnchorWindow:=AnchorWindow, _
+            SecondWorkbook:=SecondWorkbook, _
+            SecondWindow:=SecondWindow, _
+            CallerProc:=PROC_NAME
+
+        AnchorHwnd = AnchorWindow.hWnd
+        SecondHwnd = SecondWindow.hWnd
+
+'------------------------------------------------------------------------------
+' SCENARIO 1: ACTIVATION FAILS
+'------------------------------------------------------------------------------
+    'Nothing is written and focus never moves
+        UI_InternalInjectRibbonActivationFault TEST_RIBBON_FAULT_ACTIVATE
+
+        OK = UI_ResetExcelUIToSnapshot_WithResult( _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList, _
+            RibbonPolicy:=UI_RibbonActivateCapturedWindow)
+
+        TST_WaitUI TEST_WAIT_SECONDS
+
+        TST_AssertSingleFailurePrefix _
+            Succeeded:=OK, _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList, _
+            ExpectedPrefix:="RibbonActivate | captured Ribbon window could not be activated", _
+            AssertionName:="RibbonActivateFailures.Activate.Result"
+
+        TST_AssertTrue _
+            ActualValue:=(ActiveWindow.hWnd = SecondHwnd), _
+            AssertionName:="RibbonActivateFailures.Activate.FocusUnchanged"
+
+        AnchorWindow.Activate
+        TST_WaitUI TEST_WAIT_SECONDS
+
+        TST_AssertRibbonVisible _
+            False, _
+            "RibbonActivateFailures.Activate.AnchorNotWritten"
+
+'------------------------------------------------------------------------------
+' SCENARIO 2: THE RIBBON WRITE FAILS
+'------------------------------------------------------------------------------
+    'Start again from both Ribbons hidden with the second window active
+        TST_RibbonPolicyHideBoth AnchorWindow, SecondWindow
+
+    'The write failure is reported, and focus still goes back
+        UI_InternalInjectRibbonActivationFault TEST_RIBBON_FAULT_WRITE
+
+        OK = UI_ResetExcelUIToSnapshot_WithResult( _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList, _
+            RibbonPolicy:=UI_RibbonActivateCapturedWindow)
+
+        TST_WaitUI TEST_WAIT_SECONDS
+
+        TST_AssertSingleFailurePrefix _
+            Succeeded:=OK, _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList, _
+            ExpectedPrefix:="Ribbon | injected Ribbon write failure", _
+            AssertionName:="RibbonActivateFailures.Write.Result"
+
+        TST_AssertTrue _
+            ActualValue:=(ActiveWindow.hWnd = SecondHwnd), _
+            AssertionName:="RibbonActivateFailures.Write.FocusReturned"
+
+        AnchorWindow.Activate
+        TST_WaitUI TEST_WAIT_SECONDS
+
+        TST_AssertRibbonVisible _
+            False, _
+            "RibbonActivateFailures.Write.AnchorNotWritten"
+
+'------------------------------------------------------------------------------
+' SCENARIO 3: THE WRITE FAILS AND THE ENTRY WINDOW IS GONE
+'------------------------------------------------------------------------------
+    'Start again from both Ribbons hidden with the second window active
+        TST_RibbonPolicyHideBoth AnchorWindow, SecondWindow
+
+    'Both failures are reported, the write before the focus step
+        UI_InternalInjectRibbonActivationFault _
+            TEST_RIBBON_FAULT_WRITE + TEST_RIBBON_FAULT_PRIOR_GONE
+
+        OK = UI_ResetExcelUIToSnapshot_WithResult( _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList, _
+            RibbonPolicy:=UI_RibbonActivateCapturedWindow)
+
+        TST_WaitUI TEST_WAIT_SECONDS
+
+        TST_AssertTwoFailurePrefixes _
+            Succeeded:=OK, _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList, _
+            FirstPrefix:="Ribbon | injected Ribbon write failure", _
+            SecondPrefix:="RibbonFocus | previously active window is no longer open or usable", _
+            AssertionName:="RibbonActivateFailures.WriteAndFocus.Result"
+
+        TST_AssertTrue _
+            ActualValue:=(ActiveWindow.hWnd = AnchorHwnd), _
+            AssertionName:="RibbonActivateFailures.WriteAndFocus.FocusOnAnchor"
+
+'------------------------------------------------------------------------------
+' SCENARIO 4: THE ENTRY WINDOW IS GONE
+'------------------------------------------------------------------------------
+    'Start again from both Ribbons hidden with the second window active
+        TST_RibbonPolicyHideBoth AnchorWindow, SecondWindow
+
+    'The Ribbon is restored, and the lost entry window is reported
+        UI_InternalInjectRibbonActivationFault TEST_RIBBON_FAULT_PRIOR_GONE
+
+        OK = UI_ResetExcelUIToSnapshot_WithResult( _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList, _
+            RibbonPolicy:=UI_RibbonActivateCapturedWindow)
+
+        TST_WaitUI TEST_WAIT_SECONDS
+
+        TST_AssertSingleFailurePrefix _
+            Succeeded:=OK, _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList, _
+            ExpectedPrefix:="RibbonFocus | previously active window is no longer open or usable", _
+            AssertionName:="RibbonActivateFailures.Focus.Result"
+
+        TST_AssertTrue _
+            ActualValue:=(ActiveWindow.hWnd = AnchorHwnd), _
+            AssertionName:="RibbonActivateFailures.Focus.FocusOnAnchor"
+
+        TST_AssertRibbonVisible _
+            True, _
+            "RibbonActivateFailures.Focus.AnchorRestored"
+
+'------------------------------------------------------------------------------
+' LOG PASS
+'------------------------------------------------------------------------------
+        TST_Log PROC_NAME, "PASS", _
+            "Activation, write and focus failures were reported in order"
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+    'Disarm the seam, release the snapshot and the temporary workbook, and
+    'leave the anchor's Ribbon visible
+        On Error Resume Next
+        UI_InternalInjectRibbonActivationFault TEST_RIBBON_FAULT_NONE
+        UI_ClearExcelUIStateSnapshot
+        TST_SafeCloseWorkbook SecondWorkbook
+
+        If Not AnchorWindow Is Nothing Then
+            AnchorWindow.Activate
+            UI_SetExcelUI Ribbon:=UI_Show
+        End If
+        On Error GoTo 0
+
+    'Raise the captured failure after cleanup when needed
+        If HasFailure Then
+            Err.Raise FailNumber, FailSource, FailDescription
+        End If
+
+        Exit Sub
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+        HasFailure = True
+        FailNumber = Err.Number
+        FailSource = Err.Source
+        FailDescription = Err.Description
+
+        Resume SafeExit
+
+End Sub
+
+Public Sub TST_Case_RibbonPolicyLeaveUnchangedAndInvalid()
+
+'
+'------------------------------------------------------------------------------
+'              VERIFY LEAVE-UNCHANGED AND INVALID RIBBON POLICIES
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Verify that UI_RibbonLeaveUnchanged restores every element but the
+'   Ribbon without reporting it, and that an unknown policy is one
+'   RibbonPolicy failure that leaves the Ribbon alone and still restores the
+'   other elements.
+'
+' WHY THIS EXISTS
+'   A caller that manages the Ribbon itself needs a restore that does not
+'   touch it, and a policy value outside the enumeration must be reported,
+'   never treated as one of the policies.
+'
+' INPUTS
+'   None
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Shows the Ribbon and the status bar and captures.
+'   - Hides both, restores with UI_RibbonLeaveUnchanged, and asserts a clean
+'     result, the Ribbon still hidden and the status bar shown.
+'   - Hides the status bar again, restores with the value 99, and asserts one
+'     RibbonPolicy entry, the Ribbon still hidden and the status bar shown.
+'
+' ERROR POLICY
+'   - Raises after best-effort cleanup.
+'
+' DEPENDENCIES
+'   - UI_SetExcelUI
+'   - UI_CaptureExcelUIState_WithResult
+'   - UI_ResetExcelUIToSnapshot_WithResult
+'   - UI_ClearExcelUIStateSnapshot
+'   - TST_AssertResultSuccess
+'   - TST_AssertSingleFailurePrefix
+'   - TST_AssertRibbonVisible
+'   - TST_AssertApplicationProperty
+'   - TST_WaitUI
+'   - TST_Log
+'
+' NOTES
+'   Runs on the active window only; it opens no workbook. The cleanup leaves
+'   the Ribbon and the status bar visible.
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    'The value is deliberate: it stays the bare procedure name, without the module prefix
+    Const PROC_NAME As String = "TST_Case_RibbonPolicyLeaveUnchangedAndInvalid"
+
+    Dim OK              As Boolean  'Structured result flag
+    Dim FailureCount    As Long     'Structured result failure count
+    Dim FailureList     As Variant  'Structured result failure list
+
+    Dim HasFailure      As Boolean  'TRUE when a test failure occurred
+    Dim FailNumber      As Long     'Captured failure number
+    Dim FailSource      As String   'Captured failure source
+    Dim FailDescription As String   'Captured failure description
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+        On Error GoTo ErrorHandler
+
+        TST_Log PROC_NAME, "START", _
+            "Validating the leave-unchanged and invalid Ribbon policies"
+
+'------------------------------------------------------------------------------
+' CAPTURE A VISIBLE RIBBON AND STATUS BAR
+'------------------------------------------------------------------------------
+        UI_SetExcelUI Ribbon:=UI_Show, StatusBar:=UI_Show
+        TST_WaitUI TEST_WAIT_SECONDS
+
+        OK = UI_CaptureExcelUIState_WithResult( _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList)
+
+        TST_AssertResultSuccess OK, FailureCount, FailureList, _
+            "RibbonPolicyLeaveInvalid.Capture"
+
+'------------------------------------------------------------------------------
+' RESTORE WITH UI_RIBBONLEAVEUNCHANGED
+'------------------------------------------------------------------------------
+    'Hide both, so a restore of either is observable
+        UI_SetExcelUI Ribbon:=UI_Hide, StatusBar:=UI_Hide
+        TST_WaitUI TEST_WAIT_SECONDS
+
+        OK = UI_ResetExcelUIToSnapshot_WithResult( _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList, _
+            RibbonPolicy:=UI_RibbonLeaveUnchanged)
+
+        TST_WaitUI TEST_WAIT_SECONDS
+
+    'Leaving the Ribbon unchanged is not a failure
+        TST_AssertResultSuccess OK, FailureCount, FailureList, _
+            "RibbonPolicyLeaveInvalid.Leave.Result"
+
+        TST_AssertRibbonVisible _
+            False, _
+            "RibbonPolicyLeaveInvalid.Leave.RibbonUntouched"
+
+        TST_AssertApplicationProperty _
+            True, _
+            "DisplayStatusBar", _
+            "RibbonPolicyLeaveInvalid.Leave.StatusBarRestored"
+
+'------------------------------------------------------------------------------
+' RESTORE WITH AN UNKNOWN POLICY
+'------------------------------------------------------------------------------
+    'Hide the status bar again; the Ribbon is still hidden
+        UI_SetExcelUI StatusBar:=UI_Hide
+        TST_WaitUI TEST_WAIT_SECONDS
+
+        OK = UI_ResetExcelUIToSnapshot_WithResult( _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList, _
+            RibbonPolicy:=99)
+
+        TST_WaitUI TEST_WAIT_SECONDS
+
+    'The unknown policy is the only failure
+        TST_AssertSingleFailurePrefix _
+            Succeeded:=OK, _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList, _
+            ExpectedPrefix:="RibbonPolicy | invalid UIRibbonRestorePolicy value: 99", _
+            AssertionName:="RibbonPolicyLeaveInvalid.Invalid.Result"
+
+        TST_AssertRibbonVisible _
+            False, _
+            "RibbonPolicyLeaveInvalid.Invalid.RibbonUntouched"
+
+        TST_AssertApplicationProperty _
+            True, _
+            "DisplayStatusBar", _
+            "RibbonPolicyLeaveInvalid.Invalid.StatusBarRestored"
+
+'------------------------------------------------------------------------------
+' LOG PASS
+'------------------------------------------------------------------------------
+        TST_Log PROC_NAME, "PASS", _
+            "The Ribbon was left alone by both policies; the status bar was restored"
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+    'Release the snapshot and leave the Ribbon and the status bar visible
+        On Error Resume Next
+        UI_ClearExcelUIStateSnapshot
+        UI_SetExcelUI Ribbon:=UI_Show, StatusBar:=UI_Show
+        On Error GoTo 0
+
+    'Raise the captured failure after cleanup when needed
+        If HasFailure Then
+            Err.Raise FailNumber, FailSource, FailDescription
+        End If
+
+        Exit Sub
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+        HasFailure = True
+        FailNumber = Err.Number
+        FailSource = Err.Source
+        FailDescription = Err.Description
+
+        Resume SafeExit
+
+End Sub
+
+Private Sub TST_RibbonPolicyArrange( _
+    ByRef AnchorWindow As Window, _
+    ByRef SecondWorkbook As Workbook, _
+    ByRef SecondWindow As Window, _
+    ByVal CallerProc As String)
+'
+'------------------------------------------------------------------------------
+'                 ARRANGE TWO WINDOWS FOR A RIBBON POLICY CASE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Capture a snapshot with the anchor's Ribbon visible, then leave both
+'   windows' Ribbons hidden with a second window active.
+'
+' WHY THIS EXISTS
+'   The activation-policy cases need the same starting point: a captured
+'   window that is not active, whose Ribbon a correct restore must show, and
+'   an active window whose hidden Ribbon a wrongful write would show.
+'
+' INPUTS
+'   AnchorWindow
+'     ByRef. Receives the window active on entry, which the Ribbon is
+'     captured on.
+'
+'   SecondWorkbook / SecondWindow
+'     ByRef. Receive the temporary workbook and its window, which the caller
+'     closes.
+'
+'   CallerProc
+'     Name used as the source of a raised error.
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Holds the active window as the anchor; raises
+'     TEST_TITLEBAR_SDI_ERR_BASE + 150 when there is none.
+'   - Opens the second workbook before the capture, so its window is
+'     captured too and its window-level state restores cleanly.
+'   - Shows the anchor's Ribbon, captures, and asserts a clean capture.
+'   - Hides the anchor's Ribbon, activates the second window and hides its
+'     Ribbon.
+'
+' ERROR POLICY
+'   - Raises; the caller cleans up.
+'
+' DEPENDENCIES
+'   - UI_SetExcelUI
+'   - UI_CaptureExcelUIState_WithResult
+'   - TST_AssertResultSuccess
+'   - TST_RibbonPolicyHideBoth
+'   - TST_WaitUI
+'
+' NOTES
+'   None
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_TEST_SNAPSHOT.TST_RibbonPolicyArrange"
+
+    Dim OK              As Boolean  'Structured result flag
+    Dim FailureCount    As Long     'Structured result failure count
+    Dim FailureList     As Variant  'Structured result failure list
+
+'------------------------------------------------------------------------------
+' HOLD THE ANCHOR
+'------------------------------------------------------------------------------
+    'Hold the window the Ribbon is captured from
+        Set AnchorWindow = ActiveWindow
+
+        If AnchorWindow Is Nothing Then
+            Err.Raise _
+                TEST_TITLEBAR_SDI_ERR_BASE + 150, _
+                CallerProc, _
+                "no active Excel window is available"
+        End If
+
+'------------------------------------------------------------------------------
+' CAPTURE ON THE ANCHOR
+'------------------------------------------------------------------------------
+    'Open the second window first, so it already exists at capture time
+        Set SecondWorkbook = Workbooks.Add
+        Set SecondWindow = SecondWorkbook.Windows(1)
+
+        AnchorWindow.Activate
+        TST_WaitUI TEST_WAIT_SECONDS
+
+        UI_SetExcelUI Ribbon:=UI_Show
+        TST_WaitUI TEST_WAIT_SECONDS
+
+        OK = UI_CaptureExcelUIState_WithResult( _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList)
+
+        TST_AssertResultSuccess OK, FailureCount, FailureList, _
+            CallerProc & ".Capture"
+
+'------------------------------------------------------------------------------
+' HIDE BOTH RIBBONS
+'------------------------------------------------------------------------------
+    'Leave both Ribbons hidden with the second window active
+        TST_RibbonPolicyHideBoth AnchorWindow, SecondWindow
+
+End Sub
+
+Private Sub TST_RibbonPolicyHideBoth( _
+    ByVal AnchorWindow As Window, _
+    ByVal SecondWindow As Window)
+'
+'------------------------------------------------------------------------------
+'                   HIDE BOTH RIBBONS, SECOND WINDOW ACTIVE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Hide the anchor's Ribbon and the second window's Ribbon, and leave the
+'   second window active.
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' HIDE BOTH RIBBONS
+'------------------------------------------------------------------------------
+    'Hide the anchor's Ribbon, so a correct restore would have to show it
+        AnchorWindow.Activate
+        TST_WaitUI TEST_WAIT_SECONDS
+
+        UI_SetExcelUI Ribbon:=UI_Hide
+        TST_WaitUI TEST_WAIT_SECONDS
+
+    'Hide the second window's Ribbon, so a wrongful write would show it
+        SecondWindow.Activate
+        TST_WaitUI TEST_WAIT_SECONDS
+
+        UI_SetExcelUI Ribbon:=UI_Hide
+        TST_WaitUI TEST_WAIT_SECONDS
+
+End Sub
+
+Private Function TST_CountFailuresWithPrefix( _
+    ByRef FailureList As Variant, _
+    ByVal Prefix As String) _
+    As Long
+'
+'------------------------------------------------------------------------------
+'                     COUNT FAILURE ENTRIES WITH A PREFIX
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Count the entries of a structured failure list that begin with Prefix.
+'
+' RETURNS
+'   Long
+'     The number of matching entries; 0 when the list is not an array.
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_TEST_SNAPSHOT.TST_CountFailuresWithPrefix"
+
+    Dim EntryIndex  As Long 'Failure-list position
+    Dim Matches     As Long 'Entries that begin with Prefix
+
+'------------------------------------------------------------------------------
+' COUNT
+'------------------------------------------------------------------------------
+    'An Empty list holds no entry
+        If Not IsArray(FailureList) Then
+            TST_CountFailuresWithPrefix = 0
+            Exit Function
+        End If
+
+    'Compare the start of every entry in a binary comparison
+        For EntryIndex = LBound(FailureList) To UBound(FailureList)
+            If StrComp(Left$(CStr(FailureList(EntryIndex)), Len(Prefix)), _
+                Prefix, vbBinaryCompare) = 0 Then
+                Matches = Matches + 1
+            End If
+        Next EntryIndex
+
+        TST_CountFailuresWithPrefix = Matches
+
+End Function
+
+Private Sub TST_AssertTwoFailurePrefixes( _
+    ByVal Succeeded As Boolean, _
+    ByVal FailureCount As Long, _
+    ByRef FailureList As Variant, _
+    ByVal FirstPrefix As String, _
+    ByVal SecondPrefix As String, _
+    ByVal AssertionName As String)
+'
+'------------------------------------------------------------------------------
+'                     ASSERT TWO ORDERED FAILURE PREFIXES
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Assert a failed structured result with exactly two entries, the first
+'   beginning with FirstPrefix and the second with SecondPrefix.
+'
+' WHY THIS EXISTS
+'   The activation policy promises an order between its failures. Finding
+'   both entries somewhere in the list would not prove it.
+'
+' INPUTS
+'   Succeeded / FailureCount / FailureList
+'     Structured-result outputs to validate.
+'
+'   FirstPrefix / SecondPrefix
+'     The expected beginnings of entries 1 and 2.
+'
+'   AssertionName
+'     Diagnostic source used when an assertion fails.
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Raises TEST_TITLEBAR_SDI_ERR_BASE + 160 when Succeeded is TRUE.
+'   - Raises + 161 unless FailureCount is 2, + 162 unless FailureList is an
+'     array of two 1-based entries, and + 163 or + 164 when entry 1 or 2 does
+'     not begin with its prefix in a binary comparison.
+'   - Each error has AssertionName as its source.
+'
+' ERROR POLICY
+'   - Raises on mismatch.
+'
+' DEPENDENCIES
+'   None
+'
+' NOTES
+'   None
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    Const PROC_NAME As String = "M_EXCEL_UI_TEST_SNAPSHOT.TST_AssertTwoFailurePrefixes"
+
+'------------------------------------------------------------------------------
+' ASSERT THE RESULT
+'------------------------------------------------------------------------------
+    'The pass must report failure
+        If Succeeded Then
+            Err.Raise TEST_TITLEBAR_SDI_ERR_BASE + 160, AssertionName, _
+                "expected a failed result, got success"
+        End If
+
+    'With exactly two recorded failures
+        If FailureCount <> 2 Then
+            Err.Raise TEST_TITLEBAR_SDI_ERR_BASE + 161, AssertionName, _
+                "expected 2 failures, got " & CStr(FailureCount)
+        End If
+
+    'Held in a two-entry, 1-based list
+        If Not IsArray(FailureList) Then
+            Err.Raise TEST_TITLEBAR_SDI_ERR_BASE + 162, AssertionName, _
+                "expected a failure list, got no array"
+        End If
+
+        If LBound(FailureList) <> 1 Or UBound(FailureList) <> 2 Then
+            Err.Raise TEST_TITLEBAR_SDI_ERR_BASE + 162, AssertionName, _
+                "expected entries 1 to 2, got " & CStr(LBound(FailureList)) & _
+                " to " & CStr(UBound(FailureList))
+        End If
+
+'------------------------------------------------------------------------------
+' ASSERT THE ORDER
+'------------------------------------------------------------------------------
+    'The first entry comes from the earlier stage
+        If StrComp(Left$(CStr(FailureList(1)), Len(FirstPrefix)), _
+            FirstPrefix, vbBinaryCompare) <> 0 Then
+            Err.Raise TEST_TITLEBAR_SDI_ERR_BASE + 163, AssertionName, _
+                "entry 1 is '" & CStr(FailureList(1)) & "', expected it to begin '" & _
+                FirstPrefix & "'"
+        End If
+
+    'And the second from the later one
+        If StrComp(Left$(CStr(FailureList(2)), Len(SecondPrefix)), _
+            SecondPrefix, vbBinaryCompare) <> 0 Then
+            Err.Raise TEST_TITLEBAR_SDI_ERR_BASE + 164, AssertionName, _
+                "entry 2 is '" & CStr(FailureList(2)) & "', expected it to begin '" & _
+                SecondPrefix & "'"
+        End If
 
 End Sub

@@ -127,6 +127,8 @@ Option Private Module
 '   1.1.3
 '
 ' HISTORY
+'   2026-12-17 - TEST_CERT_MANIFEST_VERSION is 4: the manifest gains the four
+'                Ribbon restore policy cases (#44).
 '   2026-12-13 - TEST_CERT_MANIFEST_VERSION is 3: the manifest gains
 '                TST_Case_WithResult_ListPublishFailure (#276).
 '   2026-12-13 - Module header reviewed against the v1.1.3 behavior: the
@@ -178,7 +180,7 @@ Option Private Module
 '   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
 ' UPDATED
-'   2026-12-13
+'   2026-12-17
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -237,7 +239,7 @@ Option Private Module
 
     'Version of the mandatory-case manifest. tools/certification-manifest.json
     'holds the same number, and the static gate fails when they differ.
-    Public Const TEST_CERT_MANIFEST_VERSION As Long = 3 'Version of the registered manifest
+    Public Const TEST_CERT_MANIFEST_VERSION As Long = 4 'Version of the registered manifest
 
     'The parallel buffers of a certification record, in the order they grow.
     'TST_CertRecordIsConsistent walks them from the first to the last.
