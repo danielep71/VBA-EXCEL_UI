@@ -489,20 +489,18 @@ gate needs only the standard library. The issue-form check
 runs it on Python 3.11, without Ruff and mypy, so that a change needing a newer
 interpreter is reported before it reaches your machine.
 
+The required job also lints every workflow with a checksum-verified actionlint
+release, after proving that it rejects `.github/actionlint/invalid-workflow.yml`.
+
 Other workflows run alongside the gate and are not required checks:
 
 - **CodeQL** analyses the Python tooling, the label scripts and the workflows
   with the `security-extended` queries. On a pull request it runs read-only and uploads
   nothing.
-- **Workflow lint** runs a checksum-verified actionlint release on every
-  workflow, after proving that it rejects `.github/actionlint/invalid-workflow.yml`.
-- **Ruleset drift** compares the live rulesets with `.github/rulesets/`, and
-  the repository settings it can read with `.github/repository-settings.json`.
 - **OpenSSF Scorecard** scores the supply-chain posture of `main` and
   publishes the findings to code scanning. It runs from `main` only: weekly, on
   every push to `main`, when branch protection changes and on demand, and only
-  while the repository is public. It does not run until the v1.1.3 release
-  merge brings it to `main`.
+  while the repository is public.
 - **Release** runs when a `v*` tag is pushed: it verifies the tag with
   `tools/release.py`, builds the source archives and `SHA256SUMS`, and
   publishes the GitHub Release, as [RELEASING.md](RELEASING.md#automation)

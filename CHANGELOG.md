@@ -153,6 +153,14 @@ Use only the categories needed by a release.
   triage** workflow runs only by hand instead of on every issue and milestone
   event.
 
+- The actionlint lint, with its negative probe, runs as three steps of the
+  required **Repository and module checks** job instead of a workflow of its
+  own, and the rulesets and repository settings are compared with their
+  versioned copies by hand (`docs/GOVERNANCE.md`) instead of daily
+  ([#332](https://github.com/danielep71/VBA-EXCEL_UI/issues/332)). The
+  **Workflow lint** and **Ruleset drift** workflows are removed; eleven
+  workflows remain.
+
 - The unit tests run in parallel and the checks they exercise run faster
   ([#309](https://github.com/danielep71/VBA-EXCEL_UI/issues/309)). The
   *unittest* step of `tools/verify.py` took about ten minutes in one process.

@@ -310,7 +310,6 @@ explicit, least-privilege authorization.
 The repository currently contains these workflows:
 
 ~~~text
-.github/workflows/actionlint.yml
 .github/workflows/codeql.yml
 .github/workflows/daily-traffic.yml
 .github/workflows/external-links.yml
@@ -319,7 +318,6 @@ The repository currently contains these workflows:
 .github/workflows/labels-sync.yml
 .github/workflows/pr-milestones.yml
 .github/workflows/release.yml
-.github/workflows/rulesets-drift.yml
 .github/workflows/scorecard.yml
 .github/workflows/static-checks.yml
 .github/workflows/wiki-badges.yml
@@ -336,17 +334,17 @@ The static workflow:
   dependencies, hash-locked in `tools/requirements-quality-ci.txt`;
 - declares contents: read;
 - does not require repository secrets;
+- lints every workflow with a pinned actionlint release whose archive is
+  verified by SHA-256 before it runs;
 - does not execute Excel or VBA;
 - does not package or publish a release workbook.
 
 **CodeQL** analyses the Python tooling, the label scripts and the workflows. Its
 pull-request job is read-only and uploads nothing; only the push and scheduled job has
-`security-events: write`. **Workflow lint** runs a pinned actionlint release
-whose archive is verified by SHA-256 before it runs, with a read-only token.
+`security-events: write`.
 Dependabot (`.github/dependabot.yml`) proposes updates to the pinned Actions and
-to the hash-locked Python quality tools, on `main` and on the open release
-branch; nothing merges automatically. The actionlint version and SHA-256 in
-`.github/workflows/actionlint.yml` are outside Dependabot and are updated by
+to the hash-locked Python quality tools, on `main`; nothing merges automatically. The actionlint version and SHA-256 in
+`.github/workflows/static-checks.yml` are outside Dependabot and are updated by
 hand.
 
 The issue workflows are documented in
@@ -359,12 +357,10 @@ request from a fork or from Dependabot receives a read-only token, so its run
 only warns and the daily scan removes the milestone. **Detect issue-label drift** and **Issue triage** are
 read-only.
 
-**Ruleset drift** compares the live repository rulesets with
-`.github/rulesets/` using the job's read-only token and never changes them. It
-also compares the repository settings with `.github/repository-settings.json`;
-the security and Actions settings, which only administrators can read, are
-reported there as not verifiable and are checked with an administrator token,
-as [docs/GOVERNANCE.md](docs/GOVERNANCE.md#repository-settings) describes.
+No workflow compares the live rulesets and repository settings with
+`.github/rulesets/` and `.github/repository-settings.json`. I run that check by
+hand with my own administrator token, as
+[docs/GOVERNANCE.md](docs/GOVERNANCE.md#repository-settings) describes.
 
 **OpenSSF Scorecard** is configured to score `main` weekly, on pushes to
 `main`, when branch protection changes and on demand, and only while the

@@ -115,6 +115,40 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 tools/verify.py --ci --summary "$GITHUB_STEP_SUMMARY"
 
+      # actionlint checks every workflow for syntax, expression, job-reference
+      # and runner errors, and passes each run: block through shellcheck, which
+      # the runner image provides. The binary is a pinned release whose archive
+      # is verified against the SHA-256 below before it runs. A lint step that
+      # silently checks nothing would pass forever, so the job first proves that
+      # actionlint rejects .github/actionlint/invalid-workflow.yml, which holds
+      # known errors and lives outside .github/workflows/, so GitHub never runs it.
+      - name: Install the verified actionlint release
+        if: ${{ !cancelled() }}
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "${RUNNER_TEMP}/${archive}" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
+          echo "${ACTIONLINT_SHA256}  ${RUNNER_TEMP}/${archive}" | sha256sum --check --strict
+          tar --extract --gzip --file "${RUNNER_TEMP}/${archive}" --directory "${RUNNER_TEMP}" actionlint
+          "${RUNNER_TEMP}/actionlint" -version
+
+      - name: Prove actionlint rejects an invalid workflow
+        if: ${{ !cancelled() }}
+        run: |
+          if "${RUNNER_TEMP}/actionlint" -no-color .github/actionlint/invalid-workflow.yml; then
+            echo "::error::actionlint accepted .github/actionlint/invalid-workflow.yml, which holds known errors"
+            exit 1
+          fi
+          echo "actionlint rejected the invalid workflow, as required."
+
+      - name: Lint every workflow
+        if: ${{ !cancelled() }}
+        run: '"${RUNNER_TEMP}/actionlint" -color'
+
       # Advisory, not part of the gate: the call checker resolves calls across
       # the modules of each VBA project in tools/vba-projects.json and reports
       # only what it can resolve with certainty (docs/VBA_CALL_CHECKER.md). It
@@ -158,7 +192,7 @@ jobs:
         with:
           python-version: '3.11.18'
 
-      # The issue-triage tests validate the label catalogue with Node.js.
+      # The issue triage tests validate the label catalogue with Node.js.
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
