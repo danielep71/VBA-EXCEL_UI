@@ -161,6 +161,12 @@ Use only the categories needed by a release.
   **Workflow lint** and **Ruleset drift** workflows are removed; eleven
   workflows remain.
 
+- **CodeQL** uploads the analysis of a pull request to code scanning, so the
+  pull request carries the **CodeQL** check and OpenSSF Scorecard counts it as
+  analysed ([#338](https://github.com/danielep71/VBA-EXCEL_UI/issues/338)). A
+  pull request from a fork or from Dependabot is still analysed without
+  uploading.
+
 - The unit tests run in parallel and the checks they exercise run faster
   ([#309](https://github.com/danielep71/VBA-EXCEL_UI/issues/309)). The
   *unittest* step of `tools/verify.py` took about ten minutes in one process.

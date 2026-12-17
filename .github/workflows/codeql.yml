@@ -4,11 +4,12 @@ name: CodeQL
 # .github/scripts/ and the workflows themselves, with the security-extended
 # query suite.
 #
-# Pull requests run a read-only analysis: the job has no write permission and
-# does not upload results, so a pull request from a fork never receives a
-# token that can write security events. Pushes to main and the
-# weekly schedule upload results to Security -> Code scanning; only that job
-# has security-events: write.
+# Every analysis uploads its results to Security -> Code scanning, so a pull
+# request carries the CodeQL check that code scanning posts, and OpenSSF
+# Scorecard counts it as analysed (#338). A pull request from a fork or from
+# Dependabot receives a read-only token that cannot write security events, so
+# its job analyses without uploading instead of failing. Only the CodeQL jobs
+# hold security-events: write.
 #
 # The VBA source is not analysed: CodeQL has no extractor for it. The static
 # gate and the release certification cover it instead.
@@ -38,12 +39,13 @@ concurrency:
 
 jobs:
   analyze-pull-request:
-    name: Analyze (${{ matrix.language }}, read-only)
+    name: Analyze (${{ matrix.language }}, pull request)
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
+      security-events: write
     strategy:
       fail-fast: false
       matrix:
@@ -65,11 +67,13 @@ jobs:
           build-mode: none
           queries: security-extended
 
-      - name: Analyze without uploading
+      # Upload only from a branch of this repository that a person pushed: a
+      # fork or Dependabot pull request has a read-only token.
+      - name: Analyze, and upload unless the token is read-only
         uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: /language:${{ matrix.language }}
-          upload: never
+          upload: ${{ (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') && 'always' || 'never' }}
 
   analyze:
     name: Analyze (${{ matrix.language }})
