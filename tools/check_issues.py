@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check issue metadata and dependency status that issue forms cannot enforce.
+"""Check the issue metadata that issue forms cannot enforce.
 
 Read-only: the check never changes an issue. It reports findings for me to
 resolve by hand (docs/ISSUE_LABELS.md).
@@ -16,13 +16,12 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 PRIORITIES = ("P1", "P2", "P3")
-BLOCKED = "blocked"
 FORM_PRIORITIES = {"bug.yml": "P2", "enhancement.yml": "P3", "documentation.yml": "P3",
                    "security-contact.yml": "P2"}
 # Forms whose reporter proposes the target end date; triage adds it to the others.
@@ -33,9 +32,6 @@ PLANNED_TARGET = re.compile(r"^[ \t]*[-*][ \t]*Target end date:[ \t]*(.*?)[ \t]*
 FORM_TARGET = re.compile(
     r"^###\s+(?:🗓️\s*)?Target end date(?:\s*\(Europe/Rome\))?\s*$\n\s*(.*?)[ \t]*$", re.I | re.M)
 ROME_SUFFIX = re.compile(r"\s*\(Europe/Rome(?:;[^)]*)?\)$", re.I)
-DEPENDENCY_STATUS_WORDS = re.compile(r"block|ready|waiting|depend|on[ -]hold|prerequisite", re.I)
-HEADING = re.compile(r"^#{2,3}\s+(.*)$")
-EXTERNAL = re.compile(r"^\s*(?:[-*]\s*)?external condition:\s*\S", re.I)
 API = "https://api.github.com"
 
 
@@ -76,31 +72,6 @@ def issue_from_api(item: Mapping[str, Any]) -> Issue:
         milestone_due=str(milestone["due_on"])[:10] if milestone and milestone.get("due_on") else None,
         milestone_state=str(milestone.get("state") or "open").lower() if milestone else "open",
     )
-
-
-def dependency_section(body: str) -> list[str] | None:
-    """Return the lines of the issue's dependency section, or None if it has none."""
-    lines = body.splitlines()
-    for index, line in enumerate(lines):
-        match = HEADING.match(line)
-        if match and "dependencies" in match.group(1).lower():
-            section = []
-            for following in lines[index + 1:]:
-                if HEADING.match(following):
-                    break
-                section.append(following)
-            return section
-    return None
-
-
-def references(lines: Iterable[str], repository: str, own: int) -> set[int]:
-    url = re.compile(rf"github\.com/{re.escape(repository)}/issues/(\d+)", re.I)
-    found: set[int] = set()
-    for line in lines:
-        found.update(int(n) for n in re.findall(r"(?<![\w/&])#(\d+)\b", line))
-        found.update(int(n) for n in url.findall(line))
-    found.discard(own)
-    return found
 
 
 def target_end_date(body: str) -> str | None:
@@ -159,45 +130,15 @@ def metadata_findings(issue: Issue, assignee: str) -> list[Finding]:
     return findings
 
 
-def dependency_findings(issue: Issue, states: Mapping[int, str], repository: str,
-                        pulls: Collection[int] = ()) -> list[Finding]:
-    """A named pull request is a known reference, never a prerequisite."""
-    section = dependency_section(issue.body)
-    if section is None:
-        return [Finding(issue.number, "dependencies", "has no dependency section")]
-    named = references(section, repository, issue.number)
-    missing = sorted(n for n in named if n not in states and n not in pulls)
-    open_prerequisites = sorted(n for n in named if states.get(n) == "open")
-    external = any(EXTERNAL.match(line) for line in section)
-    blocked = BLOCKED in issue.labels
-    findings = [Finding(issue.number, "dependencies", f"names #{n}, which does not exist")
-                for n in missing]
-    if blocked and not open_prerequisites and not external:
-        findings.append(Finding(issue.number, "blocked",
-                                "is blocked but names no open prerequisite or external "
-                                "condition: remove blocked or name the blocker"))
-    if not blocked and open_prerequisites:
-        listed = ", ".join(f"#{n}" for n in open_prerequisites)
-        findings.append(Finding(issue.number, "blocked",
-                                f"names open prerequisite(s) {listed} but is not blocked"))
-    if not blocked and external:
-        findings.append(Finding(issue.number, "blocked",
-                                "names an external condition but is not blocked"))
-    return findings
-
-
-def audit(issues: Sequence[Issue], states: Mapping[int, str], repository: str,
-          catalogue: set[str] | None = None, pulls: Collection[int] = (),
+def audit(issues: Sequence[Issue], catalogue: set[str] | None = None,
           *, assignee: str) -> list[Finding]:
-    """Audit every open issue; ``states`` maps every known issue number to its state
-    and ``pulls`` holds the numbers of the repository's pull requests."""
+    """Audit every open issue."""
     findings = []
     for issue in sorted(issues, key=lambda item: item.number):
         if issue.state != "open":
             continue
         findings += metadata_findings(issue, assignee)
         findings += target_date_findings(issue)
-        findings += dependency_findings(issue, states, repository, pulls)
         if catalogue is not None:
             findings += [Finding(issue.number, "catalogue", f"has label {label!r}, "
                                  "which is not in .github/labels.json")
@@ -232,10 +173,6 @@ def config_findings(root: Path) -> list[str]:
     problems = []
     labels = catalogue_labels(root)
     assignee = configured_assignee(root)
-    status_labels = sorted(n for n in labels if DEPENDENCY_STATUS_WORDS.search(n))
-    if status_labels != [BLOCKED]:
-        problems.append(f"the dependency status labels must be exactly ['blocked'], "
-                        f"found {status_labels}")
     forms = root / ".github" / "ISSUE_TEMPLATE"
     for name, priority in sorted(FORM_PRIORITIES.items()):
         path = forms / name
@@ -250,8 +187,6 @@ def config_findings(root: Path) -> list[str]:
                      for label in form_labels if label not in labels]
         if flow_list(text, "assignees") != [assignee]:
             problems.append(f"{name} must assign {assignee}")
-        if not re.search(r"^\s*id:\s*dependencies\s*$", text, re.M):
-            problems.append(f"{name} has no dependencies field")
         if name in TARGET_DATE_FORMS and not re.search(r"^\s*id:\s*target_end_date\s*$",
                                                        text, re.M):
             problems.append(f"{name} has no target end date field")
@@ -279,22 +214,12 @@ def fetch(url: str, token: str) -> Any:
         return json.load(response)
 
 
-Loaded = tuple[list[Issue], dict[int, str], set[int]]
+def split(items: Iterable[Mapping[str, Any]]) -> list[Issue]:
+    """Return the issues of REST items, which also list pull requests."""
+    return [issue_from_api(item) for item in items if "pull_request" not in item]
 
 
-def split(items: Iterable[Mapping[str, Any]]) -> Loaded:
-    """Return the issues, their states and the pull request numbers of REST items."""
-    issues: list[Issue] = []
-    pulls: set[int] = set()
-    for item in items:
-        if "pull_request" in item:
-            pulls.add(int(item["number"]))
-        else:
-            issues.append(issue_from_api(item))
-    return issues, {issue.number: issue.state for issue in issues}, pulls
-
-
-def load_live(repository: str, token: str) -> Loaded:
+def load_live(repository: str, token: str) -> list[Issue]:
     """Fetch every issue and pull request (open and closed) of the repository."""
     items: list[Mapping[str, Any]] = []
     for page in range(1, 101):
@@ -308,7 +233,7 @@ def load_live(repository: str, token: str) -> Loaded:
     return split(items)
 
 
-def load_file(path: Path) -> Loaded:
+def load_file(path: Path) -> list[Issue]:
     return split(json.loads(path.read_text(encoding="utf-8")))
 
 
@@ -333,15 +258,11 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     source.add_argument("--input", type=Path, help="issues exported as GitHub REST JSON")
     source.add_argument("--check-config", action="store_true",
                         help="check the issue forms and label catalogue only (offline)")
-    parser.add_argument("--repo-name",
-                        help="repository used to resolve issue URLs with --input")
     parser.add_argument("--output", type=Path, help="write the findings as JSON")
     parser.add_argument("--summary", type=Path, help="append the Markdown report to this file")
     args = parser.parse_args(argv)
-    if args.input and not args.repo_name:
-        parser.error("--input requires --repo-name owner/name")
-    repository = args.repository or args.repo_name
-    if repository and not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+    if args.repository and not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",
+                                            args.repository):
         parser.error("repository must have the form owner/name")
     return args
 
@@ -360,13 +281,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             token = os.environ.get("GITHUB_TOKEN", "")
             if not token:
                 raise RuntimeError("--repository requires GITHUB_TOKEN")
-            issues, states, pulls = load_live(args.repository, token)
-            repository = args.repository
+            issues = load_live(args.repository, token)
         else:
-            issues, states, pulls = load_file(args.input)
-            repository = args.repo_name
-        findings = audit(issues, states, repository, catalogue_labels(root), pulls,
-                         assignee=configured_assignee(root))
+            issues = load_file(args.input)
+        findings = audit(issues, catalogue_labels(root), assignee=configured_assignee(root))
     except (OSError, RuntimeError, ValueError, KeyError, urllib.error.URLError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
