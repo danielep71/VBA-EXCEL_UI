@@ -123,6 +123,17 @@ Use only the categories needed by a release.
 
 ### 🔧 Changed
 
+- Releases are prepared, certified and tagged on `main`, without a
+  `release/vX.Y.Z` branch
+  ([#324](https://github.com/danielep71/VBA-EXCEL_UI/issues/324)). During
+  v1.1.3, 41 of 172 merged pull requests only merged the release branch and
+  `main` into each other. RELEASING, CONTRIBUTING, GOVERNANCE, SECURITY and the
+  templates describe the shorter flow, and `Closes #N` closes an issue at the
+  merge again. The workflows no longer trigger on `release/**`, Dependabot has
+  one entry per ecosystem, and the gate's **branch coverage** check requires
+  exactly that. The rulesets still protect a `release/**` branch if one is ever
+  needed to patch an older version.
+
 - The unit tests run in parallel and the checks they exercise run faster
   ([#309](https://github.com/danielep71/VBA-EXCEL_UI/issues/309)). The
   *unittest* step of `tools/verify.py` took about ten minutes in one process.
@@ -135,6 +146,11 @@ Use only the categories needed by a release.
 - A gate test of the review finding crosswalk reads the disposition of its
   row instead of expecting `Open (v1.1.3)`, so it holds after the issue
   closes.
+
+### 🗑️ Removed
+
+- The *Closing keywords* workflow and `tools/closing_keywords.py`, which warned
+  about closing keywords in pull requests into `release/**` (#324).
 
 ---
 

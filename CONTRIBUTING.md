@@ -124,9 +124,8 @@ may live.
 
 ### Base branch
 
-Start from the open release branch `release/vX.Y.Z`, or from `main` while no
-release branch is open. [docs/GOVERNANCE.md](docs/GOVERNANCE.md#base-branch)
-states the full policy, including the fixes that go to `main` directly, and the
+Start from `main`; releases are prepared and tagged there.
+[docs/GOVERNANCE.md](docs/GOVERNANCE.md#base-branch) states the policy and the
 rulesets every pull request must satisfy.
 
 ### Commit discipline
@@ -141,8 +140,8 @@ docs: clarify supported Office environments
 chore: harden repository validation
 ```
 
-Keep commits reviewable. Reference the issue when one exists, as `Refs #N`
-in a commit for a release branch; see [closing issues](#closing-issues). Do not
+Keep commits reviewable. Reference the issue when one exists; see
+[closing issues](#closing-issues) for `Refs #N` and `Closes #N`. Do not
 include secrets, private links, generated attribution boilerplate, or
 unverifiable test claims in commit messages.
 
@@ -447,7 +446,7 @@ Two checks hold the documentation to the repository:
 CI runs the same command on every pull request, whatever its base, and writes
 its table of results to the job summary. A pull request stacked on another
 task branch is therefore checked before it is retargeted. Pushes run it only on
-`main`, `release/**` and `v*` tags: a push to a task branch starts no run,
+`main` and `v*` tags: a push to a task branch starts no run,
 because its pull request already runs the check. It cannot execute VBA — a hosted runner has no Excel — so
 certification remains a manual step on a real host, and the two are
 complementary rather than alternatives.
@@ -693,7 +692,7 @@ and the only way to notice that is to keep the three apart.
 
 | SHA | What it is | What evidence on it proves |
 |---|---|---|
-| **PR head** | The last commit on `release/v1.1.3` before merge | The reviewed tree passed the static gate and the bot reviewed *this* tree. It does not prove anything about `main`. |
+| **PR head** | The last commit of the pull request before merge | The reviewed tree passed the static gate and the bot reviewed *this* tree. It does not prove anything about `main`. |
 | **Merge SHA** | The merge commit created on `main` | `main` contains the reviewed tree. The merge itself is a new commit whose tree can differ from the PR head if anything was resolved during merge. |
 | **Tag SHA** | What `v1.1.3` points at | The artefact people install from. It should equal the merge SHA, and until the tag trigger existed nothing checked that it had ever been built. |
 
@@ -924,24 +923,14 @@ must satisfy before it merges, including resolved review threads, are in
 
 ### Closing issues
 
-GitHub closes an issue from a closing keyword — `close`, `fix` or `resolve` in
-any of their forms, followed by an issue reference — only when the pull request
-or the commit reaches the default branch, `main`.
+Pull requests target `main`, where GitHub closes an issue from a closing
+keyword — `close`, `fix` or `resolve` in any of their forms, followed by an
+issue reference — at the merge.
 
-| Base branch | Cite the issue as | How the issue closes |
-|---|---|---|
-| `release/vX.Y.Z` | `Refs #N`, in the description and in every commit | I close it by hand after the merge, with a *Resolution* section, once its acceptance criteria are met; for a VBA change, after the Excel check |
-| `main` | `Closes #N` when the pull request meets every acceptance criterion, otherwise `Refs #N` | GitHub closes it at the merge |
-
-A closing keyword in a pull request into a release branch closes nothing at the
-merge. In the description it is ignored. In a commit message it is not inert:
-when the release merges into `main`, the keyword in the commit closes the issue
-then, whether or not the work it describes is complete. The *Closing keywords* workflow
-(`.github/workflows/closing-keywords.yml`, running `tools/closing_keywords.py`)
-reads the description and the commit messages of every pull request into
-`release/**` and adds a warning for each closing reference. It does not block
-the merge. Reword the description, or the commit before it is merged, with
-`Refs #N`.
+- Write `Closes #N` when the pull request meets every acceptance criterion of
+  the issue, including the Excel check for a VBA change.
+- Otherwise write `Refs #N`. I close the issue by hand once the rest is done,
+  with a *Resolution* section.
 
 <a id="pull-request-reference"></a>
 
@@ -1123,7 +1112,7 @@ release pull request, `tools/release_readiness.py` checks this relation
 ([release readiness](RELEASING.md#release-readiness)).
 
 Every review thread must be resolved before a merge, and the rules on `main`
-and the release branches enforce it. Resolve a thread by fixing the finding, or
+enforce it. Resolve a thread by fixing the finding, or
 by replying with the reason it does not apply. To accept or defer a P1 or P2
 finding instead of fixing it, open an issue for it that meets the
 [triage rules](docs/ISSUE_LABELS.md), in the milestone that will fix it, reply

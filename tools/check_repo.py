@@ -1149,31 +1149,22 @@ def check_workflow_policy_selftest() -> None:
 DEPENDABOT_CONFIG = ".github/dependabot.yml"
 CODEQL_WORKFLOW = ".github/workflows/codeql.yml"
 
-# The settings a release-branch entry must share with its ecosystem's
-# default-branch entry, so both branches receive the same updates.
-MIRRORED_KEYS = ("directory", "schedule", "groups", "labels")
-
 # The branch filters CodeQL must include, per event.
-CODEQL_BRANCHES = {
+CODEQL_BRANCHES: dict[str, tuple[str, ...]] = {
     "push": ("main",),
-    "pull_request": ("main", "release/**"),
+    "pull_request": ("main",),
 }
 
 # The push filters the required check must include. Release verification
 # (tools/release.py verify) reads the run on a tag's commit, which the push to
 # main and the tag push both start.
-STATIC_CHECKS_PUSH = {
-    "branches": ("main", "release/**"),
+STATIC_CHECKS_PUSH: dict[str, tuple[str, ...]] = {
+    "branches": ("main",),
     "tags": ("v*",),
 }
 
 # GitHub reads a branch pattern starting with this as an exclusion.
 NEGATIVE_PATTERN_PREFIX = "!"
-
-VERSION_CORE_RE = re.compile(
-    r"^(?P<major>[0-9]+)\.(?P<minor>[0-9]+)\.(?P<patch>[0-9]+)(?P<suffix>[-+].*)?$")
-
-RELEASE_BRANCH_RE = re.compile(r"^release/v(?P<core>[0-9]+\.[0-9]+\.[0-9]+)$")
 
 YamlValue: TypeAlias = "str | list[YamlValue] | dict[str, YamlValue] | None"
 
@@ -1344,125 +1335,12 @@ def parse_yaml(rel: str, text: str) -> YamlValue:
     return YamlReader(rel, lines).parse()
 
 
-def open_release_branches(version: str) -> list[str] | None:
-    """Return the release branches that may be open while VERSION is current.
-
-    VERSION names the newest shipped release: the release-state check holds it
-    to the newest dated CHANGELOG.md section, and it moves only in the change
-    that dates the next one. While a release is being prepared, VERSION still
-    names the previous release, so the open branch is the next patch, minor or
-    major release after it. A pre-release VERSION may also be followed by its
-    own final release.
-    """
-    m = VERSION_CORE_RE.match(version)
-    if not m:
-        return None
-    major, minor, patch = (int(m.group(k)) for k in ("major", "minor", "patch"))
-    branches: list[str] = []
-    if (m.group("suffix") or "").startswith("-"):
-        branches.append(f"release/v{major}.{minor}.{patch}")
-    branches += [
-        f"release/v{major}.{minor}.{patch + 1}",
-        f"release/v{major}.{minor + 1}.0",
-        f"release/v{major + 1}.0.0",
-    ]
-    return branches
-
-
-def is_shipped_release(branch: str, version: str) -> bool:
-    """Return True when the branch names VERSION or an earlier release."""
-    branch_m = RELEASE_BRANCH_RE.match(branch)
-    version_m = VERSION_CORE_RE.match(version)
-    if not branch_m or not version_m:
-        return False
-    core = tuple(int(part) for part in branch_m.group("core").split("."))
-    current = tuple(int(version_m.group(k)) for k in ("major", "minor", "patch"))
-    return core <= current
-
-
-DependabotEntry = dict[str, YamlValue]
-
-
-def classify_dependabot_entries(
-        rel: str, updates: list[YamlValue], version: str, candidates: list[str],
-) -> tuple[dict[str, list[DependabotEntry]],
-           dict[str, dict[str, list[DependabotEntry]]], list[str]]:
-    """Sort entries into default-branch and release-branch entries per ecosystem.
-
-    Returns the default entries, the release entries keyed by target branch,
-    and a finding for every entry that names no branch the check accepts.
-    """
-    findings: list[str] = []
-    defaults: dict[str, list[DependabotEntry]] = {}
-    releases: dict[str, dict[str, list[DependabotEntry]]] = {}
-
-    for k, entry in enumerate(updates):
-        assert isinstance(entry, dict)
-        ecosystem = entry.get("package-ecosystem")
-        target = entry.get("target-branch")
-        if not isinstance(ecosystem, str):
-            findings.append(f"{rel}: updates[{k}] has no package-ecosystem")
-            continue
-        where = f"{rel}: updates[{k}] ({ecosystem})"
-        if "directories" in entry:
-            findings.append(f"{where} uses 'directories'; the check compares a "
-                            f"single 'directory'")
-        elif target is None:
-            defaults.setdefault(ecosystem, []).append(entry)
-        elif not isinstance(target, str):
-            findings.append(f"{where} has a target-branch that is not a branch name")
-        elif target in candidates:
-            releases.setdefault(ecosystem, {}).setdefault(target, []).append(entry)
-        elif is_shipped_release(target, version):
-            findings.append(
-                f"{where} targets {target}, but VERSION is {version}: that release "
-                f"has shipped, so the entry is stale. Point it at the release "
-                f"branch that is open now, or remove it when none is")
-        else:
-            findings.append(
-                f"{where} targets {target}, which is not a release that can "
-                f"follow VERSION {version} ({', '.join(candidates)}); the "
-                f"default-branch entry names no target-branch")
-    return defaults, releases, findings
-
-
-def release_entry_findings(rel: str, ecosystem: str, target: str,
-                           entries: list[DependabotEntry],
-                           defaults: list[DependabotEntry]) -> list[str]:
-    """Return the problems with one ecosystem's entries for the open release."""
-    if not entries:
-        return [f"{rel}: {ecosystem} has no entry for {target}, which other "
-                f"ecosystems target; every ecosystem must cover the open "
-                f"release branch"]
-    findings: list[str] = []
-    if len(entries) > 1:
-        findings.append(f"{rel}: {ecosystem} has {len(entries)} entries for "
-                        f"{target}; it needs exactly one")
-    if len(defaults) != 1:
-        return findings              # reported as a default-entry count
-    for key in MIRRORED_KEYS:
-        if any(entry.get(key) != defaults[0].get(key) for entry in entries):
-            findings.append(
-                f"{rel}: {ecosystem} entry for {target}: {key} differs from the "
-                f"default-branch entry; both branches must receive the same "
-                f"updates")
-    return findings
-
-
-def dependabot_findings(rel: str, text: str, version: str) -> list[str]:
+def dependabot_findings(rel: str, text: str) -> list[str]:
     """Return every branch-coverage problem in a Dependabot configuration.
 
-    Each ecosystem needs exactly one entry without target-branch, which
-    Dependabot applies to the default branch. While a release is open, each
-    ecosystem also needs one entry for that release branch, mirroring the
-    default entry's settings, and no entry may name any other branch. After a
-    release ships, the default entries alone are the correct configuration.
+    Releases are prepared on main, so each ecosystem needs exactly one entry,
+    without target-branch, which Dependabot applies to the default branch.
     """
-    candidates = open_release_branches(version)
-    if candidates is None:
-        return [f"VERSION does not hold a release number ({version!r}), so the "
-                f"open release branch cannot be derived"]
-
     try:
         config = parse_yaml(rel, text)
     except YamlShapeError as exc:
@@ -1472,29 +1350,26 @@ def dependabot_findings(rel: str, text: str, version: str) -> list[str]:
     if not isinstance(updates, list) or not all(isinstance(e, dict) for e in updates):
         return [f"{rel}: 'updates' must be a block sequence of mappings"]
 
-    defaults, releases, findings = classify_dependabot_entries(
-        rel, updates, version, candidates)
-
-    ecosystems = sorted(set(defaults) | set(releases))
-    for ecosystem in ecosystems:
-        count = len(defaults.get(ecosystem, []))
+    findings: list[str] = []
+    counts: dict[str, int] = {}
+    for k, entry in enumerate(updates):
+        assert isinstance(entry, dict)
+        ecosystem = entry.get("package-ecosystem")
+        if not isinstance(ecosystem, str):
+            findings.append(f"{rel}: updates[{k}] has no package-ecosystem")
+            continue
+        where = f"{rel}: updates[{k}] ({ecosystem})"
+        if "directories" in entry:
+            findings.append(f"{where} uses 'directories'; the check reads a "
+                            f"single 'directory'")
+        if "target-branch" in entry:
+            findings.append(f"{where} names a target-branch; releases are "
+                            f"prepared on main, so every entry updates main")
+        counts[ecosystem] = counts.get(ecosystem, 0) + 1
+    for ecosystem, count in sorted(counts.items()):
         if count != 1:
-            findings.append(
-                f"{rel}: {ecosystem} has {count} entries without target-branch; it "
-                f"needs exactly one, for the default branch")
-
-    targets = sorted({t for by_target in releases.values() for t in by_target})
-    if len(targets) > 1:
-        findings.append(
-            f"{rel}: entries target {', '.join(targets)}; only one release "
-            f"branch is open at a time")
-        return findings
-
-    for ecosystem in ecosystems:
-        for target in targets:
-            findings += release_entry_findings(
-                rel, ecosystem, target, releases.get(ecosystem, {}).get(target, []),
-                defaults.get(ecosystem, []))
+            findings.append(f"{rel}: {ecosystem} has {count} entries; it needs "
+                            f"exactly one")
     return findings
 
 
@@ -1594,8 +1469,8 @@ def static_checks_findings(rel: str, text: str) -> list[str]:
 
     A pull request must get the required check whatever its base, so that a
     pull request stacked on a task branch is checked before it is retargeted:
-    on.pull_request takes no filter. Pushes run only on main, release/** and
-    v* tags, so a push to a task branch does not repeat its pull-request run,
+    on.pull_request takes no filter. Pushes run only on main and v* tags, so
+    a push to a task branch does not repeat its pull-request run,
     and the push run on main is the one release verification reads.
     """
     triggers, findings = workflow_triggers(rel, text)
@@ -1646,15 +1521,10 @@ def push_branch_findings(rel: str, text: str) -> list[str]:
 
 
 def check_branch_coverage() -> None:
-    """Hold Dependabot and the workflows to the default and the release branches."""
-    if not os.path.isfile(os.path.join(REPO, "VERSION")):
-        return                       # already reported by required files
-
-    version = read("VERSION").decode("utf-8").strip()
-
+    """Hold Dependabot and the workflows to the default branch."""
     # Each of these has rules of its own, which include main where it matters.
     dedicated: dict[str, Callable[[str, str], list[str]]] = {
-        DEPENDABOT_CONFIG: lambda rel, text: dependabot_findings(rel, text, version),
+        DEPENDABOT_CONFIG: dependabot_findings,
         CODEQL_WORKFLOW: codeql_findings,
         GATE_WORKFLOW: static_checks_findings,
     }
@@ -1676,7 +1546,7 @@ def check_branch_coverage() -> None:
 
 
 def dependabot_entry(template: str, target: str | None = None) -> str:
-    """Return one fixture entry, for the default branch or for a target."""
+    """Return one fixture entry, optionally with a target-branch."""
     line = f"    target-branch: {target}\n" if target else ""
     return template.replace("    schedule:\n", line + "    schedule:\n", 1)
 
@@ -1720,84 +1590,34 @@ def dependabot_doc(*entries: str) -> str:
     return "# Fixture.\nversion: 2\nupdates:\n" + "\n".join(entries)
 
 
-def dependabot_pair(release: str | None, actions: str = DEPENDABOT_ACTIONS,
-                    pip: str = DEPENDABOT_PIP) -> str:
-    """Return the shape of the tracked configuration with one release open."""
-    entries = [dependabot_entry(DEPENDABOT_ACTIONS)]
-    if release:
-        entries.append(dependabot_entry(actions, release))
-    entries.append(dependabot_entry(DEPENDABOT_PIP))
-    if release:
-        entries.append(dependabot_entry(pip, release))
-    return dependabot_doc(*entries)
-
+DEPENDABOT_TRACKED = dependabot_doc(DEPENDABOT_ACTIONS, DEPENDABOT_PIP)
 
 DEPENDABOT_SELFTEST_CASES = [
-    ("the tracked shape passes", "1.1.2", dependabot_pair("release/v1.1.3"), 0),
-    ("no release entry passes while no release is open", "1.1.2",
-     dependabot_pair(None), 0),
-    ("a minor release branch passes", "1.1.2", dependabot_pair("release/v1.2.0"), 0),
-    ("a major release branch passes", "1.1.2", dependabot_pair("release/v2.0.0"), 0),
-    ("a pre-release VERSION may be followed by its final release", "1.2.0-rc.1",
-     dependabot_pair("release/v1.2.0"), 0),
-    ("a missing release entry is rejected", "1.1.2",
-     dependabot_doc(dependabot_entry(DEPENDABOT_ACTIONS),
-                    dependabot_entry(DEPENDABOT_ACTIONS, "release/v1.1.3"),
-                    dependabot_entry(DEPENDABOT_PIP)),
+    ("the tracked shape passes", DEPENDABOT_TRACKED, 0),
+    ("a target-branch is rejected",
+     dependabot_doc(DEPENDABOT_ACTIONS, dependabot_entry(DEPENDABOT_PIP, "release/v1.2.0")),
      1),
-    ("a stale release branch is rejected", "1.1.3",
-     dependabot_pair("release/v1.1.3"), 2),
-    ("an older release branch is rejected", "1.1.3",
-     dependabot_pair("release/v1.1.2"), 2),
-    ("a release two patches ahead is rejected", "1.1.2",
-     dependabot_pair("release/v1.1.4"), 2),
-    ("an extra branch is rejected", "1.1.2",
-     dependabot_pair("release/v1.1.3")
-     + "\n" + dependabot_entry(DEPENDABOT_ACTIONS, "develop"),
+    ("a second entry for an ecosystem is rejected",
+     dependabot_doc(DEPENDABOT_ACTIONS, DEPENDABOT_PIP, DEPENDABOT_PIP),
      1),
-    ("two open release branches are rejected", "1.1.2",
-     dependabot_doc(dependabot_entry(DEPENDABOT_ACTIONS),
-                    dependabot_entry(DEPENDABOT_ACTIONS, "release/v1.1.3"),
-                    dependabot_entry(DEPENDABOT_PIP),
-                    dependabot_entry(DEPENDABOT_PIP, "release/v1.2.0")),
+    ("an entry without package-ecosystem is reported",
+     dependabot_doc(DEPENDABOT_ACTIONS,
+                    DEPENDABOT_PIP.replace("  - package-ecosystem: pip\n    directory",
+                                           "  - directory", 1)),
      1),
-    ("a second default entry is rejected", "1.1.2",
-     dependabot_pair("release/v1.1.3") + "\n" + dependabot_entry(DEPENDABOT_PIP),
+    ("a flow sequence is reported, not guessed at",
+     DEPENDABOT_TRACKED.replace("    labels:\n      - ci\n      - P3\n",
+                                "    labels: [ci, P3]\n", 1),
      1),
-    ("a second release entry is rejected", "1.1.2",
-     dependabot_pair("release/v1.1.3")
-     + "\n" + dependabot_entry(DEPENDABOT_PIP, "release/v1.1.3"),
+    ("an alias is reported, not guessed at",
+     DEPENDABOT_TRACKED.replace('time: "05:23"', "time: *at", 1),
      1),
-    ("a mismatched directory is rejected", "1.1.2",
-     dependabot_pair("release/v1.1.3",
-                     pip=DEPENDABOT_PIP.replace("directory: /tools", "directory: /")),
+    ("tab indentation is reported, not guessed at",
+     DEPENDABOT_TRACKED.replace("      day: monday", "\tday: monday", 1),
      1),
-    ("a mismatched schedule is rejected", "1.1.2",
-     dependabot_pair("release/v1.1.3",
-                     actions=DEPENDABOT_ACTIONS.replace("day: monday", "day: friday")),
-     1),
-    ("mismatched groups are rejected", "1.1.2",
-     dependabot_pair("release/v1.1.3",
-                     pip=DEPENDABOT_PIP.replace("python-quality-tools:", "tools:")),
-     1),
-    ("mismatched labels are rejected", "1.1.2",
-     dependabot_pair("release/v1.1.3",
-                     actions=DEPENDABOT_ACTIONS.replace("      - P3\n", "      - P2\n")),
-     1),
-    ("a malformed VERSION is reported", "next", dependabot_pair("release/v1.1.3"), 1),
-    ("a flow sequence is reported, not guessed at", "1.1.2",
-     dependabot_pair("release/v1.1.3").replace("    labels:\n      - ci\n      - P3\n",
-                                               "    labels: [ci, P3]\n", 1),
-     1),
-    ("an alias is reported, not guessed at", "1.1.2",
-     dependabot_pair("release/v1.1.3").replace('time: "05:23"', "time: *at", 1),
-     1),
-    ("tab indentation is reported, not guessed at", "1.1.2",
-     dependabot_pair("release/v1.1.3").replace("      day: monday", "\tday: monday", 1),
-     1),
-    ("a directories list is reported", "1.1.2",
-     dependabot_pair(None).replace("    directory: /tools\n",
-                                   "    directories:\n      - /tools\n"),
+    ("a directories list is reported",
+     DEPENDABOT_TRACKED.replace("    directory: /tools\n",
+                                "    directories:\n      - /tools\n"),
      1),
 ]
 
@@ -1808,11 +1628,9 @@ on:
   pull_request:
     branches:
       - main
-      - 'release/**'
   push:
     branches:
       - main
-      - 'release/**'
   schedule:
     - cron: '41 4 * * 2'
   workflow_dispatch:
@@ -1828,41 +1646,33 @@ jobs:
 CODEQL_SELFTEST_CASES = [
     ("the tracked triggers pass", CODEQL_TRIGGERS, 0),
     ("an unfiltered push trigger passes",
-     CODEQL_TRIGGERS.replace("  push:\n    branches:\n      - main\n      - 'release/**'\n",
-                             "  push:\n"),
+     CODEQL_TRIGGERS.replace("  push:\n    branches:\n      - main\n", "  push:\n"),
      0),
-    ("a pull-request trigger without release/** is rejected",
-     CODEQL_TRIGGERS.replace("      - main\n      - 'release/**'\n  push:",
-                             "      - main\n  push:"),
+    ("a pull-request trigger without main is rejected",
+     CODEQL_TRIGGERS.replace("  pull_request:\n    branches:\n      - main\n",
+                             "  pull_request:\n    branches:\n      - 'feature/**'\n"),
      1),
     ("a push trigger without main is rejected",
      CODEQL_TRIGGERS.replace("  push:\n    branches:\n      - main\n",
                              "  push:\n    branches:\n"),
      1),
     ("a missing pull-request trigger is rejected",
-     CODEQL_TRIGGERS.replace("  pull_request:\n    branches:\n      - main\n"
-                             "      - 'release/**'\n", ""),
+     CODEQL_TRIGGERS.replace("  pull_request:\n    branches:\n      - main\n", ""),
      1),
     ("an unread filter is reported",
      CODEQL_TRIGGERS.replace("  push:\n", "  push:\n    paths:\n      - tools/**\n"),
      1),
     ("a flow sequence of branches is reported, not guessed at",
-     CODEQL_TRIGGERS.replace("    branches:\n      - main\n      - 'release/**'\n  push:",
-                             "    branches: [main, 'release/**']\n  push:"),
+     CODEQL_TRIGGERS.replace("    branches:\n      - main\n  push:",
+                             "    branches: [main]\n  push:"),
      1),
     ("a negative pattern after main is rejected",
-     CODEQL_TRIGGERS.replace("      - 'release/**'\n  push:",
-                             "      - 'release/**'\n      - '!main'\n  push:"),
-     1),
-    ("a negative pattern after release/** is rejected",
-     CODEQL_TRIGGERS.replace("      - 'release/**'\n  schedule:",
-                             "      - 'release/**'\n      - '!release/**'\n  schedule:"),
+     CODEQL_TRIGGERS.replace("      - main\n  push:", "      - main\n      - '!main'\n  push:"),
      1),
     ("a missing on block is reported",
      CODEQL_TRIGGERS.replace("on:\n", "triggers:\n"),
      1),
 ]
-
 
 STATIC_CHECKS_TRIGGERS = """\
 name: Static checks
@@ -1872,7 +1682,6 @@ on:
   push:
     branches:
       - main
-      - 'release/**'
     tags:
       - 'v*'
   workflow_dispatch:
@@ -1887,7 +1696,6 @@ STATIC_CHECKS_PUSH_BLOCK = """\
   push:
     branches:
       - main
-      - 'release/**'
     tags:
       - 'v*'
 """
@@ -1906,19 +1714,14 @@ STATIC_CHECKS_SELFTEST_CASES = [
      STATIC_CHECKS_TRIGGERS.replace("  pull_request:\n", ""),
      1),
     ("a push filter without main is rejected",
-     STATIC_CHECKS_TRIGGERS.replace("      - main\n      - 'release/**'\n",
-                                    "      - 'release/**'\n"),
-     1),
-    ("a push filter without release/** is rejected",
-     STATIC_CHECKS_TRIGGERS.replace("      - main\n      - 'release/**'\n",
-                                    "      - main\n"),
+     STATIC_CHECKS_TRIGGERS.replace("    branches:\n      - main\n",
+                                    "    branches:\n      - 'feature/**'\n"),
      1),
     ("a push filter without v* tags is rejected",
      STATIC_CHECKS_TRIGGERS.replace("    tags:\n      - 'v*'\n", ""),
      1),
     ("a push filter that excludes main again is rejected",
-     STATIC_CHECKS_TRIGGERS.replace("      - 'release/**'\n",
-                                    "      - 'release/**'\n      - '!main'\n"),
+     STATIC_CHECKS_TRIGGERS.replace("      - main\n", "      - main\n      - '!main'\n"),
      1),
     ("an unfiltered push trigger is rejected",
      STATIC_CHECKS_TRIGGERS.replace(STATIC_CHECKS_PUSH_BLOCK, "  push:\n"),
@@ -1941,7 +1744,6 @@ on:
   push:
     branches:
       - main
-      - 'release/**'
     paths:
       - .github/labels.json
   workflow_dispatch:
@@ -1950,35 +1752,33 @@ on:
 PUSH_BRANCH_SELFTEST_CASES = [
     ("a push filter with main passes", PUSH_WORKFLOW, 0),
     ("a push trigger without a branch filter passes",
-     PUSH_WORKFLOW.replace("    branches:\n      - main\n      - 'release/**'\n", ""),
+     PUSH_WORKFLOW.replace("    branches:\n      - main\n", ""),
      0),
     ("a tag-only push trigger passes",
-     PUSH_WORKFLOW.replace("    branches:\n      - main\n      - 'release/**'\n",
-                           "    tags:\n      - 'v*'\n"),
+     PUSH_WORKFLOW.replace("    branches:\n      - main\n", "    tags:\n      - 'v*'\n"),
      0),
     ("a workflow without a push trigger passes",
-     PUSH_WORKFLOW.replace("  push:\n    branches:\n      - main\n      - 'release/**'\n"
+     PUSH_WORKFLOW.replace("  push:\n    branches:\n      - main\n"
                            "    paths:\n      - .github/labels.json\n", ""),
      0),
     ("a push filter without main is rejected",
-     PUSH_WORKFLOW.replace("      - main\n      - 'release/**'\n", "      - 'release/**'\n"),
+     PUSH_WORKFLOW.replace("    branches:\n      - main\n",
+                           "    branches:\n      - 'feature/**'\n"),
      1),
     ("a push filter that excludes main again is rejected",
-     PUSH_WORKFLOW.replace("      - 'release/**'\n", "      - 'release/**'\n      - '!main'\n"),
+     PUSH_WORKFLOW.replace("      - main\n", "      - main\n      - '!main'\n"),
      1),
     ("a push branches-ignore filter is reported",
-     PUSH_WORKFLOW.replace("    branches:\n      - main\n      - 'release/**'\n",
+     PUSH_WORKFLOW.replace("    branches:\n      - main\n",
                            "    branches-ignore:\n      - 'feature/**'\n"),
      1),
     ("a flow sequence is reported, not guessed at",
-     PUSH_WORKFLOW.replace("    branches:\n      - main\n      - 'release/**'\n",
-                           "    branches: [main]\n"),
+     PUSH_WORKFLOW.replace("    branches:\n      - main\n", "    branches: [main]\n"),
      1),
     ("a missing on block is reported",
      PUSH_WORKFLOW.replace("on:\n", "triggers:\n"),
      1),
 ]
-
 
 def check_branch_coverage_selftest() -> None:
     """Run the branch-coverage rules against their own fixtures.
@@ -1986,8 +1786,8 @@ def check_branch_coverage_selftest() -> None:
     A rule that read nothing would report nothing, and a green gate would then
     say every branch is covered when none is checked.
     """
-    for label, version, text, expected in DEPENDABOT_SELFTEST_CASES:
-        found = dependabot_findings("fixture.yml", text, version)
+    for label, text, expected in DEPENDABOT_SELFTEST_CASES:
+        found = dependabot_findings("fixture.yml", text)
         if len(found) != expected:
             fail("branch-coverage-selftest",
                  f"{label}: expected {expected} finding(s), got {len(found)}"

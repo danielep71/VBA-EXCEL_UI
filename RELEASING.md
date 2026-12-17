@@ -142,24 +142,13 @@ I certify releases on 64-bit Office only; 32-bit Office is not certified ([#51](
 
 ## 1. Freeze and identify the candidate
 
-1. Update refs. If the release branch `release/vX.Y.Z` is not open yet, create
-   it from current protected `main`; otherwise use the open branch. When you
-   open it, add its `target-branch: release/vX.Y.Z` entries to
-   `.github/dependabot.yml` on `main`, one per ecosystem. `VERSION` and those
-   entries move together: `X.Y.Z` must be the next patch, minor or major
-   release after `VERSION`, and the change that bumps `VERSION` to `X.Y.Z`
-   removes the entries. The gate's **branch coverage** check fails on a
-   missing, stale or extra entry, as
-   [docs/GOVERNANCE.md](docs/GOVERNANCE.md#dependabot) describes.
-2. While the release branch is open, every change targets it, and I merge the
-   release branch into `main` whenever it moves, without waiting for the
-   release, as [docs/GOVERNANCE.md](docs/GOVERNANCE.md#base-branch)
-   describes. A CI, security or dependency fix that cannot wait goes to `main`
-   directly; merge `main` into the release branch afterwards.
+1. Update refs. The candidate is a commit of `main`; releases have no branch
+   of their own ([docs/GOVERNANCE.md](docs/GOVERNANCE.md#base-branch)).
+2. From the freeze until the tag, merge into `main` only the pull requests the
+   release needs. Any other change waits for the tag.
 3. Record the base and candidate full commit SHAs.
-4. Stop feature work on that branch.
-5. Review the complete diff from the previous release tag.
-6. Confirm that generated and binary changes are intentional.
+4. Review the complete diff from the previous release tag.
+5. Confirm that generated and binary changes are intentional.
 
 ```bash
 git fetch --tags --prune
@@ -175,8 +164,6 @@ A dirty tree, unknown generated file, or unreviewed binary delta is blocking.
 Update every applicable surface in one reviewable change:
 
 - `VERSION`
-- `.github/dependabot.yml`: remove the `target-branch` entries of the release
-  that `VERSION` now names
 - `CHANGELOG.md`
 - the four production VBA module headers
 - test and demo version stamps
@@ -326,7 +313,8 @@ the tag candidate.
 
 ### Release readiness
 
-The release pull request merges `release/vX.Y.Z` into `main`. Merge it only
+The release pull request is the last pull request into `main` before the tag,
+usually the one that records the certification. Merge it only
 when `tools/release_readiness.py` ends with `RESULT: READY` on its final head.
 Run it from a clone that has fetched that head, with a token in `GITHUB_TOKEN`
 (the review threads are read with the GraphQL API, which refuses anonymous
@@ -369,11 +357,9 @@ rules require no approving review, because I am the only maintainer and no
 reviewer other than the pusher is eligible; the completed Codex review of the
 exact head stands in for that approval.
 
-Require configured checks and record the resulting `main` SHA. The merge must
-leave `main` identical to the certified release branch:
-`git diff --stat main release/vX.Y.Z` prints nothing. A difference means `main`
-holds a change the release did not certify, or the release branch lacks a fix
-made on `main`; resolve it before tagging. If the merge
+Require configured checks and record the resulting `main` SHA. The `main`
+ruleset requires the pull request to be up to date, so the merge adds no change
+to the reviewed head. If the merge
 changes the source commit identity, every pre-merge binary artifact and its hash
 are stale—even when the resulting source tree appears unchanged. Before tagging:
 
@@ -390,8 +376,8 @@ the merge commit as its source identity.
 ## 9. Create the annotated tag
 
 Tag the merge commit of the release pull request on `main`. It contains the
-reviewed head and carries exactly its tree, because `main` equalled the release
-branch before the merge. Check both relations before tagging:
+reviewed head and carries exactly its tree, because the ruleset requires the
+pull request to be up to date with `main` before the merge. Check both relations before tagging:
 
 ```bash
 git fetch origin main
@@ -607,7 +593,7 @@ Do not silently replace assets or move the tag.
 | 6 | Excel certification passes | ☐ |
 | 7 | Artifacts built and packaged-tested | ☐ |
 | 8 | Hashes and evidence recorded; `release.py evidence` passes on the tag | ☐ |
-| 9 | `release_readiness.py` READY on the final head; release pull request merged; `main` equals the release branch | ☐ |
+| 9 | `release_readiness.py` READY on the final head; release pull request merged | ☐ |
 | 10 | Annotated tag targets the reviewed merge commit, which is the certified `main` SHA or one whose later changes are documentation only | ☐ |
 | 11 | GitHub Release published by the Release workflow | ☐ |
 | 12 | Post-publication checks pass | ☐ |

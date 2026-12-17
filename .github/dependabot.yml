@@ -9,12 +9,9 @@
 #   lint and type-check the gate in CI. The gate itself uses only the standard
 #   library and has nothing to update. A tool upgrade can add findings.
 #
-# While a release branch is open, each ecosystem is listed twice: once for main
-# and once for the release branch, so both branches receive the same updates
-# without porting them by hand. Dependabot reads this file from main only. The
-# change that bumps VERSION to that release removes its two entries. The
-# "branch coverage" check in tools/check_repo.py requires the release entries to
-# mirror the main entries and to name the release that follows VERSION.
+# Releases are prepared on main, so each ecosystem has one entry, which
+# updates main. The "branch coverage" check in tools/check_repo.py requires
+# exactly that.
 version: 2
 updates:
   - package-ecosystem: github-actions

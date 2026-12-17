@@ -10,7 +10,6 @@ on:
   pull_request:
     branches:
       - main
-      - 'release/**'
     paths:
       - .github/labels.json
       - .github/scripts/labels-drift.mjs

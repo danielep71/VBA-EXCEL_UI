@@ -34,7 +34,6 @@ on:
   pull_request:
     branches:
       - main
-      - 'release/**'
     paths:
       - 'VERSION'
       - 'tools/wiki_badges.py'
@@ -42,7 +41,6 @@ on:
   push:
     branches:
       - main
-      - 'release/**'
     paths:
       - 'VERSION'
       - 'tools/wiki_badges.py'
