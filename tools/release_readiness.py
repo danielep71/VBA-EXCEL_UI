@@ -1,0 +1,432 @@
+#!/usr/bin/env python3
+"""Decide whether a release pull request is ready to merge.
+
+A review or a certification run says something only about the commit it saw.
+This tool compares the pull request's current head with each of them and
+reports NOT READY when any one no longer applies:
+
+- review: the latest Codex review state on the pull request must have
+  status "completed", name exactly the current head SHA and report no
+  unresolved findings. A review still running, or one of an earlier head, is
+  stale; receiving no new comment yet is not a completed review;
+- threads: every review thread must be resolved, outdated or not;
+- check: "Repository and module checks" must have concluded success on the
+  current head (the rule tools/release.py verify applies to a tag);
+- certification: the certified commit (--certified) must be an ancestor of the
+  head, and every path that differs between the two must be documentation
+  (tools/release_evidence.py DOCUMENTATION_RULE). A module, test or tool
+  change after the certified commit makes the certification stale;
+- rules: the rules GitHub applies to the base branch must still dismiss stale
+  approvals on push, require resolved review threads and require the check
+  above as a strict status check;
+- Wiki: the Wiki clone (--wiki) must be clean, at exactly the recorded final
+  Wiki commit (--wiki-revision), and pass every badge rule of
+  tools/wiki_badges.py against VERSION at the head. A missing, failed, stale or
+  unreadable Wiki result blocks readiness;
+- tag candidate (--tag-candidate, optional): the pull request must be merged
+  into main, and the commit must be its merge commit, contain the head and
+  have the same tree, so the tag names exactly the reviewed source.
+
+The tool reads the pull request, its comments, the check runs and the branch
+rules with the GitHub REST API, and the review threads with the GraphQL API,
+using the token in GITHUB_TOKEN. --save-snapshot writes what it read to a JSON
+file, which records the rules in force for the release evidence; --snapshot
+judges a saved file again without the network. Commits are read from the local
+clone, so fetch the head first. Nothing here writes to GitHub.
+
+Exit status: 0 when the pull request is ready, 1 when it is not, 2 for a usage,
+Git or network error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Protocol
+
+import release
+import wiki_badges
+from release_evidence import DOCUMENTATION_RULE, is_documentation
+
+ROOT = Path(__file__).resolve().parents[1]
+SNAPSHOT_SCHEMA = 1
+CODEX_LOGIN = "chatgpt-codex-connector[bot]"
+CODEX_STATE_RE = re.compile(r"<!--\s*codex-review-state:v1\s+(\{.*?\})\s*-->", re.DOTALL)
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+PAGE = 100
+
+THREADS_QUERY = """
+query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          isResolved
+          isOutdated
+          path
+          line
+          comments(first: 1) { nodes { url } }
+        }
+      }
+    }
+  }
+}
+"""
+
+
+class ReadinessApi(Protocol):
+    """The GitHub requests this tool makes; tests inject a fake."""
+
+    def get_json(self, path: str) -> Any:
+        """Return the decoded JSON at a REST API path."""
+
+    def graphql(self, query: str, variables: dict[str, Any]) -> Any:
+        """Return the data member of a GraphQL response."""
+
+
+class GitHubReadinessApi(release.GitHubApi):
+    """The REST API of tools/release.py plus one GraphQL query."""
+
+    def graphql(self, query: str, variables: dict[str, Any]) -> Any:
+        body = json.dumps({"query": query, "variables": variables}).encode("utf-8")
+        request = urllib.request.Request(self.base + "/graphql", data=body, method="POST",
+                                         headers=self.headers("application/json"))
+        request.add_header("Content-Type", "application/json")
+        if self.token:
+            request.add_unredirected_header("Authorization", f"Bearer {self.token}")
+        with urllib.request.urlopen(request, timeout=60) as response:
+            document = json.loads(response.read())
+        if not isinstance(document, dict) or document.get("errors") or "data" not in document:
+            detail = document.get("errors") if isinstance(document, dict) else document
+            raise release.ReleaseError(f"GraphQL query failed: {detail}")
+        return document["data"]
+
+
+# --------------------------------------------------------------------------
+# Reading GitHub
+
+
+def codex_states(comments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The Codex review states in the comments, oldest update first."""
+    states: list[dict[str, Any]] = []
+    for comment in comments:
+        if (comment.get("user") or {}).get("login") != CODEX_LOGIN:
+            continue
+        match = CODEX_STATE_RE.search(str(comment.get("body") or ""))
+        if not match:
+            continue
+        try:
+            state = json.loads(match.group(1))
+        except json.JSONDecodeError:
+            continue
+        if isinstance(state, dict):
+            states.append({"updated_at": str(comment.get("updated_at") or ""),
+                           "code_review": state.get("code_review")})
+    return sorted(states, key=lambda item: item["updated_at"])
+
+
+def issue_comments(api: ReadinessApi, repository: str, number: int) -> list[dict[str, Any]]:
+    comments: list[dict[str, Any]] = []
+    page = 1
+    while True:
+        batch = api.get_json(f"/repos/{repository}/issues/{number}/comments?per_page={PAGE}&page={page}")
+        if not isinstance(batch, list):
+            raise release.ReleaseError("the comments endpoint did not return a list")
+        comments += batch
+        if len(batch) < PAGE:
+            return comments
+        page += 1
+
+
+def review_threads(api: ReadinessApi, repository: str, number: int) -> list[dict[str, Any]]:
+    owner, name = repository.split("/", 1)
+    threads: list[dict[str, Any]] = []
+    after: str | None = None
+    while True:
+        data = api.graphql(THREADS_QUERY, {"owner": owner, "name": name, "number": number,
+                                           "after": after})
+        connection = data["repository"]["pullRequest"]["reviewThreads"]
+        for node in connection["nodes"]:
+            first = (node.get("comments") or {}).get("nodes") or [{}]
+            threads.append({"resolved": bool(node.get("isResolved")),
+                            "outdated": bool(node.get("isOutdated")),
+                            "path": node.get("path"), "line": node.get("line"),
+                            "url": first[0].get("url")})
+        if not connection["pageInfo"]["hasNextPage"]:
+            return threads
+        after = connection["pageInfo"]["endCursor"]
+
+
+def snapshot(api: ReadinessApi, repository: str, number: int) -> dict[str, Any]:
+    """Read everything the decision needs, as one JSON-ready document."""
+    pull = api.get_json(f"/repos/{repository}/pulls/{number}")
+    head = str(pull["head"]["sha"])
+    base = str(pull["base"]["ref"])
+    rules = api.get_json(f"/repos/{repository}/rules/branches/{urllib.parse.quote(base, safe='')}")
+    comments = issue_comments(api, repository, number)
+    threads = review_threads(api, repository, number)
+    runs = release.required_check_runs(api, repository, head)  # type: ignore[arg-type]
+    # A push while the evidence is read would leave it judging an earlier
+    # head, so the pull request is read again and must not have moved.
+    again = api.get_json(f"/repos/{repository}/pulls/{number}")
+    if str(again["head"]["sha"]) != head or str(again["base"]["ref"]) != base:
+        raise release.ReleaseError(f"the pull request moved from {head} into {base} to "
+                                   f"{again['head']['sha']} into {again['base']['ref']} "
+                                   "while it was read; run the check again")
+    return {
+        "schema": SNAPSHOT_SCHEMA,
+        "repository": repository,
+        "pull_request": number,
+        "captured_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "state": pull.get("state"),
+        "merged": pull.get("merged") is True,
+        "merge_commit_sha": pull.get("merge_commit_sha") if pull.get("merged") is True else None,
+        "head_sha": head,
+        "head_ref": pull["head"]["ref"],
+        "base_ref": base,
+        "codex": codex_states(comments),
+        "threads": threads,
+        "check_runs": runs,
+        "rules": rules,
+    }
+
+
+# --------------------------------------------------------------------------
+# Judging
+
+
+def review_findings(states: list[dict[str, Any]], head: str) -> tuple[list[str], str | None]:
+    """Require a completed Codex review of exactly the head with nothing unresolved."""
+    if not states:
+        return [f"no Codex review state on the pull request; no review of {head} has completed"], None
+    review = states[-1].get("code_review") or {}
+    reviewed = review.get("commit_sha")
+    findings: list[str] = []
+    if review.get("status") != "completed":
+        findings.append(f"the Codex review has not completed (status: {review.get('status')}); "
+                        "wait for the review, not for silence")
+    if reviewed != head:
+        findings.append(f"the Codex review is stale: it reviewed {reviewed}, the head is {head}")
+    if review.get("has_unresolved_findings") is not False:
+        findings.append("the Codex review reports unresolved findings "
+                        f"(has_unresolved_findings: {review.get('has_unresolved_findings')})")
+    return findings, reviewed if isinstance(reviewed, str) else None
+
+
+def thread_findings(threads: list[dict[str, Any]]) -> list[str]:
+    """Every review thread must be resolved; an outdated one too."""
+    findings: list[str] = []
+    for thread in threads:
+        if thread.get("resolved") is True:
+            continue
+        where = f"{thread.get('path')}:{thread.get('line')}"
+        state = "outdated, " if thread.get("outdated") else ""
+        url = f" {thread['url']}" if thread.get("url") else ""
+        findings.append(f"unresolved review thread ({state}{where}){url}")
+    return findings
+
+
+def rule_findings(rules: list[dict[str, Any]]) -> list[str]:
+    """The base branch must keep the review and check rules release readiness relies on."""
+    findings: list[str] = []
+    pull_rules = [rule.get("parameters") or {} for rule in rules if rule.get("type") == "pull_request"]
+    if not any(params.get("dismiss_stale_reviews_on_push") is True for params in pull_rules):
+        findings.append("the base branch rules do not dismiss stale approvals on push")
+    if not any(params.get("required_review_thread_resolution") is True for params in pull_rules):
+        findings.append("the base branch rules do not require resolved review threads")
+    strict = [rule.get("parameters") or {} for rule in rules
+              if rule.get("type") == "required_status_checks"
+              and (rule.get("parameters") or {}).get("strict_required_status_checks_policy") is True]
+    if not any(check.get("context") == release.REQUIRED_CHECK
+               for params in strict for check in params.get("required_status_checks") or []):
+        findings.append(f"the base branch rules do not require '{release.REQUIRED_CHECK}' "
+                        "as a strict status check")
+    return findings
+
+
+def commit_exists(root: Path, sha: str) -> bool:
+    return release.git(root, "cat-file", "-e", f"{sha}^{{commit}}").returncode == 0
+
+
+def resolve(root: Path, revision: str) -> str:
+    return release.git_text(root, "rev-parse", "--verify", f"{revision}^{{commit}}").strip()
+
+
+def certification_findings(root: Path, certified: str, head: str) -> list[str]:
+    """The certified commit must precede the head, and only documentation may differ."""
+    if release.git(root, "merge-base", "--is-ancestor", certified, head).returncode != 0:
+        return [f"the certified commit {certified} is not an ancestor of the head {head}; "
+                "certify the head"]
+    changed = [path for path in release.git_text(
+        root, "diff", "--name-only", "--no-renames", certified, head).splitlines() if path]
+    stale = [path for path in changed if not is_documentation(path)]
+    if stale:
+        return [f"the certification is stale: {len(stale)} path(s) other than documentation "
+                f"({DOCUMENTATION_RULE}) changed after {certified}: {', '.join(stale)}"]
+    return []
+
+
+def tag_findings(root: Path, candidate: str, head: str, data: dict[str, Any]) -> list[str]:
+    """A tag candidate must be the merge commit of the pull request on main, with the head's tree."""
+    findings: list[str] = []
+    merge = data.get("merge_commit_sha")
+    if data.get("merged") is not True or not merge:
+        findings.append("the pull request is not merged; tag only its merge commit on main")
+    elif candidate != merge:
+        findings.append(f"the tag candidate {candidate} is not the merge commit {merge} of the pull request")
+    if data.get("base_ref") != "main":
+        findings.append(f"the pull request merges into {data.get('base_ref')}, not main")
+    if release.git(root, "merge-base", "--is-ancestor", head, candidate).returncode != 0:
+        findings.append(f"the tag candidate {candidate} does not contain the head {head}")
+    candidate_tree = release.git_text(root, "rev-parse", f"{candidate}^{{tree}}").strip()
+    head_tree = release.git_text(root, "rev-parse", f"{head}^{{tree}}").strip()
+    if candidate_tree != head_tree:
+        findings.append(f"the tag candidate {candidate} has tree {candidate_tree}, "
+                        f"the reviewed head has tree {head_tree}")
+    return findings
+
+
+def wiki_findings(root: Path, head: str, wiki: Path, revision: str) -> tuple[list[str], str | None]:
+    """The Wiki clone must be clean, at the recorded commit, and track VERSION at the head."""
+    if not wiki.is_dir():
+        return [f"the Wiki clone {wiki} does not exist"], None
+    version = release.git_text(root, "show", f"{head}:VERSION").strip()
+    if not wiki_badges.VERSION_RE.match(version):
+        return [f"VERSION at the head does not hold a release number: {version!r}"], None
+    findings = [f"Wiki: {finding.strip()}" for finding in wiki_badges.check_wiki(str(wiki), "v" + version)]
+    actual = wiki_badges.wiki_revision(str(wiki))
+    if actual is None:
+        findings.append(f"the Wiki revision of {wiki} cannot be read; a Wiki result without "
+                        "its commit is not release evidence")
+        return findings, None
+    if actual != revision:
+        findings.append(f"the Wiki clone is at {actual}, not at the recorded final Wiki "
+                        f"commit {revision}")
+    status = release.git(wiki, "status", "--porcelain", "--untracked-files=all")
+    if status.returncode != 0 or status.stdout.strip():
+        findings.append(f"the Wiki clone {wiki} has uncommitted changes; the pages checked "
+                        "are not the recorded commit")
+    return findings, actual
+
+
+def evaluate(root: Path, data: dict[str, Any], certified: str, tag_candidate: str | None,
+             wiki: Path, wiki_revision: str) -> tuple[list[str], dict[str, str | None]]:
+    """Return every finding and the SHAs the report names."""
+    if data.get("schema") != SNAPSHOT_SCHEMA:
+        raise release.ReleaseError(f"unsupported snapshot schema {data.get('schema')!r}")
+    head = str(data.get("head_sha") or "")
+    if not SHA_RE.match(head):
+        raise release.ReleaseError(f"the snapshot head {head!r} is not a full SHA")
+    findings: list[str] = []
+    if data.get("state") != "open" and data.get("merged") is not True:
+        findings.append(f"the pull request is {data.get('state')} without a merge")
+
+    review, reviewed = review_findings(list(data.get("codex") or []), head)
+    findings += review
+    findings += thread_findings(list(data.get("threads") or []))
+    findings += release.run_findings(list(data.get("check_runs") or []), head)
+    findings += rule_findings(list(data.get("rules") or []))
+
+    identities: dict[str, str | None] = {"head": head, "reviewed": reviewed,
+                                         "certified": None, "certified tree": None,
+                                         "Wiki": None, "tag candidate": None}
+    if not commit_exists(root, head):
+        findings.append(f"the head {head} is not in the local clone; fetch it")
+        return findings, identities
+    try:
+        certified_sha = resolve(root, certified)
+    except release.ReleaseError:
+        findings.append(f"the certified commit {certified!r} is not in the local clone")
+    else:
+        identities["certified"] = certified_sha
+        identities["certified tree"] = release.git_text(
+            root, "rev-parse", f"{certified_sha}^{{tree}}").strip()
+        findings += certification_findings(root, certified_sha, head)
+    wiki_found, identities["Wiki"] = wiki_findings(root, head, wiki, wiki_revision)
+    findings += wiki_found
+    if tag_candidate is not None:
+        try:
+            candidate_sha = resolve(root, tag_candidate)
+        except release.ReleaseError:
+            findings.append(f"the tag candidate {tag_candidate!r} is not in the local clone")
+        else:
+            identities["tag candidate"] = candidate_sha
+            findings += tag_findings(root, candidate_sha, head, data)
+    return findings, identities
+
+
+# --------------------------------------------------------------------------
+# Command line
+
+
+def parser() -> argparse.ArgumentParser:
+    root = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
+    root.add_argument("pull_request", type=int, help="the release pull request number")
+    root.add_argument("--repository", type=release.repository_name, required=True,
+                      help="owner/name (reads GITHUB_TOKEN)")
+    root.add_argument("--certified", required=True,
+                      help="the commit the Excel certification run tested")
+    root.add_argument("--wiki", type=Path, required=True,
+                      help="a clean clone of the Wiki at the final reviewed commit")
+    root.add_argument("--wiki-revision", required=True,
+                      help="the final Wiki commit recorded for the release")
+    root.add_argument("--tag-candidate",
+                      help="the commit to tag, normally the merge commit on main")
+    root.add_argument("--root", type=Path, default=ROOT, help="the Git repository (default: this one)")
+    source = root.add_mutually_exclusive_group()
+    source.add_argument("--snapshot", type=Path,
+                        help="judge this saved snapshot instead of reading GitHub")
+    source.add_argument("--save-snapshot", type=Path,
+                        help="also write what was read from GitHub to this new file")
+    return root
+
+
+def run(args: argparse.Namespace, api: ReadinessApi | None) -> int:
+    if args.snapshot is not None:
+        data = json.loads(args.snapshot.read_text(encoding="utf-8"))
+        if data.get("repository") != args.repository or data.get("pull_request") != args.pull_request:
+            raise release.ReleaseError(f"{args.snapshot} records {data.get('repository')} "
+                                       f"#{data.get('pull_request')}, not {args.repository} "
+                                       f"#{args.pull_request}")
+    else:
+        if api is None:
+            api = GitHubReadinessApi(os.environ.get("GITHUB_TOKEN", ""))
+        data = snapshot(api, args.repository, args.pull_request)
+        if args.save_snapshot is not None:
+            with args.save_snapshot.open("x", encoding="utf-8") as handle:
+                json.dump(data, handle, indent=2, sort_keys=True)
+                handle.write("\n")
+
+    findings, identities = evaluate(args.root.resolve(), data, args.certified, args.tag_candidate,
+                                    args.wiki, args.wiki_revision)
+    print(f"Release readiness for {args.repository} #{args.pull_request} "
+          f"({data.get('head_ref')} into {data.get('base_ref')}, read {data.get('captured_at')})")
+    for label, value in identities.items():
+        print(f"  {label + ':':<16}{value or '-'}")
+    for finding in findings:
+        print(f"  - {finding}")
+    print("RESULT: " + ("NOT READY" if findings else "READY"))
+    return 1 if findings else 0
+
+
+def main(argv: list[str] | None = None, api: ReadinessApi | None = None) -> int:
+    args = parser().parse_args(argv)
+    try:
+        return run(args, api)
+    except (release.ReleaseError, OSError, urllib.error.URLError, ValueError, KeyError,
+            TypeError) as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

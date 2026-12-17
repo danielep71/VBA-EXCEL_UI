@@ -88,6 +88,19 @@ Explain decisions a future reviewer cannot safely infer from the diff.
 
 Evidence from another commit does not certify this candidate.
 
+### Release pull request
+
+Only for the pull request that merges `release/vX.Y.Z` into `main`; otherwise write N/A. See [release readiness](../RELEASING.md#release-readiness).
+
+| Evidence | Result |
+| --- | --- |
+| Final PR head SHA | <!-- Full SHA of the head the readiness check judged --> |
+| Reviewed SHA | <!-- commit_sha of the latest completed Codex review; must equal the final head --> |
+| Certified SHA and tree | <!-- Full commit and tree SHAs of the Excel certification run --> |
+| Final Wiki SHA | <!-- Full SHA of the reviewed Wiki commit --> |
+| Tag candidate | <!-- vX.Y.Z on the merge commit on main, filled in after the merge --> |
+| Release readiness | <!-- RESULT line of tools/release_readiness.py, or NOT RUN --> |
+
 ### Static and repository checks
 
 | Check | Result / evidence |

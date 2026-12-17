@@ -701,8 +701,10 @@ Each has a distinct owner. The static gate runs on the PR head and, since the
 `v*` trigger, on the tag SHA as well. Binding a certification run to a specific
 tree and its hashes belongs to
 [#46](https://github.com/danielep71/VBA-EXCEL_UI/issues/46). Proving the tag was
-created from the reviewed merge commit belongs to
-[#49](https://github.com/danielep71/VBA-EXCEL_UI/issues/49). Do not present
+created from the reviewed merge commit belongs to `tools/release_readiness.py`
+with `--tag-candidate`
+([#49](https://github.com/danielep71/VBA-EXCEL_UI/issues/49),
+[release readiness](RELEASING.md#release-readiness)). Do not present
 evidence gathered on one as evidence for another; a green check on the PR head
 is not a certified tag.
 
@@ -764,8 +766,9 @@ page read would make the check circular: fourteen pages agreeing on a stale
 release would pass. The workflow declares scheduled and push triggers because a Wiki edit does
 not touch this repository. Scheduled runs use the workflow as it is on the
 default branch, `main`. Do not treat a declared trigger
-or the historical badge run as a fresh Wiki check. #53 and #49 require a runnable
-check bound to the final repository and Wiki SHAs before release readiness.
+or the historical badge run as a fresh Wiki check. Before release readiness,
+`tools/release_readiness.py` runs the badge check bound to the final repository
+head and the recorded final Wiki SHA (#53, #49).
 
 `tools/check_repo.py` never touches the network. It runs the badge rules against
 their own fixtures so the policy cannot rot, and leaves the clone to the
@@ -809,8 +812,10 @@ file. Bump `VERSION` and re-badge the wiki *before* the release freeze, never
 during it.
 
 The currently configured required status check does not include the Wiki job.
-#49 must make missing, failed, stale or unreadable final Wiki evidence block
-release readiness; a historical passing run does not satisfy that requirement.
+`tools/release_readiness.py` therefore reads the Wiki clone itself: a missing
+clone, a failed badge rule, a clone at another commit than the recorded final
+Wiki SHA, uncommitted Wiki changes or an unreadable Wiki revision each make the
+release pull request NOT READY. A historical passing run does not satisfy it.
 
 ### Markdown is edited as text
 
@@ -1108,6 +1113,23 @@ Apply when failure ordering, results, or Excel state can change.
 Reviewers evaluate correctness, safety, maintainability, compatibility,
 evidence, documentation, and fit with the project's direction. Approval of an
 idea does not guarantee acceptance of every implementation detail.
+
+A review applies to the commit it read. A completed review is a review state
+the reviewer published for a named commit, such as the Codex review state with
+status `completed` and the commit SHA it read. Receiving no new comment yet is
+not a review: the reviewer may still be running, may have failed, or may have
+read an earlier head. A new push makes every earlier review stale. For the
+release pull request, `tools/release_readiness.py` checks this relation
+([release readiness](RELEASING.md#release-readiness)).
+
+Every review thread must be resolved before a merge, and the rules on `main`
+and the release branches enforce it. Resolve a thread by fixing the finding, or
+by replying with the reason it does not apply. To accept or defer a P1 or P2
+finding instead of fixing it, open an issue for it that meets the
+[triage rules](docs/ISSUE_LABELS.md), in the milestone that will fix it, reply
+in the thread with the issue link and the rationale, and resolve the thread only
+after that reply. The next review of the head must then report no unresolved
+findings. Never resolve a P1 or P2 thread without one of these replies.
 
 I may edit, squash, defer, or decline a contribution to protect the
 coherence and supportability of the project. Contributors will be credited
