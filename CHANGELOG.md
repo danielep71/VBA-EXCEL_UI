@@ -164,7 +164,7 @@ Use only the categories needed by a release.
 - **CodeQL** uploads the analysis of a pull request to code scanning, so the
   pull request carries the **CodeQL** check and OpenSSF Scorecard counts it as
   analysed ([#338](https://github.com/danielep71/VBA-EXCEL_UI/issues/338)). A
-  pull request from a fork or from Dependabot is still analysed without
+  Dependabot pull request uploads too; one from a fork is analysed without
   uploading.
 
 - **OpenSSF Scorecard** scores `main` weekly and on demand, instead of also on

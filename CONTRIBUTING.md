@@ -496,8 +496,8 @@ Other workflows run alongside the gate and are not required checks:
 
 - **CodeQL** analyses the Python tooling, the label scripts and the workflows
   with the `security-extended` queries. It uploads its results to code scanning,
-  so a pull request carries the **CodeQL** check; a pull request from a fork or
-  from Dependabot is analysed without uploading.
+  so a pull request carries the **CodeQL** check; a pull request from a fork is
+  analysed without uploading.
 - **OpenSSF Scorecard** scores the supply-chain posture of `main` and
   publishes the findings to code scanning. It runs from `main` only, weekly and
   on demand, and only while the repository is public.
