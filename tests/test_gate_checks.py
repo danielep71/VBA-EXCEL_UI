@@ -1006,7 +1006,8 @@ class ReviewFindingCrosswalk(GateTestCase):
 
     def test_fails_on_a_disposition_without_a_state(self) -> None:
         row = self.row("ICR-UI-112-P3-11")
-        self.repo.replace("CHANGELOG.md", row, row.replace("| Open (v1.1.3) |", "| Fixed |"))
+        disposition = row.rstrip().rstrip("|").rsplit("|", 1)[1].strip()
+        self.repo.replace("CHANGELOG.md", row, row.replace(f"| {disposition} |", "| Fixed |"))
         self.assertFails("the disposition of ICR-UI-112-P3-11 does not start with Open, "
                          "Reopened, Closed or Not planned")
 

@@ -100,7 +100,19 @@ Use only the categories needed by a release.
 
 ## [Unreleased]
 
-No change since v1.1.3.
+### 📖 Documentation
+
+- The v1.1.3 review finding crosswalk, release-blocker status and *At a
+  glance* rows record that #37, #46, #49 and #53 closed with the tag
+  `v1.1.3` on `51174dc01c3daf7883a76fc8c2ddefb6c8ac1d44`, the merge commit of
+  #320. The release notes published with the tag still show them open, as
+  they were when the tag was taken.
+
+### 🔧 Changed
+
+- A gate test of the review finding crosswalk reads the disposition of its
+  row instead of expecting `Open (v1.1.3)`, so it holds after the issue
+  closes.
 
 ---
 
@@ -188,7 +200,7 @@ measured against that baseline.
 | Static validation | `python3 tools/verify.py --ci` runs every static check, including the 40 checks of `tools/check_repo.py`; the release branch passes |
 | Wiki | Tracks v1.1.3; reviewed against the final README and INSTALLATION at Wiki commit `5731bad` (#48), where the badge gate passes (#53) |
 | Excel runtime certification | Candidate heads certified on Excel 16.0, 64-bit: build 20430 (2026-11-06, 2026-11-14 and 2026-11-17) and build 20527 (2026-11-27, 2026-12-07 and 2026-12-13); the final head `76db32c` certified on build 20527 (2026-12-16) |
-| Release status | Dated 2026-12-17; tagged after #48 closes; #46, #49 and #53 close on the evidence bound to the tag |
+| Release status | Dated 2026-12-17; tagged `v1.1.3` on `51174dc`, the merge commit of #320; #37, #46, #49 and #53 closed on the evidence bound to the tag |
 
 ### ➕ Added
 
@@ -1049,7 +1061,7 @@ Dispositions are as of 2026-12-10 and are updated with the issues.
 | `ICR-UI-111-P2-04` | v1.1.1 | [#35](https://github.com/danielep71/VBA-EXCEL_UI/issues/35) | `ICR-UI-112-P2-05` | Closed (v1.1.3); full cleanup proof certified on Excel 16.0 build 20527 x64 (2026-11-27) |
 | `ICR-UI-111-P3-03` | v1.1.1 | [#36](https://github.com/danielep71/VBA-EXCEL_UI/issues/36) | `ICR-UI-112-P3-01` | Closed |
 | `ICR-UI-111-P3-07` | v1.1.1 | [#38](https://github.com/danielep71/VBA-EXCEL_UI/issues/38) | `ICR-UI-112-P3-04` | Closed; corrected and certified on Excel 16.0 build 20430 x64 (2026-11-14); the README and the Wiki state the degradation contract |
-| `ICR-UI-111-P3-08` | v1.1.1 | [#37](https://github.com/danielep71/VBA-EXCEL_UI/issues/37) | `ICR-UI-112-P3-07` | Open (v1.1.3); implemented; open until the v1.1.3 tag run and its release-evidence link exist; the CI supply-chain finding, not `ICR-UI-112-P3-08` |
+| `ICR-UI-111-P3-08` | v1.1.1 | [#37](https://github.com/danielep71/VBA-EXCEL_UI/issues/37) | `ICR-UI-112-P3-07` | Closed (v1.1.3); the tag run succeeded on `51174dc` and the release evidence names it; the CI supply-chain finding, not `ICR-UI-112-P3-08` |
 | `ICR-UI-112-P1-01` | v1.1.2 | [#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23) | — | Closed; fail-closed restore certified on Excel 16.0 build 20430 x64 (2026-11-06); README and Wiki describe it (#53, #36) |
 | `ICR-UI-112-P2-01` | v1.1.2 | [#45](https://github.com/danielep71/VBA-EXCEL_UI/issues/45) | — | Closed; certified on Excel 16.0 build 20430 x64 (2026-11-14) |
 | `ICR-UI-112-P2-02` | v1.1.2 | [#32](https://github.com/danielep71/VBA-EXCEL_UI/issues/32) | — | Closed (v1.1.3); retained-Window generation identity merged (PR #63) and the same-numeric-hWnd regression certified on 2026-11-17 (PR #198) |
@@ -1057,21 +1069,21 @@ Dispositions are as of 2026-12-10 and are updated with the issues.
 | `ICR-UI-112-P2-04` | v1.1.2 | [#43](https://github.com/danielep71/VBA-EXCEL_UI/issues/43) | — | Closed; corrected on `release/v1.1.3` at `32baef384ee306082483ea5dcaf40abfe3224118` |
 | `ICR-UI-112-P2-05` | v1.1.2 | [#35](https://github.com/danielep71/VBA-EXCEL_UI/issues/35) | — | Closed (v1.1.3); full cleanup proof certified on Excel 16.0 build 20527 x64 (2026-11-27) |
 | `ICR-UI-112-P2-06` | v1.1.2 | [#42](https://github.com/danielep71/VBA-EXCEL_UI/issues/42) | — | Closed (v1.1.3); mandatory case inventory certified on Excel 16.0 build 20527 x64 (2026-11-27) |
-| `ICR-UI-112-P2-07` | v1.1.2 | [#46](https://github.com/danielep71/VBA-EXCEL_UI/issues/46) | — | Open (v1.1.3) |
+| `ICR-UI-112-P2-07` | v1.1.2 | [#46](https://github.com/danielep71/VBA-EXCEL_UI/issues/46) | — | Closed (v1.1.3); `release.py evidence` bound the certification of `76db32c` to the tag |
 | `ICR-UI-112-P2-08` | v1.1.2 | [#47](https://github.com/danielep71/VBA-EXCEL_UI/issues/47) | — | Closed (v1.1.3); the v1.1.2 and v1.1.3 supported facades are identical at `398c1ec`; the comparison is repeated against the tagged head under #49 |
 | `ICR-UI-112-P2-11` | v1.1.2 | [#48](https://github.com/danielep71/VBA-EXCEL_UI/issues/48) | — | Closed (v1.1.3); this crosswalk and the erratum below are part of it, and the Wiki was reviewed at `5731bad` |
-| `ICR-UI-112-P2-12` | v1.1.2 | [#49](https://github.com/danielep71/VBA-EXCEL_UI/issues/49) | — | Open (v1.1.3) |
+| `ICR-UI-112-P2-12` | v1.1.2 | [#49](https://github.com/danielep71/VBA-EXCEL_UI/issues/49) | — | Closed (v1.1.3); readiness READY on the final head and on the tag candidate; the approval rules are deferred to #307 |
 | `ICR-UI-112-P3-01` | v1.1.2 | [#36](https://github.com/danielep71/VBA-EXCEL_UI/issues/36) | — | Closed |
 | `ICR-UI-112-P3-02` | v1.1.2 | [#31](https://github.com/danielep71/VBA-EXCEL_UI/issues/31) | — | Closed (v1.1.3); unresolved-call analysis and manifest resolution in the gate; tooling only, no Excel run needed |
 | `ICR-UI-112-P3-03` | v1.1.2 | [#50](https://github.com/danielep71/VBA-EXCEL_UI/issues/50) | — | Closed (v1.1.3); certification fails closed when a record cannot be stored, certified on 2026-11-17 (PR #198) |
 | `ICR-UI-112-P3-04` | v1.1.2 | [#38](https://github.com/danielep71/VBA-EXCEL_UI/issues/38) | — | Closed; corrected and certified on Excel 16.0 build 20430 x64 (2026-11-14); the README and the Wiki state the degradation contract |
 | `ICR-UI-112-P3-05` | v1.1.2 | [#27](https://github.com/danielep71/VBA-EXCEL_UI/issues/27) | — | Closed; corrected on `release/v1.1.3`; certified on Excel 16.0 build 20430 x64 (2026-11-06) |
 | `ICR-UI-112-P3-06` | v1.1.2 | [#28](https://github.com/danielep71/VBA-EXCEL_UI/issues/28) | — | Closed (v1.1.3); achieved-state verification certified on Excel 16.0 build 20527 x64 (2026-12-07) |
-| `ICR-UI-112-P3-07` | v1.1.2 | [#37](https://github.com/danielep71/VBA-EXCEL_UI/issues/37) | — | Open (v1.1.3); implemented; open until the v1.1.3 tag run and its release-evidence link exist |
+| `ICR-UI-112-P3-07` | v1.1.2 | [#37](https://github.com/danielep71/VBA-EXCEL_UI/issues/37) | — | Closed (v1.1.3); the tag run succeeded on `51174dc` and the release evidence names it |
 | `ICR-UI-112-P3-08` | v1.1.2 | [#51](https://github.com/danielep71/VBA-EXCEL_UI/issues/51) | — | Not planned: support narrowed to 64-bit Office, the only certified bitness; the x86 and second-build finding, not `ICR-UI-111-P3-08` |
 | `ICR-UI-112-P3-09` | v1.1.2 | [#52](https://github.com/danielep71/VBA-EXCEL_UI/issues/52) | — | Closed; corrected on `release/v1.1.3`; tooling only, no Excel run needed |
 | `ICR-UI-112-P3-10` | v1.1.2 | [#29](https://github.com/danielep71/VBA-EXCEL_UI/issues/29) | — | Closed; corrected on `release/v1.1.3`; tooling only, no Excel run needed |
-| `ICR-UI-112-P3-11` | v1.1.2 | [#53](https://github.com/danielep71/VBA-EXCEL_UI/issues/53) | — | Open (v1.1.3) |
+| `ICR-UI-112-P3-11` | v1.1.2 | [#53](https://github.com/danielep71/VBA-EXCEL_UI/issues/53) | — | Closed (v1.1.3); the badge gate passed at Wiki commit `5731bad` |
 
 ### 📝 Erratum to v1.1.2
 
@@ -1128,11 +1140,11 @@ practical closure status of any item that has since been reopened.
 |:---:|---|---|
 | [#35](https://github.com/danielep71/VBA-EXCEL_UI/issues/35) | Full cleanup proof | Closed; certified on Excel 16.0 build 20527 x64 (2026-11-27) |
 | [#42](https://github.com/danielep71/VBA-EXCEL_UI/issues/42) | Mandatory certification case inventory | Closed; certified on Excel 16.0 build 20527 x64 (2026-11-27) |
-| [#46](https://github.com/danielep71/VBA-EXCEL_UI/issues/46) | Exact-source certification evidence | Implemented; the final head `76db32c` is certified, and the issue closes when `tools/release.py evidence` binds that run to the tag |
-| [#37](https://github.com/danielep71/VBA-EXCEL_UI/issues/37) | Tag CI and immutable Action pins | Implemented; open until the v1.1.3 tag run and ruleset evidence exist |
+| [#46](https://github.com/danielep71/VBA-EXCEL_UI/issues/46) | Exact-source certification evidence | Closed; `tools/release.py evidence` bound the certification of `76db32c` to the tag |
+| [#37](https://github.com/danielep71/VBA-EXCEL_UI/issues/37) | Tag CI and immutable Action pins | Closed; the tag run succeeded on `51174dc` |
 | [#47](https://github.com/danielep71/VBA-EXCEL_UI/issues/47) | Full public API contract gate | Closed; supported facade unchanged from v1.1.2 at `398c1ec`; repeated on the tagged head under #49 |
 | [#48](https://github.com/danielep71/VBA-EXCEL_UI/issues/48) | Accurate v1.1.2/v1.1.3 closure documentation | Closed; Wiki reviewed at `5731bad` |
-| [#49](https://github.com/danielep71/VBA-EXCEL_UI/issues/49) | Exact-head review and certification gate | Implemented; `tools/release_readiness.py` reported READY on the final head; open until the tag is checked against the reviewed merge commit |
+| [#49](https://github.com/danielep71/VBA-EXCEL_UI/issues/49) | Exact-head review and certification gate | Closed; `tools/release_readiness.py` reported READY on the final head and on the tag candidate `51174dc` |
 | [#150](https://github.com/danielep71/VBA-EXCEL_UI/issues/150) | Markdown scanner handles fenced code inside list containers | Closed (#185) |
 | [#175](https://github.com/danielep71/VBA-EXCEL_UI/issues/175) | Release guides verify the tag before pushing it and name `tools/verify.py` and 64-bit-only certification | Closed (#179) |
 
