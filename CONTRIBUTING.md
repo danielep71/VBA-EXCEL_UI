@@ -499,9 +499,8 @@ Other workflows run alongside the gate and are not required checks:
   so a pull request carries the **CodeQL** check; a pull request from a fork or
   from Dependabot is analysed without uploading.
 - **OpenSSF Scorecard** scores the supply-chain posture of `main` and
-  publishes the findings to code scanning. It runs from `main` only: weekly, on
-  every push to `main`, when branch protection changes and on demand, and only
-  while the repository is public.
+  publishes the findings to code scanning. It runs from `main` only, weekly and
+  on demand, and only while the repository is public.
 - **Release** runs when a `v*` tag is pushed: it verifies the tag with
   `tools/release.py`, builds the source archives and `SHA256SUMS`, and
   publishes the GitHub Release, as [RELEASING.md](RELEASING.md#automation)

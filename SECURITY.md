@@ -363,9 +363,8 @@ No workflow compares the live rulesets and repository settings with
 hand with my own administrator token, as
 [docs/GOVERNANCE.md](docs/GOVERNANCE.md#repository-settings) describes.
 
-**OpenSSF Scorecard** is configured to score `main` weekly, on pushes to
-`main`, when branch protection changes and on demand, and only while the
-repository is public. It runs from `main` only. It publishes its SARIF to code
+**OpenSSF Scorecard** is configured to score `main` weekly and on demand, and
+only while the repository is public. It runs from `main` only. It publishes its SARIF to code
 scanning and signs the published results, so its one job holds
 `security-events: write` and `id-token: write`.
 

@@ -167,6 +167,10 @@ Use only the categories needed by a release.
   pull request from a fork or from Dependabot is still analysed without
   uploading.
 
+- **OpenSSF Scorecard** scores `main` weekly and on demand, instead of also on
+  every push to `main` and every branch-protection change
+  ([#156](https://github.com/danielep71/VBA-EXCEL_UI/issues/156)).
+
 - The unit tests run in parallel and the checks they exercise run faster
   ([#309](https://github.com/danielep71/VBA-EXCEL_UI/issues/309)). The
   *unittest* step of `tools/verify.py` took about ten minutes in one process.
