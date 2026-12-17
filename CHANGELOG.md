@@ -102,6 +102,10 @@ Use only the categories needed by a release.
 
 ### 📖 Documentation
 
+- The README shows the OpenSSF Best Practices badge of
+  [project 18296](https://www.bestpractices.dev/projects/18296), which links to
+  the project's self-certification answers
+  ([#342](https://github.com/danielep71/VBA-EXCEL_UI/issues/342)).
 - The v1.1.3 review finding crosswalk, release-blocker status and *At a
   glance* rows record that #37, #46, #49 and #53 closed with the tag
   `v1.1.3` on `51174dc01c3daf7883a76fc8c2ddefb6c8ac1d44`, the merge commit of
