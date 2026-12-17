@@ -119,9 +119,15 @@ Use only the categories needed by a release.
   captured window that has closed is refused under every policy. The
   activation fires the caller's window and workbook activation events, and
   `Application.EnableEvents` is not changed.
-- Four mandatory certification cases in the `TitleBarSdiIdentity` unit cover
-  the policies, and the `UI_InternalInjectRibbonActivationFault` seam arms the
-  three activation failures. The case manifest is version 4, with 67 cases.
+  While a restore runs, a restore or capture started by one of those event
+  handlers returns `False` with a `RestoreInProgress` entry, and a clear takes
+  effect when the restore ends, so the handler cannot change the snapshot
+  being restored.
+- Five mandatory certification cases in the `TitleBarSdiIdentity` unit cover
+  the policies and the re-entry guard. The `UI_InternalInjectRibbonActivationFault`
+  seam arms the three activation failures, and the
+  `UI_InternalInjectRibbonActivationHook` seam runs a macro where the caller's
+  activation handlers run. The case manifest is version 4, with 68 cases.
 
 ### 🔗 Compatibility
 

@@ -72,6 +72,7 @@ Option Private Module
 '   - UI_SnapshotHasState
 '   - UI_SnapshotClear
 '   - UI_InternalInjectRibbonActivationFault (regression seam)
+'   - UI_InternalInjectRibbonActivationHook (regression seam)
 '
 ' IDENTITY MODEL
 '   Per-window property state (Headings, Workbook Tabs, Gridlines) is keyed
@@ -192,7 +193,9 @@ Option Private Module
 '   2026-12-17 - Restore takes a Ribbon policy: refuse an inactive captured
 '                window, activate it and return focus, or leave the Ribbon
 '                unchanged. Added the UI_InternalInjectRibbonActivationFault
-'                seam (#44).
+'                and UI_InternalInjectRibbonActivationHook seams. A restore
+'                pass refuses a nested restore and a capture, and defers a
+'                clear, until it ends (#44).
 '   2026-12-13 - Module header reviewed against the v1.1.3 behavior: Ribbon
 '                and title-bar restore conditions, per-window identity, the
 '                retained references and dependencies (#36). No behavior
@@ -239,6 +242,20 @@ Option Private Module
 '------------------------------------------------------------------------------
     'Ribbon activation fault armed for the next restore pass, which consumes it.
     Private m_InjectRibbonActivationFault   As Long
+
+    'Macro the next restore pass runs right after it activates the captured
+    'Ribbon window, standing in for a caller's activation event handler. The
+    'pass consumes it.
+    Private m_InjectRibbonActivationHook    As String
+
+    'True while a restore pass runs. Activating a window runs the caller's
+    'event handlers in the middle of the pass, and they can call back into
+    'this module.
+    Private m_SnapshotRestoreActive As Boolean
+
+    'True when a clear was requested during a restore pass. The pass applies
+    'it when it ends.
+    Private m_SnapshotClearDeferred As Boolean
 
     'True once a capture pass has completed, whether or not it was complete.
     Private m_HasExcelUIStateSnapshot   As Boolean
@@ -348,6 +365,9 @@ Public Function UI_SnapshotCaptureCore( _
 '     False => at least one element could not be captured.
 '
 ' BEHAVIOR
+'   - Reports a RestoreInProgress failure and keeps the snapshot when a
+'     restore pass is running, which only an event handler that pass
+'     triggered can observe.
 '   - Clears any prior snapshot before capturing.
 '   - Captures every application-level element, the Ribbon and the title bar on
 '     a best-effort basis, recording a Known flag for each.
@@ -388,6 +408,7 @@ Public Function UI_SnapshotCaptureCore( _
 '   - M_EXCEL_UI
 '
 ' HISTORY
+'   2026-12-17 - Refuses to run during a restore pass (#44).
 '   2026-09-03 - Title-bar Window and handle resolved as one pair through
 '                UI_TryGetActiveFramePair; a failed resolution records a
 '                TitleBar failure and leaves the identity cleared.
@@ -395,7 +416,7 @@ Public Function UI_SnapshotCaptureCore( _
 '   2026-08-18
 '
 ' UPDATED
-'   2026-09-03
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -424,7 +445,24 @@ Public Function UI_SnapshotCaptureCore( _
     'Route unexpected runtime errors to the error handler
         On Error GoTo ErrorHandler
 
-    'Replace any prior snapshot; snapshots never merge
+'------------------------------------------------------------------------------
+' GUARD AGAINST A RUNNING RESTORE
+'------------------------------------------------------------------------------
+    'A capture from an event handler of a running restore would replace the
+    'state that pass is still reading
+        If m_SnapshotRestoreActive Then
+            UI_RuntimeHandleFailure _
+                ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
+                CaptureFailureList, "RestoreInProgress", _
+                "a snapshot restore is running; the snapshot was not replaced"
+
+            GoTo SafeExit
+        End If
+
+'------------------------------------------------------------------------------
+' REPLACE THE PRIOR SNAPSHOT
+'------------------------------------------------------------------------------
+    'Snapshots never merge
         UI_SnapshotClear
 
 '------------------------------------------------------------------------------
@@ -739,8 +777,11 @@ Public Function UI_SnapshotRestoreCore( _
 '              existed.
 '
 ' BEHAVIOR
+'   - Consumes any armed Ribbon activation fault and hook, whether or not
+'     they fire.
+'   - Reports a RestoreInProgress failure and restores nothing when another
+'     restore pass is already running.
 '   - Reports a NoSnapshot failure and exits when nothing was captured.
-'   - Consumes any armed Ribbon activation fault, whether or not it fires.
 '   - Reports a RibbonPolicy failure for an unknown policy and then leaves
 '     the Ribbon untouched; the other elements are still restored.
 '   - Restores title bar, Ribbon and every application-level property only
@@ -762,6 +803,7 @@ Public Function UI_SnapshotRestoreCore( _
 '   - Continues after element-level or window-level failure.
 '
 ' DEPENDENCIES
+'   - UI_SnapshotClear
 '   - UI_SnapshotTryResolveWindow
 '   - UI_SnapshotTryResolveRibbonWindow
 '   - UI_SnapshotRestoreRibbonByActivation
@@ -782,12 +824,19 @@ Public Function UI_SnapshotRestoreCore( _
 '   RibbonPolicy is a Long rather than UIRibbonRestorePolicy because this
 '   module cannot reference M_EXCEL_UI. The facade converts it.
 '
+'   The pass holds the restore guard from the RestoreInProgress check to its
+'   exit. While it holds the guard, an event handler that the activation
+'   policy triggers cannot change the state being restored: a nested restore
+'   and a capture are refused, and a clear is deferred to the end of the
+'   pass. The snapshot is therefore still reported as available until then.
+'
 ' CALLED FROM
 '   - M_EXCEL_UI
 '
 ' HISTORY
 '   2026-12-17 - Takes RibbonPolicy and consumes the Ribbon activation fault
-'                seam (#44).
+'                seam (#44). Holds a restore guard against re-entry from
+'                event handlers.
 '   2026-08-18
 '
 ' UPDATED
@@ -807,7 +856,9 @@ Public Function UI_SnapshotRestoreCore( _
     Dim QuietModeChanged    As Boolean  'True when this pass suppressed it
     Dim Succeeded           As Boolean  'Pass-level success flag
     Dim RibbonFault         As Long     'Ribbon fault armed for this pass
+    Dim ActivationHook      As String   'Activation hook armed for this pass
     Dim RibbonPolicyValid   As Boolean  'RibbonPolicy is a known value
+    Dim OwnsRestoreGuard    As Boolean  'This pass set the restore guard
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
@@ -821,12 +872,31 @@ Public Function UI_SnapshotRestoreCore( _
     'Assume success until an element fails
         Succeeded = True
 
-    'Consume any armed Ribbon fault, so it cannot outlive this pass
+    'Consume any armed Ribbon fault and hook, so neither can outlive this pass
         RibbonFault = m_InjectRibbonActivationFault
         m_InjectRibbonActivationFault = RIBBON_FAULT_NONE
+        ActivationHook = m_InjectRibbonActivationHook
+        m_InjectRibbonActivationHook = vbNullString
 
     'Route unexpected runtime errors to the error handler
         On Error GoTo ErrorHandler
+
+'------------------------------------------------------------------------------
+' GUARD AGAINST RE-ENTRY
+'------------------------------------------------------------------------------
+    'A pass started from an event handler of a running pass restores nothing
+        If m_SnapshotRestoreActive Then
+            UI_RuntimeHandleFailure _
+                ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
+                CaptureFailureList, "RestoreInProgress", _
+                "a snapshot restore is already running; this call restored nothing"
+
+            GoTo SafeExit
+        End If
+
+    'Hold the guard until this pass exits
+        m_SnapshotRestoreActive = True
+        OwnsRestoreGuard = True
 
 '------------------------------------------------------------------------------
 ' VALIDATE SNAPSHOT AVAILABILITY
@@ -918,7 +988,8 @@ Public Function UI_SnapshotRestoreCore( _
                         FailureCount:=FailureCount, _
                         FailureList:=FailureList, _
                         CaptureFailureList:=CaptureFailureList, _
-                        RibbonFault:=RibbonFault
+                        RibbonFault:=RibbonFault, _
+                        ActivationHook:=ActivationHook
 
                 Case RIBBON_POLICY_LEAVE_UNCHANGED
 
@@ -1073,6 +1144,15 @@ SafeExit:
             OldScreenUpdating:=OldScreenUpdating, _
             QuietModeChanged:=QuietModeChanged
 
+    'Release the guard, then apply a clear that an event handler deferred
+        If OwnsRestoreGuard Then
+            m_SnapshotRestoreActive = False
+
+            If m_SnapshotClearDeferred Then
+                UI_SnapshotClear
+            End If
+        End If
+
     'Publish the pass-level result and exit before the error handler
         UI_SnapshotRestoreCore = Succeeded
         Exit Function
@@ -1113,7 +1193,9 @@ Public Sub UI_SnapshotClear()
 '   Nothing
 '
 ' BEHAVIOR
-'   - Resets the availability flag and every element Known flag.
+'   - While a restore pass runs, records the request and returns; the pass
+'     clears when it ends.
+'   - Otherwise resets the availability flag and every element Known flag.
 '   - Resets every captured value.
 '   - Erases the parallel arrays, releasing the retained Window objects.
 '
@@ -1127,13 +1209,34 @@ Public Sub UI_SnapshotClear()
 '   Erase on a dynamic array that was never sized is legal, so this procedure
 '   is safe to call before any capture has occurred.
 '
+'   A clear during a restore pass can only come from a caller's event
+'   handler, run by the activation policy. Clearing then would make the pass
+'   restore reset values in place of the captured ones (#44).
+'
 ' CALLED FROM
 '   - UI_SnapshotCaptureCore
+'   - UI_SnapshotRestoreCore
 '   - M_EXCEL_UI
 '
-' UPDATED
+' HISTORY
+'   2026-12-17 - Defers a clear requested during a restore pass (#44).
 '   2026-08-18
+'
+' UPDATED
+'   2026-12-17
 '------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DEFER DURING A RESTORE
+'------------------------------------------------------------------------------
+    'Leave the state to the running pass, which clears when it ends
+        If m_SnapshotRestoreActive Then
+            m_SnapshotClearDeferred = True
+            Exit Sub
+        End If
+
+    'Nothing is deferred once the clear runs
+        m_SnapshotClearDeferred = False
 
 '------------------------------------------------------------------------------
 ' RESET FLAGS
@@ -1257,6 +1360,65 @@ Public Sub UI_InternalInjectRibbonActivationFault( _
 '------------------------------------------------------------------------------
     'Record the armed fault for the next restore pass to consume
         m_InjectRibbonActivationFault = FaultKind
+
+End Sub
+
+Public Sub UI_InternalInjectRibbonActivationHook( _
+    ByVal MacroName As String)
+'
+'------------------------------------------------------------------------------
+'                          ARM RIBBON ACTIVATION HOOK
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Arms a one-shot macro that the next restore pass runs right after the
+'   activation policy made the captured Ribbon window active.
+'
+' WHY THIS EXISTS
+'   Activating the captured window runs the caller's window and workbook
+'   event handlers in the middle of the restore pass. A handler that clears,
+'   captures or restores must not change the state the pass is restoring.
+'   Event handlers need a class module, which this component does not ship,
+'   so the hook runs the same calls from the same point of the pass.
+'
+' INPUTS
+'   MacroName
+'     A name Application.Run accepts, qualified with its workbook so that
+'     it resolves while another workbook is active. An empty string
+'     disarms the hook.
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Records the macro for the next restore pass to consume.
+'   - That pass consumes it whether or not it runs. It runs only when the
+'     pass activates the captured window.
+'
+' ERROR POLICY
+'   - Does not raise. An error raised by the macro is reported by the
+'     restore pass as a Ribbon failure.
+'
+' DEPENDENCIES
+'   None
+'
+' NOTES
+'   - Public only for same-project regression access. Option Private Module
+'     prevents exposure to external VBA projects, so this is project-public
+'     surface and not part of the supported facade.
+'   - Production code must never call it.
+'
+' CALLED FROM
+'   - M_EXCEL_UI_TEST_SNAPSHOT
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' SET SEAM
+'------------------------------------------------------------------------------
+    'Record the armed hook for the next restore pass to consume
+        m_InjectRibbonActivationHook = MacroName
 
 End Sub
 
@@ -1945,7 +2107,8 @@ Private Sub UI_SnapshotRestoreRibbonByActivation( _
     ByRef FailureCount As Long, _
     ByRef FailureList As Variant, _
     ByVal CaptureFailureList As Boolean, _
-    ByVal RibbonFault As Long)
+    ByVal RibbonFault As Long, _
+    ByVal ActivationHook As String)
 '
 '------------------------------------------------------------------------------
 '                 RESTORE THE RIBBON BY ACTIVATING ITS WINDOW
@@ -1985,6 +2148,10 @@ Private Sub UI_SnapshotRestoreRibbonByActivation( _
 '     The Ribbon faults armed for this pass, a combination of the
 '     RIBBON_FAULT_* flags. RIBBON_FAULT_NONE in production.
 '
+'   ActivationHook
+'     Macro to run right after the captured window became active, or an
+'     empty string. Always empty in production.
+'
 ' RETURNS
 '   Nothing
 '
@@ -2008,6 +2175,7 @@ Private Sub UI_SnapshotRestoreRibbonByActivation( _
 ' DEPENDENCIES
 '   - UI_SnapshotTryVerifyRibbonOwner
 '   - UI_SnapshotTryActivateWindow
+'   - Application.Run, for the test hook only
 '   - UI_SnapshotReturnRibbonFocus
 '   - UI_RuntimeTrySetRibbonVisibleIfNeeded
 '   - UI_RuntimeBuildWindowLabel
@@ -2017,7 +2185,9 @@ Private Sub UI_SnapshotRestoreRibbonByActivation( _
 ' NOTES
 '   Application.EnableEvents is not changed: activating the owner and
 '   returning focus each fire the caller's window and workbook events, which
-'   is why the policy is opt-in. Windows are compared by Window.hWnd, never
+'   is why the policy is opt-in. The restore guard held by
+'   UI_SnapshotRestoreCore keeps those handlers from changing the snapshot
+'   this procedure reads. Windows are compared by Window.hWnd, never
 '   with Is, because Excel returns a new wrapper from every read of
 '   Application.ActiveWindow.
 '
@@ -2101,6 +2271,11 @@ Private Sub UI_SnapshotRestoreRibbonByActivation( _
                     "captured Ribbon window could not be activated; the " & _
                     "Ribbon was not restored | " & OwnerLabel & " | " & Msg
                 GoTo SafeExit
+            End If
+
+        'An armed hook runs where the caller's activation handlers run
+            If Len(ActivationHook) > 0 Then
+                Application.Run ActivationHook
             End If
         End If
 

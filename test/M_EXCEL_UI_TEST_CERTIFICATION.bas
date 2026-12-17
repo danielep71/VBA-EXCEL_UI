@@ -1804,8 +1804,8 @@ Private Function TST_CertManifestCase( _
 '   - Clears UnitName and CaseId and sets the result to FALSE.
 '   - Looks Index up in a Select Case. Cases 1 and 2 are the two isolated
 '     units, 3 to 48 belong to the RegressionPack unit, 49 to the
-'     SnapshotIdentity unit, 50 to 59 to the TitleBarSdiIdentity unit and 60 to
-'     67 to the AchievedStateVerification unit.
+'     SnapshotIdentity unit, 50 to 60 to the TitleBarSdiIdentity unit and 61 to
+'     68 to the AchievedStateVerification unit.
 '   - For a listed Index it sets UnitName and CaseId and returns TRUE. Any
 '     other Index leaves both empty and returns FALSE.
 '
@@ -2078,34 +2078,38 @@ Private Function TST_CertManifestCase( _
                 CaseId = "TST_Case_RibbonPolicyLeaveUnchangedAndInvalid"
 
             Case 60
-                UnitName = "AchievedStateVerification"
-                CaseId = "TST_Case_AchievedAppLevelState"
+                UnitName = "TitleBarSdiIdentity"
+                CaseId = "TST_Case_RibbonActivatePolicyGuardsReentry"
 
             Case 61
                 UnitName = "AchievedStateVerification"
-                CaseId = "TST_Case_AchievedWindowStateAllWindows"
+                CaseId = "TST_Case_AchievedAppLevelState"
 
             Case 62
                 UnitName = "AchievedStateVerification"
-                CaseId = "TST_Case_AchievedWindowStateActiveWindow"
+                CaseId = "TST_Case_AchievedWindowStateAllWindows"
 
             Case 63
                 UnitName = "AchievedStateVerification"
-                CaseId = "TST_Case_AchievedWindowStateActiveWorkbookWindows"
+                CaseId = "TST_Case_AchievedWindowStateActiveWindow"
 
             Case 64
                 UnitName = "AchievedStateVerification"
-                CaseId = "TST_Case_AchievedTitleBarFrameState"
+                CaseId = "TST_Case_AchievedWindowStateActiveWorkbookWindows"
 
             Case 65
                 UnitName = "AchievedStateVerification"
-                CaseId = "TST_Case_AchievedRibbonOwningWindow"
+                CaseId = "TST_Case_AchievedTitleBarFrameState"
 
             Case 66
                 UnitName = "AchievedStateVerification"
-                CaseId = "TST_Case_AchievedOutcomesAreDistinct"
+                CaseId = "TST_Case_AchievedRibbonOwningWindow"
 
             Case 67
+                UnitName = "AchievedStateVerification"
+                CaseId = "TST_Case_AchievedOutcomesAreDistinct"
+
+            Case 68
                 UnitName = "AchievedStateVerification"
                 CaseId = "TST_Case_AchievedMismatchFailsTheUnit"
 
@@ -2462,6 +2466,8 @@ Private Sub TST_CertDispatchCase( _
 
             Case "TST_Case_RibbonPolicyLeaveUnchangedAndInvalid"
                 TST_Case_RibbonPolicyLeaveUnchangedAndInvalid
+            Case "TST_Case_RibbonActivatePolicyGuardsReentry"
+                TST_Case_RibbonActivatePolicyGuardsReentry
 
             Case "TST_Case_AchievedAppLevelState"
                 TST_Case_AchievedAppLevelState

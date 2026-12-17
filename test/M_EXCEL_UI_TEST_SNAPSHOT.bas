@@ -86,6 +86,7 @@ Option Private Module
 '     - the activation policy reports each RibbonActivate, Ribbon and
 '       RibbonFocus failure in order
 '     - the leave-unchanged policy and an invalid policy value
+'     - calls from the activation point cannot change a running restore
 '
 '   Ribbon SDI probe
 '     - records how Ribbon visibility behaves across workbook windows; it
@@ -125,6 +126,19 @@ Option Private Module
     Private Const TEST_RIBBON_FAULT_ACTIVATE    As Long = 1 'Captured window stays inactive
     Private Const TEST_RIBBON_FAULT_WRITE       As Long = 2 'Ribbon write fails
     Private Const TEST_RIBBON_FAULT_PRIOR_GONE  As Long = 4 'Entry window reads as closed
+
+'------------------------------------------------------------------------------
+' RIBBON RE-ENTRY HOOK STATE
+'------------------------------------------------------------------------------
+    'What TST_RibbonReentryHook saw and got back from inside a restore pass
+    Private m_ReentryHookRan        As Boolean  'The hook ran
+    Private m_ReentryHadState       As Boolean  'Snapshot available after its clear
+    Private m_ReentryCaptureOK      As Boolean  'Result of its capture
+    Private m_ReentryCaptureCount   As Long     'Failure count of its capture
+    Private m_ReentryCaptureList    As Variant  'Failure list of its capture
+    Private m_ReentryRestoreOK      As Boolean  'Result of its restore
+    Private m_ReentryRestoreCount   As Long     'Failure count of its restore
+    Private m_ReentryRestoreList    As Variant  'Failure list of its restore
 
 '------------------------------------------------------------------------------
 ' RIBBON PROBE STATE
@@ -3361,6 +3375,310 @@ ErrorHandler:
         FailDescription = Err.Description
 
         Resume SafeExit
+
+End Sub
+
+Public Sub TST_Case_RibbonActivatePolicyGuardsReentry()
+
+'
+'------------------------------------------------------------------------------
+'            VERIFY EVENT HANDLERS CANNOT CHANGE A RUNNING RESTORE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Verify that clear, capture and restore calls made where the caller's
+'   activation handlers run cannot change the snapshot a restore pass is
+'   restoring.
+'
+' WHY THIS EXISTS
+'   The activation policy leaves Application.EnableEvents on, so activating
+'   the captured window runs caller event handlers in the middle of the
+'   pass. A handler that cleared the snapshot there would make the pass
+'   hide a Ribbon it captured as visible and report success (#44).
+'
+' INPUTS
+'   None
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Captures with the anchor active and its Ribbon visible, then hides both
+'     Ribbons with a second window active.
+'   - Arms TST_RibbonReentryHook, which clears, captures and restores through
+'     the public API right after the captured window became active.
+'   - Restores with UI_RibbonActivateCapturedWindow and asserts a clean
+'     result, focus back on the second window and the anchor's Ribbon
+'     visible.
+'   - Asserts the hook ran, saw the snapshot still available after its
+'     clear, and had its capture and restore refused with one
+'     RestoreInProgress entry each.
+'   - Asserts the deferred clear took effect when the restore ended.
+'
+' ERROR POLICY
+'   - Raises after best-effort cleanup of the temporary workbook.
+'
+' DEPENDENCIES
+'   - TST_RibbonPolicyArrange
+'   - TST_RibbonReentryHook
+'   - UI_InternalInjectRibbonActivationHook
+'   - UI_ResetExcelUIToSnapshot_WithResult
+'   - UI_HasExcelUIStateSnapshot
+'   - UI_ClearExcelUIStateSnapshot
+'   - UI_SetExcelUI
+'   - TST_AssertResultSuccess
+'   - TST_AssertSingleFailurePrefix
+'   - TST_AssertTrue
+'   - TST_AssertBooleanEquals
+'   - TST_AssertRibbonVisible
+'   - TST_SafeCloseWorkbook
+'   - TST_WaitUI
+'   - TST_Log
+'
+' NOTES
+'   The hook stands in for a Workbook_WindowActivate handler: an event
+'   handler needs a class module, and the hook runs the same calls at the
+'   same point of the pass. Application.Run reaches it although the module
+'   is Option Private Module.
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    'The value is deliberate: it stays the bare procedure name, without the module prefix
+    Const PROC_NAME As String = "TST_Case_RibbonActivatePolicyGuardsReentry"
+
+    Dim AnchorWindow    As Window   'Window the Ribbon is captured on
+    Dim SecondWorkbook  As Workbook 'Temporary second workbook
+    Dim SecondWindow    As Window   'Window active at restore time
+    Dim HookName        As String   'Workbook-qualified hook macro
+
+#If VBA7 Then
+    Dim SecondHwnd  As LongPtr  'Frame active at restore time
+#Else
+    Dim SecondHwnd  As Long 'Frame active at restore time
+#End If
+
+    Dim OK              As Boolean  'Structured result flag
+    Dim FailureCount    As Long     'Structured result failure count
+    Dim FailureList     As Variant  'Structured result failure list
+
+    Dim HasFailure      As Boolean  'TRUE when a test failure occurred
+    Dim FailNumber      As Long     'Captured failure number
+    Dim FailSource      As String   'Captured failure source
+    Dim FailDescription As String   'Captured failure description
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+        On Error GoTo ErrorHandler
+
+        TST_Log PROC_NAME, "START", _
+            "Validating that event handlers cannot change a running restore"
+
+    'Forget what an earlier run of the hook recorded
+        m_ReentryHookRan = False
+        m_ReentryHadState = False
+        m_ReentryCaptureOK = True
+        m_ReentryCaptureCount = 0
+        m_ReentryCaptureList = Empty
+        m_ReentryRestoreOK = True
+        m_ReentryRestoreCount = 0
+        m_ReentryRestoreList = Empty
+
+'------------------------------------------------------------------------------
+' ARRANGE TWO WINDOWS WITH HIDDEN RIBBONS
+'------------------------------------------------------------------------------
+    'Capture on the anchor, then hide both Ribbons with the second window active
+        TST_RibbonPolicyArrange _
+            AnchorWindow:=AnchorWindow, _
+            SecondWorkbook:=SecondWorkbook, _
+            SecondWindow:=SecondWindow, _
+            CallerProc:=PROC_NAME
+
+        SecondHwnd = SecondWindow.hWnd
+
+'------------------------------------------------------------------------------
+' RESTORE WITH THE HOOK ARMED
+'------------------------------------------------------------------------------
+    'Qualify the hook with this workbook, because another one is active
+        HookName = "'" & Replace(ThisWorkbook.Name, "'", "''", , , vbBinaryCompare) & _
+            "'!M_EXCEL_UI_TEST_SNAPSHOT.TST_RibbonReentryHook"
+
+        UI_InternalInjectRibbonActivationHook HookName
+
+        OK = UI_ResetExcelUIToSnapshot_WithResult( _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList, _
+            RibbonPolicy:=UI_RibbonActivateCapturedWindow)
+
+        TST_WaitUI TEST_WAIT_SECONDS
+
+    'The handler's calls changed nothing the pass restored
+        TST_AssertResultSuccess OK, FailureCount, FailureList, _
+            "RibbonReentry.Restore"
+
+        TST_AssertTrue _
+            ActualValue:=(ActiveWindow.hWnd = SecondHwnd), _
+            AssertionName:="RibbonReentry.FocusReturned"
+
+'------------------------------------------------------------------------------
+' ASSERT WHAT THE HOOK SAW
+'------------------------------------------------------------------------------
+    'The hook ran, and its clear did not empty the snapshot under the pass
+        TST_AssertTrue _
+            ActualValue:=m_ReentryHookRan, _
+            AssertionName:="RibbonReentry.HookRan"
+
+        TST_AssertBooleanEquals _
+            True, _
+            m_ReentryHadState, _
+            "RibbonReentry.ClearDeferred"
+
+    'Its capture and its restore were refused
+        TST_AssertSingleFailurePrefix _
+            Succeeded:=m_ReentryCaptureOK, _
+            FailureCount:=m_ReentryCaptureCount, _
+            FailureList:=m_ReentryCaptureList, _
+            ExpectedPrefix:="RestoreInProgress | a snapshot restore is running", _
+            AssertionName:="RibbonReentry.CaptureRefused"
+
+        TST_AssertSingleFailurePrefix _
+            Succeeded:=m_ReentryRestoreOK, _
+            FailureCount:=m_ReentryRestoreCount, _
+            FailureList:=m_ReentryRestoreList, _
+            ExpectedPrefix:="RestoreInProgress | a snapshot restore is already running", _
+            AssertionName:="RibbonReentry.RestoreRefused"
+
+'------------------------------------------------------------------------------
+' ASSERT THE RESTORED VALUE AND THE DEFERRED CLEAR
+'------------------------------------------------------------------------------
+    'The anchor shows the Ribbon it was captured with
+        AnchorWindow.Activate
+        TST_WaitUI TEST_WAIT_SECONDS
+
+        TST_AssertRibbonVisible _
+            True, _
+            "RibbonReentry.AnchorRestored"
+
+    'The clear requested by the hook took effect when the restore ended
+        TST_AssertBooleanEquals _
+            False, _
+            UI_HasExcelUIStateSnapshot, _
+            "RibbonReentry.ClearAppliedAfterRestore"
+
+'------------------------------------------------------------------------------
+' LOG PASS
+'------------------------------------------------------------------------------
+        TST_Log PROC_NAME, "PASS", _
+            "Calls from the activation point did not change the running restore"
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+    'Disarm the hook, release the snapshot and the temporary workbook, and
+    'leave the anchor's Ribbon visible
+        On Error Resume Next
+        UI_InternalInjectRibbonActivationHook vbNullString
+        UI_ClearExcelUIStateSnapshot
+        TST_SafeCloseWorkbook SecondWorkbook
+
+        If Not AnchorWindow Is Nothing Then
+            AnchorWindow.Activate
+            UI_SetExcelUI Ribbon:=UI_Show
+        End If
+        On Error GoTo 0
+
+    'Raise the captured failure after cleanup when needed
+        If HasFailure Then
+            Err.Raise FailNumber, FailSource, FailDescription
+        End If
+
+        Exit Sub
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+        HasFailure = True
+        FailNumber = Err.Number
+        FailSource = Err.Source
+        FailDescription = Err.Description
+
+        Resume SafeExit
+
+End Sub
+
+Public Sub TST_RibbonReentryHook()
+
+'
+'------------------------------------------------------------------------------
+'                CALL THE API FROM THE RIBBON ACTIVATION POINT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Clear, capture and restore through the public API from inside a running
+'   restore pass, as a caller's activation event handler could, and record
+'   what each call returned.
+'
+' WHY THIS EXISTS
+'   TST_Case_RibbonActivatePolicyGuardsReentry needs calls made at the point
+'   where the activation policy runs caller event handlers.
+'   UI_InternalInjectRibbonActivationHook runs this macro there.
+'
+' INPUTS
+'   None
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Records that it ran.
+'   - Clears the snapshot, then records whether it is still available.
+'   - Captures and restores with the structured-result API, recording each
+'     result in module state.
+'
+' ERROR POLICY
+'   - Does not handle errors. One reaches the restore pass, which reports it
+'     as a Ribbon failure, and the case then fails on its clean-result
+'     assertion.
+'
+' DEPENDENCIES
+'   - UI_ClearExcelUIStateSnapshot
+'   - UI_HasExcelUIStateSnapshot
+'   - UI_CaptureExcelUIState_WithResult
+'   - UI_ResetExcelUIToSnapshot_WithResult
+'
+' NOTES
+'   Public so that Application.Run can reach it. Only the restore pass armed
+'   by TST_Case_RibbonActivatePolicyGuardsReentry calls it.
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' CALL THE API
+'------------------------------------------------------------------------------
+    'Record that the restore pass reached the hook
+        m_ReentryHookRan = True
+
+    'A handler that clears the snapshot
+        UI_ClearExcelUIStateSnapshot
+        m_ReentryHadState = UI_HasExcelUIStateSnapshot
+
+    'A handler that captures a new snapshot
+        m_ReentryCaptureOK = UI_CaptureExcelUIState_WithResult( _
+            FailureCount:=m_ReentryCaptureCount, _
+            FailureList:=m_ReentryCaptureList)
+
+    'A handler that restores again
+        m_ReentryRestoreOK = UI_ResetExcelUIToSnapshot_WithResult( _
+            FailureCount:=m_ReentryRestoreCount, _
+            FailureList:=m_ReentryRestoreList, _
+            RibbonPolicy:=UI_RibbonActivateCapturedWindow)
 
 End Sub
 

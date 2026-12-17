@@ -1159,6 +1159,12 @@ Public Function UI_ResetExcelUIToSnapshot_WithResult( _
 '   on entry, focus stays on the captured window and nothing is reported for
 '   it.
 '
+'   An event handler that runs during the restore cannot change the snapshot
+'   being restored. A nested restore returns False with a RestoreInProgress
+'   entry, a capture returns False with a RestoreInProgress entry and keeps
+'   the snapshot, and UI_ClearExcelUIStateSnapshot takes effect when the
+'   restore ends.
+'
 ' CALLED FROM
 '   - Workbook and add-in orchestration code
 '   - M_EXCEL_UI_TEST_SNAPSHOT
@@ -1275,6 +1281,9 @@ Public Sub UI_ClearExcelUIStateSnapshot()
 '
 ' BEHAVIOR
 '   - Releases retained Window object references and clears all captured values.
+'   - Called from an event handler while a snapshot restore runs, it takes
+'     effect when that restore ends, so the restore never reads a cleared
+'     snapshot.
 '
 ' ERROR POLICY
 '   - Does not raise.
@@ -1292,8 +1301,12 @@ Public Sub UI_ClearExcelUIStateSnapshot()
 '   - M_EXCEL_UI_TEST_TITLEBAR
 '   - M_EXCEL_UI_TEST_CERTIFICATION
 '
-' UPDATED
+' HISTORY
+'   2026-12-17 - Deferred while a snapshot restore runs (#44).
 '   2026-08-18
+'
+' UPDATED
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------

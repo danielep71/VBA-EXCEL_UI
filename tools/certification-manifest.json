@@ -91,7 +91,8 @@
         "TST_Case_RibbonActivatePolicyRestoresCapturedWindow",
         "TST_Case_RibbonActivatePolicyRefusesClosedWindow",
         "TST_Case_RibbonActivatePolicyReportsEachFailure",
-        "TST_Case_RibbonPolicyLeaveUnchangedAndInvalid"
+        "TST_Case_RibbonPolicyLeaveUnchangedAndInvalid",
+        "TST_Case_RibbonActivatePolicyGuardsReentry"
       ]
     },
     {

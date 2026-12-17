@@ -14,7 +14,7 @@
 [![Modules](https://img.shields.io/badge/Production_modules-4-1f3a5f?style=for-the-badge)](INSTALLATION.md)
 [![Release](https://img.shields.io/github/v/release/danielep71/VBA-EXCEL_UI?style=for-the-badge&label=Release&color=2ea44f)](https://github.com/danielep71/VBA-EXCEL_UI/releases/latest)
 [![Excel certification](https://img.shields.io/badge/Excel_certification-6%2F6_units_PASS-2ea44f?style=for-the-badge)](#-regression-testing)
-[![Regression](https://img.shields.io/badge/Regression-67_cases_%C2%B7_70_observations-2ea44f?style=for-the-badge)](#what-the-case-inventory-covers)
+[![Regression](https://img.shields.io/badge/Regression-68_cases_%C2%B7_70_observations-2ea44f?style=for-the-badge)](#what-the-case-inventory-covers)
 [![License](https://img.shields.io/badge/License-MIT-2ea44f?style=for-the-badge)](LICENSE)
 [![OpenSSF Best Practices](https://img.shields.io/cii/level/18296?style=for-the-badge&label=OpenSSF%20Best%20Practices)](https://www.bestpractices.dev/projects/18296)
 
@@ -546,6 +546,11 @@ workbook activation events in your code twice, and it does not change
 after the title bar. When no window was active before the restore, focus stays
 on the captured window.
 
+An event handler that runs during the restore cannot change the snapshot being
+restored. A restore or capture call from the handler returns `False` with a
+`RestoreInProgress` entry, and the capture keeps the existing snapshot.
+`UI_ClearExcelUIStateSnapshot` takes effect when the restore ends.
+
 Every captured element carries a `Known` flag recording whether its value was actually readable — the Ribbon, the title bar, the three application-level properties, and each window's Headings, Workbook Tabs and Gridlines. Capture continues after an element-level failure, and restoration never writes a value that was not successfully captured. A partial capture is therefore still a usable snapshot.
 
 > [!CAUTION]
@@ -770,7 +775,7 @@ raise, with the failure in the error it carries.
 [`tools/certification-manifest.json`](tools/certification-manifest.json) is the
 release contract: the units, in the order a run executes them, and the
 mandatory cases of each, named by the procedure that runs them. Version 4 lists
-67 cases in six units. Two of them, `CertificationSelfTest` and
+68 cases in six units. Two of them, `CertificationSelfTest` and
 `OwnershipCleanupChecks`, are isolated units: each calls certification itself,
 so each runs once before the live record opens, with no certification active,
 and is recorded afterwards. Their nested runs cannot reach the accounting of the
@@ -993,10 +998,13 @@ The suite covers:
   another window and returning focus, refusing a closed captured window, and
   reporting a failed activation, a failed write and a lost entry window in
   order; the leave-unchanged policy skipping the Ribbon and an unknown policy
-  being reported (`TST_Case_RibbonActivatePolicyRestoresCapturedWindow`,
+  being reported; clear, capture and restore calls made where activation
+  handlers run leaving the running restore unchanged
+  (`TST_Case_RibbonActivatePolicyRestoresCapturedWindow`,
   `TST_Case_RibbonActivatePolicyRefusesClosedWindow`,
   `TST_Case_RibbonActivatePolicyReportsEachFailure`,
-  `TST_Case_RibbonPolicyLeaveUnchangedAndInvalid`, from v1.2.0);
+  `TST_Case_RibbonPolicyLeaveUnchangedAndInvalid`,
+  `TST_Case_RibbonActivatePolicyGuardsReentry`, from v1.2.0);
 - a failed non-client frame refresh being recorded and retried instead of
   short-circuited as a no-op;
 - failure accumulation degrading visibly instead of raising when an existing
