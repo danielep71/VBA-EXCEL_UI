@@ -212,6 +212,14 @@ Before upgrading:
   the six test modules replace it and declare the same runners, so the
   project does not compile while both are present.
 - Review newly observable diagnostics and recovery behavior even when public signatures are unchanged.
+- Declare every `FailureList` argument `As Variant`. From v1.1.3 a variable
+  that cannot take the list, such as a `String`, is left as it was and the
+  call returns `False` with one more counted failure, where v1.1.2 looped
+  ([#276](https://github.com/danielep71/VBA-EXCEL_UI/issues/276)).
+- When the readback after suppressing `ScreenUpdating` fails, the component
+  owns nothing and restores nothing, so redraw can stay off; turn it back on
+  from your own code if you need it
+  ([#26](https://github.com/danielep71/VBA-EXCEL_UI/issues/26)).
 - Never restore per-window state by collection index or reuse a stale snapshot as current authority.
 
 ### Upgrade from the legacy single-module layout
