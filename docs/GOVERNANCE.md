@@ -28,9 +28,9 @@ Repository rulesets enforce it: on `main`, and on a `release/**` branch if one
 ever exists, a pull request must pass **Repository and module checks** on an up-to-date branch with every
 review thread resolved, and is merged with a merge commit; a push to the pull
 request dismisses earlier approvals. Force-pushes and deletion are blocked, and
-`v*` tags cannot be moved or deleted. The rulesets are versioned in `.github/rulesets/`,
-and the **Ruleset drift** workflow fails daily if a live ruleset differs from
-its copy. To change a ruleset, change it in the repository settings, run
+`v*` tags cannot be moved or deleted. The rulesets are versioned in `.github/rulesets/`.
+`python3 tools/check_rulesets.py --repository danielep71/VBA-EXCEL_UI`, run
+with my own token, fails if a live ruleset differs from its copy. To change a ruleset, change it in the repository settings, run
 `python3 tools/check_rulesets.py --repository danielep71/VBA-EXCEL_UI --export`,
 and commit the result in a pull request that explains why.
 
@@ -53,12 +53,10 @@ The other settings that protect the repository are versioned in
 secret scanning, push protection, Dependabot alerts and security updates,
 private vulnerability reporting, and the GitHub Actions policy (allowed actions,
 the default `GITHUB_TOKEN` permissions, and whether Actions may approve pull
-requests). The same **Ruleset drift** workflow runs `tools/check_settings.py`,
-which reports each setting as a match, a difference or not verifiable, and
-fails only on a difference. Its token is read-only, so the security and Actions
-settings, which GitHub shows only to administrators, are reported as not
-verifiable there. I check every setting locally with my own administrator
-token:
+requests). `tools/check_settings.py` reports each setting as a match, a difference or not
+verifiable, and fails only on a difference. The security and Actions settings
+are shown only to administrators, so I check every setting with my own
+administrator token:
 
 ```text
 GITHUB_TOKEN="$(gh auth token)" python3 tools/check_settings.py --repository danielep71/VBA-EXCEL_UI --strict
@@ -117,10 +115,10 @@ without `target-branch`, so every update goes to `main`. The same check
 requires **CodeQL** to run on pushes and pull requests to `main`, and rejects
 negative (`!`) patterns in those branch lists.
 
-The actionlint release that **Workflow lint** downloads is neither an Action nor
-a Python package, so Dependabot does not update it. Update
-`ACTIONLINT_VERSION` and `ACTIONLINT_SHA256` in
-`.github/workflows/actionlint.yml` by hand, together, in one edit.
+The actionlint release that **Repository and module checks** downloads is
+neither an Action nor a Python package, so Dependabot does not update it.
+Update `ACTIONLINT_VERSION` and `ACTIONLINT_SHA256` in
+`.github/workflows/static-checks.yml` by hand, together, in one edit.
 
 ## Labels and milestones
 

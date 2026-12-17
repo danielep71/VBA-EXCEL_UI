@@ -73,7 +73,7 @@ binaries are attached to tagged GitHub Releases.
 | `tests/` | Unit tests for the tools in `tools/` |
 | `docs/` | VBA house style, governance, this page, issue and label rules, workbook synchronization, Excel certification, the scripted Excel checks, the VBA call checker, and measured Ribbon SDI behaviour |
 | `images/` | Documentation images, the only approved home for binary files |
-| `.github/` | Workflows, rulesets, repository settings, issue and pull-request templates, the label catalogue and its scripts, the Excel evidence policy (`excel-evidence-policy.json`), the Dependabot configuration (`dependabot.yml`), and the negative probe that tests the actionlint job (`actionlint/`) |
+| `.github/` | Workflows, rulesets, repository settings, issue and pull-request templates, the label catalogue and its scripts, the Excel evidence policy (`excel-evidence-policy.json`), the Dependabot configuration (`dependabot.yml`), and the negative probe that tests the actionlint step (`actionlint/`) |
 
 The root also holds `.editorconfig` (editor formatting settings),
 `.gitattributes` (line endings and which files Git treats as binary) and

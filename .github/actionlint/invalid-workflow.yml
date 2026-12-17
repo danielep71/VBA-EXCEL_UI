@@ -1,5 +1,5 @@
-# Negative probe for .github/workflows/actionlint.yml. This file is not a
-# workflow GitHub runs: it lives outside .github/workflows/. Each error below
+# Negative probe for the actionlint step of .github/workflows/static-checks.yml.
+# This file is not a workflow GitHub runs: it lives outside .github/workflows/. Each error below
 # is one actionlint must report; the lint job fails if it reports none.
 name: Invalid workflow probe
 
