@@ -1164,7 +1164,7 @@ PIP_INSTALL_RE = re.compile(r"\bpip3?(?:\.exe)?\s(?:.*\s)?install\b")
 # A shell comment, and the operators that separate one command from the next.
 SHELL_COMMENT_RE = re.compile(r"(?:^|\s)#.*$")
 SHELL_SEPARATOR_RE = re.compile(r"&&|\|\||[;|&]")
-RUN_KEY_RE = re.compile(r"^(?P<indent> *)(?:-\s+)?run\s*:\s*(?P<value>.*)$")
+RUN_KEY_RE = re.compile(r"""^(?P<indent> *)(?:-\s+)?(?:run|"run"|'run')\s*:\s*(?P<value>.*)$""")
 
 
 def mapping(lines: list[tuple[int, str]]) -> dict[str, tuple[str, list[tuple[int, str]]]]:
@@ -1209,6 +1209,10 @@ def run_commands(text: str) -> list[tuple[int, str]]:
             continue
         value = match.group("value").strip()
         if value and value[0] not in "|>":
+            if len(value) > 1 and value[0] == value[-1] == "'":
+                value = value[1:-1].replace("''", "'")
+            elif len(value) > 1 and value[0] == value[-1] == '"':
+                value = value[1:-1]
             commands.append((index, value))
             continue
         block: list[tuple[int, str]] = []
@@ -1328,6 +1332,10 @@ WORKFLOW_CONTROL_CASES = [
      CONTROLLED_WORKFLOW.replace("  build:\n", '  "build":\n').replace("    timeout-minutes: 5\n", ""), 1),
     ("a quoted scope key is still checked",
      CONTROLLED_WORKFLOW.replace("      contents: read\n", "      'contents': write\n"), 1),
+    ("a quoted run key is still read",
+     CONTROLLED_WORKFLOW + '      - "run": pip install ruff\n', 1),
+    ("a quoted hashed run value passes",
+     CONTROLLED_WORKFLOW + "      - run: 'pip install -r a.txt --require-hashes'\n", 0),
     ("a hash flag in a comment does not count",
      CONTROLLED_WORKFLOW + "      - run: pip install ruff # --require-hashes\n", 1),
     ("a top-level write in flow form is rejected",
