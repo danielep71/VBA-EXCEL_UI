@@ -127,7 +127,8 @@ Use only the categories needed by a release.
   the policies and the re-entry guard. The `UI_InternalInjectRibbonActivationFault`
   seam arms the three activation failures, and the
   `UI_InternalInjectRibbonActivationHook` seam runs a macro where the caller's
-  activation handlers run. The case manifest is version 4, with 68 cases.
+  activation handlers run. The case manifest is version 4, with 69 cases
+  after the #348 case below.
 - `tools/Check-EXCEL_UI.ps1` has a `demo-selector-checks` step. It runs
   `Demo_Test_RunSelectorChecks`, which drives the demo actions and checks the
   elements they change, the check boxes they keep and the result they show
@@ -157,11 +158,23 @@ Use only the categories needed by a release.
 
   The demo is not part of the supported API.
 
+### 🐛 Fixed
+
+- Changing only the Scroll Bars no longer changes the Workbook Tabs
+  ([#348](https://github.com/danielep71/VBA-EXCEL_UI/issues/348)). Excel
+  changes `DisplayWorkbookTabs` when `DisplayScrollBars` changes, so
+  `UI_SetExcelUI(ScrollBars:=UI_Show)` showed the sheet tabs as well, and
+  `UI_Hide` hid them, although `WorkbookTabs` was `UI_LeaveUnchanged`.
+  `UI_SetExcelUI`, `UI_SetExcelUI_WithResult` and snapshot restore now write
+  back the Workbook Tabs each window had; a failed write back is reported as
+  `WorkbookTabs [<window>]`. The RegressionPack case
+  `TST_Case_ScrollBarsKeepWorkbookTabs` covers both directions.
+
 ### 🔗 Compatibility
 
 | Question | Answer |
 |---|---|
-| Existing VBA calls affected | None: `RibbonPolicy` is optional and trailing, and its default is the v1.1.3 behavior |
+| Existing VBA calls affected | None need editing: `RibbonPolicy` is optional and trailing, and its default is the v1.1.3 behavior. A call that changes only the Scroll Bars no longer changes the Workbook Tabs (#348) |
 | Supported API contract | Minor: `UIRibbonRestorePolicy` is new, and both restore calls gain the optional `RibbonPolicy` |
 | Workbook migration required | Replace all four production modules together; no caller-code edit |
 
