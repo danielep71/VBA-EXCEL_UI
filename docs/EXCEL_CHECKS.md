@@ -192,9 +192,9 @@ dismiss dialogs.
 
 **Attended runs.** Without `-Unattended` nothing changes: the instances follow
 the Trust Center macro setting, and the script asks as the section on
-attended runs above describes. I keep certification
-attended unless you give the switch: `tools\Certify-EXCEL_UI.cmd` and both
-scripts ask unless you pass `-Unattended`.
+attended runs above describes. Both launchers, `tools\Check-EXCEL_UI.cmd` and
+`tools\Certify-EXCEL_UI.cmd`, pass `-Unattended` themselves; the two scripts
+ask unless you pass it.
 
 ## 🔁 What it does
 

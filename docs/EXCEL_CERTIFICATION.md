@@ -50,9 +50,9 @@ git status
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Certify-EXCEL_UI.ps1
 ```
 
-or double-click `tools\Certify-EXCEL_UI.cmd`, which runs the same script and
-keeps the window open at the end. To run without any prompt, add `-Unattended`
-to either command; the launcher then skips its final pause. See
+or double-click `tools\Certify-EXCEL_UI.cmd`, which runs the same script with
+`-Unattended`, so it needs no click and no key press, and closes its window at
+the end. The script itself asks unless you add `-Unattended`. See
 [Running unattended](#-running-unattended).
 
 | Parameter | Effect |
@@ -66,8 +66,8 @@ to either command; the launcher then skips its final pause. See
 ## 🤖 Running unattended
 
 With `-Unattended` a run needs no key press and no click, from the start to the
-final `RESULT:` line. I keep it opt-in: without the switch the script asks, as
-the steps below describe, and `tools\Certify-EXCEL_UI.cmd` never adds it.
+final `RESULT:` line. `tools\Certify-EXCEL_UI.cmd` always adds it; without the
+switch the script asks, as the steps below describe.
 
 - The script sets `Application.AutomationSecurity` to
   `msoAutomationSecurityLow` on the Excel instance it starts, before that
@@ -89,7 +89,8 @@ the steps below describe, and `tools\Certify-EXCEL_UI.cmd` never adds it.
   rejects as busy (up to 60 seconds per call) still applies, and a modal
   message that Excel shows can hold a call until someone closes it.
 
-To certify attended, run the script without `-Unattended`.
+To certify attended, run `tools\Certify-EXCEL_UI.ps1` from a PowerShell prompt
+without `-Unattended`.
 
 ## 🔁 What it does
 

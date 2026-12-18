@@ -470,9 +470,9 @@ On Windows, the workbook tools shorten that step:
   `msoAutomationSecurityLow` on the Excel instances the scripts start and on
   no other, never writes the Trust Center, the registry or a Trusted Location,
   and fails a step that waits too long instead of asking
-  ([Running unattended](docs/EXCEL_CHECKS.md#-running-unattended)). Add
-  `-Unattended` to `tools\Certify-EXCEL_UI.cmd` for the same on certification;
-  without it, certification asks you to click **Enable Content**.
+  ([Running unattended](docs/EXCEL_CHECKS.md#-running-unattended)).
+  `tools\Certify-EXCEL_UI.cmd` passes `-Unattended` too; to certify attended,
+  run `tools\Certify-EXCEL_UI.ps1` without it.
 
 The required job also runs `tools/check_vba_calls.py`, which resolves calls
 across the modules of each configuration

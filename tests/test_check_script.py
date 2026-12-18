@@ -213,27 +213,19 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(SCRIPT.read_bytes().count(b"\r\n"), SCRIPT.read_bytes().count(b"\n"))
         self.assertEqual(LAUNCHER.read_bytes().count(b"\r\n"), LAUNCHER.read_bytes().count(b"\n"))
 
-    def test_the_check_launcher_is_unattended_and_never_pauses(self) -> None:
-        text = read(LAUNCHER)
-        # It passes -Unattended itself, once, even when the caller also gives it.
-        self.assertIn('set "UNATTENDED_ARG=-Unattended"', text)
-        self.assertIn('if /i "%~1"=="-Unattended" set "UNATTENDED_ARG="', text)
-        self.assertIn("shift /1", text)
-        self.assertNotRegex(text, r"(?m)^\s*(?:if [^\n]* )?pause\b")
-        self.assertEqual(text.count("powershell.exe "), 1)
-
-    def test_the_certify_launcher_pauses_unless_unattended_is_an_argument(self) -> None:
-        text = read(CERTIFY_LAUNCHER)
-        self.assertIn('-File "%SCRIPT%" %*', text)
-        # It never adds the switch: an attended run stays attended.
-        self.assertNotIn("%UNATTENDED_ARG%", text)
-        self.assertNotRegex(text, r'-File "%SCRIPT%"[^\n]*-Unattended')
-        self.assertIn('set "PAUSE_AT_END=1"', text)
-        self.assertIn('if /i "%~1"=="-Unattended" set "PAUSE_AT_END="', text)
-        self.assertIn("shift /1", text)
-        self.assertEqual(len(re.findall(r"(?m)^\s*pause\b", text)), 0)
-        self.assertEqual(len(re.findall(r"(?m)^\s*if defined PAUSE_AT_END pause$", text)), 2)
-        self.assertEqual(CERTIFY_LAUNCHER.read_bytes().count(b"\r\n"), CERTIFY_LAUNCHER.read_bytes().count(b"\n"))
+    def test_both_launchers_are_unattended_and_never_pause(self) -> None:
+        for launcher, script in ((LAUNCHER, "Check-EXCEL_UI.ps1"), (CERTIFY_LAUNCHER, "Certify-EXCEL_UI.ps1")):
+            with self.subTest(launcher.name):
+                text = read(launcher)
+                self.assertIn(f'set "SCRIPT=%~dp0{script}"', text)
+                self.assertIn('-File "%SCRIPT%" %UNATTENDED_ARG% %*', text)
+                # It passes -Unattended itself, once, even when the caller also gives it.
+                self.assertIn('set "UNATTENDED_ARG=-Unattended"', text)
+                self.assertIn('if /i "%~1"=="-Unattended" set "UNATTENDED_ARG="', text)
+                self.assertIn("shift /1", text)
+                self.assertNotRegex(text, r"(?m)^\s*(?:if [^\n]* )?pause\b")
+                self.assertEqual(text.count("powershell.exe "), 1)
+                self.assertEqual(launcher.read_bytes().count(b"\r\n"), launcher.read_bytes().count(b"\n"))
 
     def test_both_scripts_take_an_unattended_switch_and_check_forwards_it(self) -> None:
         for path in (SCRIPT, CERTIFY):
