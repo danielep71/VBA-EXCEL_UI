@@ -52,8 +52,10 @@ The other settings that protect the repository are versioned in
 `.github/repository-settings.json`: the merge methods and repository features,
 secret scanning, push protection, Dependabot alerts and security updates,
 private vulnerability reporting, and the GitHub Actions policy (allowed actions,
-the default `GITHUB_TOKEN` permissions, and whether Actions may approve pull
-requests). `tools/check_settings.py` reports each setting as a match, a difference or not
+whether every action must be pinned to a full-length commit SHA, the default
+`GITHUB_TOKEN` permissions, and whether Actions may approve pull requests). With
+SHA pinning required, GitHub itself refuses a workflow that names an action by
+a tag or a branch, even where the gate's pin policy did not run. `tools/check_settings.py` reports each setting as a match, a difference or not
 verifiable, and fails only on a difference. The security and Actions settings
 are shown only to administrators, so I check every setting with my own
 administrator token:
@@ -108,10 +110,12 @@ Dependabot (`.github/dependabot.yml`) opens a weekly grouped pull request when a
 pinned Action has a newer release, and a monthly one for the hash-locked Python
 quality tools. It changes the SHA and the version comment together; review it
 with the steps in [Updating a pinned Action](#updating-a-pinned-action) before
-merging.
+merging. Each entry has a 14-day `cooldown`: a version is proposed only once it
+has been published for 14 days, so a release withdrawn soon after publication
+is never offered. Security updates are not delayed.
 
 The gate's **branch coverage** check requires exactly one entry per ecosystem,
-without `target-branch`, so every update goes to `main`. The same check
+without `target-branch` and with a cooldown, so every update goes to `main`. The same check
 requires **CodeQL** to run on pushes and pull requests to `main`, and rejects
 negative (`!`) patterns in those branch lists.
 

@@ -76,8 +76,6 @@
 /.mutation-scratch export-ignore
 /MUTANT_*.bas export-ignore
 /CONTROL_*.bas export-ignore
-/commit-msg.txt export-ignore
-/msg-p2fix.txt export-ignore
 /wiki export-ignore
 
 

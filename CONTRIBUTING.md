@@ -166,8 +166,8 @@ Create throwaway mutants and local control output only in the repository-root
 Do not place mutants beside `src/` or authoritative test fixtures. Do not add
 broad `*.bas`, `*mutant*`, `*control*` or evidence-directory ignore rules.
 
-Legacy root-only `MUTANT_*.bas`, `CONTROL_*.bas`, `commit-msg.txt`,
-`msg-p2fix.txt` and `wiki/` are also ignored and excluded from source archives.
+Legacy root-only `MUTANT_*.bas`, `CONTROL_*.bas` and `wiki/` are also ignored
+and excluded from source archives.
 These narrow rules do not hide similarly named nested source or fixtures. Put
 new mutation work in `/.mutation-scratch/` and new message files / Wiki clones
 outside the repository. Inspect `git status --short` and stage explicit paths.

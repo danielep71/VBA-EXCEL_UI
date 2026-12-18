@@ -9,6 +9,10 @@
 #   lint and type-check the gate in CI. The gate itself uses only the standard
 #   library and has nothing to update. A tool upgrade can add findings.
 #
+# Each entry waits 14 days after a version is published before it proposes it
+# (cooldown), so a version withdrawn soon after its release is never offered.
+# Security updates are not delayed.
+#
 # Releases are prepared on main, so each ecosystem has one entry, which
 # updates main. The "branch coverage" check in tools/check_repo.py requires
 # exactly that.
@@ -21,6 +25,8 @@ updates:
       day: monday
       time: "05:23"
       timezone: Europe/Rome
+    cooldown:
+      default-days: 14
     groups:
       github-actions:
         patterns:
@@ -37,6 +43,8 @@ updates:
     directory: /tools
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 14
     groups:
       python-quality-tools:
         patterns:
