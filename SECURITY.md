@@ -475,6 +475,15 @@ tag pushes so the tagged SHA receives its own repository check. A pin still
 requires human verification against the upstream release when it is updated;
 immutability does not prove that the selected upstream commit is trustworthy.
 
+The same tool also checks the other controls of every workflow:
+- every job has a `timeout-minutes`;
+- every workflow has a concurrency group;
+- the top-level `permissions` are `{}` or read-only;
+- a job gets a write scope only when `WORKFLOW_WRITES` in `tools/check_repo.py` lists that scope for that job;
+- every `pip install` uses `--require-hashes`.
+
+A change that drops one of these controls fails the required check.
+
 ---
 
 <a id="safe-use"></a>
