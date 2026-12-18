@@ -380,6 +380,63 @@ class CompareExportTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("export folder not found", out_buffer.getvalue())
 
+    def demo_workbook(self, drawing: str = "", vml: str = "") -> Path:
+        """A demo export bound to a stand-in .xlsm whose drawings hold the
+        given shape and Forms-control XML."""
+        path = self.books / "EXCEL_UI_DEMO.xlsm"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("xl/vbaProject.bin", b"vba project")
+            archive.writestr("xl/drawings/drawing1.xml", f"<xdr:wsDr>{drawing}</xdr:wsDr>")
+            if vml:
+                archive.writestr("xl/drawings/vmlDrawing1.vml", f"<xml>{vml}</xml>")
+        self.export("demo")
+        self.write_manifest(path)
+        return path
+
+    def run_macros(self, workbook: Path) -> tuple[int, str]:
+        return self.run_tool("demo", "--workbook", str(workbook), "--macros")
+
+    def test_bindings_to_public_parameterless_subs_pass(self) -> None:
+        workbook = self.demo_workbook(
+            '<xdr:sp macro="[0]!Demo_ShowSelectedUI"/><xdr:sp macro=""/>'
+            '<xdr:sp macro="&apos;EXCEL_UI_DEMO.xlsm&apos;!M_EXCEL_UI_DEMO.Demo_HideSelectedUI"/>',
+            "<x:FmlaMacro>[0]!Demo_CreateDemoSheet</x:FmlaMacro>")
+        code, out = self.run_macros(workbook)
+        self.assertEqual(code, 0, out)
+        self.assertIn("Macros:    3 OnAction binding(s) checked, 0 finding(s)", out)
+        self.assertIn("binding=VERIFIED; macros=3", out)
+
+    def test_binding_that_no_public_parameterless_sub_answers_fails(self) -> None:
+        for reference in ("[0]!Demo_Missing", "[0]!Demo_Test_RunLogged", "[0]!DEMO_Btn_Macro",
+                          "[0]!M_DEMO_BUILDER.Demo_ShowSelectedUI"):
+            with self.subTest(reference=reference):
+                self.clear()
+                code, out = self.run_macros(self.demo_workbook(f'<xdr:sp macro="{reference}"/>'))
+                self.assertEqual(code, 1, out)
+                self.assertIn(f"xl/drawings/drawing1.xml: OnAction '{reference}' does not name", out)
+
+    def test_workbook_without_bindings_fails(self) -> None:
+        code, out = self.run_macros(self.demo_workbook('<xdr:sp macro=""/>'))
+        self.assertEqual(code, 1, out)
+        self.assertIn("no OnAction binding found", out)
+
+    def test_auto_run_procedure_fails(self) -> None:
+        workbook = self.demo_workbook('<xdr:sp macro="[0]!Demo_ShowSelectedUI"/>')
+        expected = tool.expected_components(ROOT, "HEAD", "demo")
+        key = "m_excel_ui_demo"
+        name, component = expected[key]
+        expected[key] = (name, tool.Component(component.name, component.attributes,
+                                              component.body + ("Public Sub Auto_Open()", "End Sub")))
+        count, findings = tool.macro_findings(workbook, expected)
+        self.assertEqual(count, 1)
+        self.assertEqual(findings, ["demo/M_EXCEL_UI_DEMO.bas declares Auto_Open, which Excel runs by itself"])
+
+    def test_macros_needs_a_workbook(self) -> None:
+        self.export("demo")
+        code, out = self.run_tool("demo", "--macros")
+        self.assertEqual(code, 2, out)
+        self.assertIn("--macros needs --workbook", out)
+
     def test_userform_export_header_is_parsed(self) -> None:
         raw = ("VERSION 5.00\r\n"
                "Begin {C62A69F0-16DC-11CE-9E98-00AA00574A4F} UF_Picker \r\n"

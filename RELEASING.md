@@ -262,9 +262,39 @@ Planned outputs:
 
 The source archives need no manual step: the workflow builds them from the
 pushed tag with `git archive`, so the `export-ignore` rules in `.gitattributes`
-apply. A workbook is built by hand, as below.
+apply.
 
-For each artifact:
+The demo workbook is built on Windows with Excel by one command, from a clean
+checkout of the tag:
+
+```powershell
+git checkout vX.Y.Z
+.\tools\Build-EXCEL_UI-Demo.cmd
+```
+
+It needs no key press and no click. It names the workbook
+`EXCEL_UI_DEMO_vX.Y.Z.xlsm`, builds it with `Sync-EXCEL_UI-VBA.ps1 -Mode Demo
+-NewWorkbook`, compiles it, runs `Demo_CreateDemoSheet` and saves it. Then it
+checks the saved file:
+
+- the exported VBA matches the source of the tag, and every document module
+  holds nothing but `Option Explicit` (`compare_vba_export.py --mode demo`);
+- every `OnAction` saved in the workbook names a public parameterless `Sub` of
+  the demo configuration, and no module holds an `Auto_Open` procedure
+  (`--macros`);
+- a cold open with macros enabled runs no macro, shows the demo sheet with the
+  check boxes and the LAST RESULT text it was saved with, and leaves the file
+  byte for byte unchanged.
+
+The workbook, `<workbook>.sha256`, `build.json` and `build.log` are written to
+a new folder next to the checkout, and the script prints the `--asset`
+argument for section 11. Record the file name and SHA-256 in the evidence
+record. Publish only a workbook whose build ended with `RESULT: PASS`; on a
+commit without a `vX.Y.Z` tag the workbook is named after the commit and is
+not a release asset. Never edit or save the workbook after the build: open it
+to look, and close it without saving.
+
+Any other workbook is built by hand. For each such artifact:
 
 1. Start from a clean build location.
 2. Use only candidate-controlled inputs.

@@ -25,6 +25,14 @@ UNVERIFIED for an export without a manifest or a run without --workbook. A
 manifest is a record, not a signature: it binds an export to a workbook, but
 it does not attest who made either.
 
+With --macros, which needs --workbook, the tool also reads the macro names
+that the workbook's drawings bind to shapes and Forms controls (their
+OnAction). Each must name a Public parameterless Sub of the configuration at
+that commit, and no module may hold an Auto_Open, Auto_Close, Auto_Activate
+or Auto_Deactivate procedure: such a workbook would run code the moment it is
+opened. A workbook without any binding fails, since the check would then
+prove nothing.
+
 Exit status: 0 when the export matches and the binding did not fail, 1 when
 it does not, 2 for an error in the arguments or the input.
 """
@@ -34,6 +42,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import hashlib
+import html
 import json
 import re
 import subprocess
@@ -42,6 +51,8 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+import vba_api
 
 MANIFEST = "tools/vba-projects.json"
 MODES = ("production", "development", "demo")
@@ -66,6 +77,14 @@ CLASS_HEADER = re.compile(r"^(VERSION \d+\.\d+( CLASS)?|(?i:begin)(\s.*)?|(?i:en
 # The only line a document module may hold: the VBE adds it to every new
 # module when "Require Variable Declaration" is on.
 EMPTY_DOCUMENT_LINE = re.compile(r"^\s*(option\s+explicit\s*)?$", re.IGNORECASE)
+# Where a saved workbook keeps the OnAction of its controls: the macro
+# attribute of a shape in a drawing part, and the x:FmlaMacro element of a
+# Forms control in a VML part.
+DRAWINGS = "xl/drawings/"
+SHAPE_MACRO = re.compile(r'\bmacro="([^"]*)"')
+CONTROL_MACRO = re.compile(r"<x:FmlaMacro>([^<]*)</x:FmlaMacro>")
+# Procedures Excel runs by itself when a workbook opens, closes or switches.
+AUTO_RUN = ("auto_open", "auto_close", "auto_activate", "auto_deactivate")
 
 
 @dataclass(frozen=True)
@@ -346,6 +365,66 @@ def check_binding(folder: Path, workbook: Path | None) -> tuple[str, list[str], 
     return ("VERIFIED" if workbook is not None else "UNVERIFIED"), [], notes
 
 
+@dataclass(frozen=True)
+class MacroBinding:
+    part: str
+    reference: str
+
+
+def workbook_bindings(workbook: Path) -> list[MacroBinding]:
+    """The macro references the workbook's drawings hold, in part order."""
+    found: list[MacroBinding] = []
+    try:
+        with zipfile.ZipFile(workbook) as archive:
+            for part in sorted(archive.namelist()):
+                if not part.startswith(DRAWINGS):
+                    continue
+                pattern = SHAPE_MACRO if part.endswith(".xml") else CONTROL_MACRO if part.endswith(".vml") else None
+                if pattern is None:
+                    continue
+                text = archive.read(part).decode("utf-8", errors="replace")
+                found += [MacroBinding(part, reference) for reference in
+                          (html.unescape(match.group(1)).strip() for match in pattern.finditer(text)) if reference]
+    except (zipfile.BadZipFile, OSError) as error:
+        raise ValueError(f"{workbook.name}: cannot read its drawings ({error})") from error
+    return found
+
+
+def macro_target(reference: str) -> tuple[str | None, str]:
+    """The module, when named, and the procedure of an OnAction reference.
+
+    Excel qualifies a saved reference with the workbook, as [0]!Name or
+    'Book.xlsm'!Name, and a reference may name the module as Module.Name."""
+    name = reference.rsplit("!", 1)[-1]
+    module, _, procedure = name.rpartition(".")
+    return (module or None), procedure
+
+
+def macro_findings(workbook: Path, expected: dict[str, tuple[str, Component]]) -> tuple[int, list[str]]:
+    """The number of OnAction bindings and what is wrong with them, plus any
+    procedure Excel would run by itself."""
+    macros: dict[str, set[str]] = {}
+    findings: list[str] = []
+    for path, component in expected.values():
+        for declaration in vba_api.declarations_of_text("\n".join(component.body)):
+            if declaration.kind not in ("Sub", "Function"):
+                continue
+            if declaration.name.lower() in AUTO_RUN:
+                findings.append(f"{path} declares {declaration.name}, which Excel runs by itself")
+            if declaration.kind == "Sub" and declaration.text.replace(" ", "").endswith(declaration.name + "()"):
+                macros.setdefault(declaration.name.lower(), set()).add(component.name.lower())
+    bindings = workbook_bindings(workbook)
+    if not bindings:
+        findings.append(f"{workbook.name}: no OnAction binding found in {DRAWINGS}")
+    for binding in bindings:
+        module, procedure = macro_target(binding.reference)
+        modules = macros.get(procedure.lower(), set())
+        if not modules or (module is not None and module.lower() not in modules):
+            findings.append(f"{binding.part}: OnAction {binding.reference!r} does not name a Public "
+                            "parameterless Sub of this configuration")
+    return len(bindings), findings
+
+
 def binding_note(binding: str, folder: Path, workbook: Path | None) -> str:
     if binding == "VERIFIED":
         return f"{EXPORT_MANIFEST} records this workbook and every exported file"
@@ -365,6 +444,8 @@ def parse_arguments(arguments: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--commit", default="HEAD", help="commit the workbook was synchronized from (default: HEAD)")
     parser.add_argument("--workbook", type=Path,
                         help="the .xlsm the export was made from, checked against export-manifest.json")
+    parser.add_argument("--macros", action="store_true",
+                        help="also check the OnAction bindings of --workbook and refuse auto-run procedures")
     return parser.parse_args(arguments)
 
 
@@ -376,10 +457,14 @@ def main(arguments: list[str] | None = None) -> int:
             raise ValueError(f"export folder not found: {options.export}")
         if options.workbook is not None and not options.workbook.is_file():
             raise ValueError(f"workbook not found: {options.workbook}")
+        if options.macros and options.workbook is None:
+            raise ValueError("--macros needs --workbook")
         expected = expected_components(options.root, sha, options.mode)
         exported = exported_components(options.export)
         findings, recased = compare(expected, exported)
         binding, binding_findings, binding_notes = check_binding(options.export, options.workbook)
+        macro_count, macro_problems = (macro_findings(options.workbook, expected)
+                                       if options.macros and options.workbook is not None else (0, []))
     except ValueError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
@@ -395,11 +480,14 @@ def main(arguments: list[str] | None = None) -> int:
     print(f"Binding:   {binding} - {binding_note(binding, options.export, options.workbook)}")
     for note in binding_notes:
         print(f"  NOTE {note}")
-    for finding in findings + binding_findings:
+    if options.macros:
+        print(f"Macros:    {macro_count} OnAction binding(s) checked, {len(macro_problems)} finding(s)")
+    for finding in findings + binding_findings + macro_problems:
         print(f"  FAIL {finding}")
-    passed = not findings and binding != "FAIL"
+    passed = not findings and binding != "FAIL" and not macro_problems
     print(f"RESULT={'PASS' if passed else 'FAIL'}; modules={len(expected)}; "
-          f"differences={len(findings)}; binding={binding}")
+          f"differences={len(findings)}; binding={binding}"
+          + (f"; macros={macro_count}" if options.macros else ""))
     return 0 if passed else 1
 
 

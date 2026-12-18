@@ -133,6 +133,17 @@ Use only the categories needed by a release.
   `Demo_Test_RunSelectorChecks`, which drives the demo actions and checks the
   elements they change, the check boxes they keep and the result they show
   ([#22](https://github.com/danielep71/VBA-EXCEL_UI/issues/22)).
+- `tools\Build-EXCEL_UI-Demo.cmd` builds the demo workbook of the checked-out
+  commit with one command and no prompt
+  ([#345](https://github.com/danielep71/VBA-EXCEL_UI/issues/345)). It creates
+  the demo sheet, saves the workbook and checks the saved file: the VBA matches
+  the source, document modules hold only `Option Explicit`, every `OnAction`
+  names a public parameterless `Sub`, and a cold open runs no macro and keeps
+  the saved check boxes. It writes the workbook's SHA-256 for the release
+  evidence and `verify-published --asset`.
+- `tools/compare_vba_export.py --macros` checks the `OnAction` bindings saved
+  in a workbook and refuses `Auto_Open` and the other procedures Excel runs by
+  itself.
 
 ### 🔧 Changed
 

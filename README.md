@@ -1068,14 +1068,16 @@ attached asset. The most recent is `EXCEL_UI_DEMO_v1.1.2.xlsm` on
 > [!NOTE]
 > The published workbooks predate the demo sheet described above, and their
 > control wiring does not match it. Until a release carries a workbook built
-> from this source, build one with `tools\Sync-EXCEL_UI-VBA.ps1 -Mode Demo
-> -NewWorkbook`, as [CONTRIBUTING.md](CONTRIBUTING.md) shows. The examples in
-> this document remain the reference for the API.
+> from this source, build one on Windows with `tools\Build-EXCEL_UI-Demo.cmd`
+> from a clean checkout: it builds the workbook, creates the demo sheet and
+> checks the saved file, as [RELEASING.md](RELEASING.md) describes. The
+> examples in this document remain the reference for the API.
 
 From v1.1.3, the Release workflow attaches the source archives
 `VBA-EXCEL_UI-X.Y.Z.zip` and `VBA-EXCEL_UI-X.Y.Z.tar.gz` and their
-`SHA256SUMS` to each new release. A workbook is built by hand, attached
-afterwards and declared to `tools/release.py verify-published` with `--asset`.
+`SHA256SUMS` to each new release. The demo workbook is built with
+`tools\Build-EXCEL_UI-Demo.cmd`, attached afterwards and declared to
+`tools/release.py verify-published` with `--asset`.
 [RELEASING.md](RELEASING.md) gives the steps for both.
 
 Users who want a ready-to-run workbook should obtain it from the repository's **Releases** page rather than from the source tree.

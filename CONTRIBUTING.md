@@ -457,6 +457,8 @@ On Windows, the workbook tools shorten that step:
   `tools/vba-projects.json` into a workbook ([docs/WORKBOOK_SYNC.md](docs/WORKBOOK_SYNC.md));
 - `tools\Export-EXCEL_UI-VBA.ps1` and `tools/compare_vba_export.py` check that a
   workbook holds exactly the VBA of a commit;
+- `tools\Build-EXCEL_UI-Demo.cmd` builds the demo workbook of the checked-out
+  commit, checks the saved file and writes its SHA-256 ([RELEASING.md](RELEASING.md));
 - `tools\Certify-EXCEL_UI.cmd` builds, compiles and certifies a development
   workbook from the checked-out commit and writes an evidence folder that
   `tools/check_excel_evidence.py` validates
