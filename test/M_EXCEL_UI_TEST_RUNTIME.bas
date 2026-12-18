@@ -94,6 +94,7 @@ Option Private Module
 '   1.1.3
 '
 ' HISTORY
+'   2026-12-17 - Added TST_Case_ScrollBarsKeepWorkbookTabs (#348).
 '   2026-12-14 - TST_Case_FailureAccumulatorDegradesSafely asserts
 '                that the truncation marker is written in place into a
 '                Variant() list (#277).
@@ -600,6 +601,115 @@ Public Sub TST_Case_NoOpLeaveUnchanged(ByVal IncludeTitleBarTests As Boolean)
 ' LOG PASS
 '------------------------------------------------------------------------------
         TST_Log "TST_Case_NoOpLeaveUnchanged", "PASS", "No-op behavior behaved as expected"
+
+End Sub
+
+Public Sub TST_Case_ScrollBarsKeepWorkbookTabs()
+
+'
+'------------------------------------------------------------------------------
+'               VERIFY SCROLL BARS LEAVE THE WORKBOOK TABS ALONE
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Verify that changing only the Scroll Bars leaves the Workbook Tabs of every
+'   window as they were, in both directions
+'
+' WHY THIS EXISTS
+'   Excel changes DisplayWorkbookTabs when DisplayScrollBars changes. Before
+'   #348, UI_SetExcelUI(ScrollBars:=UI_Show) showed the sheet tabs too, and
+'   UI_Hide hid them, although WorkbookTabs was UI_LeaveUnchanged
+'
+' INPUTS
+'   None
+'
+' RETURNS
+'   Nothing
+'
+' BEHAVIOR
+'   - Hides the Scroll Bars and the Workbook Tabs, then shows only the Scroll
+'     Bars and asserts the tabs are still hidden in every window.
+'   - Shows both, then hides only the Scroll Bars and asserts the tabs are
+'     still visible in every window.
+'   - Asserts each call reported no failure.
+'
+' ERROR POLICY
+'   - Raises on assertion failure
+'   - Has no handler and no cleanup: the failure reaches the caller unchanged
+'
+' DEPENDENCIES
+'   - UI_SetExcelUI
+'   - UI_SetExcelUI_WithResult
+'   - TST_WaitUI
+'   - TST_AssertResultSuccess
+'   - TST_AssertApplicationProperty
+'   - TST_AssertAllWindowsProperty
+'   - TST_Log
+'
+' NOTES
+'   Changes the managed UI state of the host and does not restore it; the
+'   pack that runs the case restores its entry state afterwards.
+'
+' UPDATED
+'   2026-12-17
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    'The value is deliberate: it stays the bare procedure name, without the module prefix
+    Const PROC_NAME As String = "TST_Case_ScrollBarsKeepWorkbookTabs"
+
+    Dim Succeeded       As Boolean  'Result of the call under test
+    Dim FailureCount    As Long     'Failures it reported
+    Dim FailureList     As Variant  'Their list
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+        TST_Log PROC_NAME, "START", "Validating that the Scroll Bars leave the Workbook Tabs alone"
+
+'------------------------------------------------------------------------------
+' SHOW ONLY THE SCROLL BARS
+'------------------------------------------------------------------------------
+    'Hide both, so Excel would show the tabs with the Scroll Bars
+        UI_SetExcelUI ScrollBars:=UI_Hide, WorkbookTabs:=UI_Hide
+        TST_WaitUI TEST_WAIT_SECONDS
+
+    'Show only the Scroll Bars
+        Succeeded = UI_SetExcelUI_WithResult( _
+            ScrollBars:=UI_Show, _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList)
+        TST_WaitUI TEST_WAIT_SECONDS
+
+    'The Scroll Bars are visible and every window keeps its hidden tabs
+        TST_AssertResultSuccess Succeeded, FailureCount, FailureList, "ScrollBarsShow.Result"
+        TST_AssertApplicationProperty True, "DisplayScrollBars", "ScrollBarsShow.ScrollBars"
+        TST_AssertAllWindowsProperty False, "DisplayWorkbookTabs", "ScrollBarsShow.WorkbookTabs"
+
+'------------------------------------------------------------------------------
+' HIDE ONLY THE SCROLL BARS
+'------------------------------------------------------------------------------
+    'Show both, so Excel would hide the tabs with the Scroll Bars
+        UI_SetExcelUI ScrollBars:=UI_Show, WorkbookTabs:=UI_Show
+        TST_WaitUI TEST_WAIT_SECONDS
+
+    'Hide only the Scroll Bars
+        Succeeded = UI_SetExcelUI_WithResult( _
+            ScrollBars:=UI_Hide, _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList)
+        TST_WaitUI TEST_WAIT_SECONDS
+
+    'The Scroll Bars are hidden and every window keeps its visible tabs
+        TST_AssertResultSuccess Succeeded, FailureCount, FailureList, "ScrollBarsHide.Result"
+        TST_AssertApplicationProperty False, "DisplayScrollBars", "ScrollBarsHide.ScrollBars"
+        TST_AssertAllWindowsProperty True, "DisplayWorkbookTabs", "ScrollBarsHide.WorkbookTabs"
+
+'------------------------------------------------------------------------------
+' LOG PASS
+'------------------------------------------------------------------------------
+        TST_Log PROC_NAME, "PASS", "The Scroll Bars left the Workbook Tabs alone"
 
 End Sub
 

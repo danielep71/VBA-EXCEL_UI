@@ -190,6 +190,8 @@ Option Private Module
 '   1.1.3
 '
 ' HISTORY
+'   2026-12-17 - Restoring the Scroll Bars keeps each window's Workbook Tabs
+'                (#348).
 '   2026-12-17 - Restore takes a Ribbon policy: refuse an inactive captured
 '                window, activate it and return focus, or leave the Ribbon
 '                unchanged. Added the UI_InternalInjectRibbonActivationFault
@@ -793,7 +795,8 @@ Public Function UI_SnapshotRestoreCore( _
 '   - Resolves each captured Window by retained object identity.
 '   - Restores state only to matching, still-usable windows.
 '   - Leaves newly opened windows unchanged, because nothing was captured for
-'     them.
+'     them. The Scroll Bars write keeps the Workbook Tabs of every window,
+'     which Excel changes with it (#348).
 '   - Records failures in deterministic restoration order.
 '   - Preserves ScreenUpdating through a quiet-update scope.
 '   - Retains the snapshot afterwards so it can be replayed.
@@ -813,6 +816,7 @@ Public Function UI_SnapshotRestoreCore( _
 '   - UI_RuntimeEndQuietUpdate
 '   - UI_RuntimeTrySetRibbonVisibleIfNeeded
 '   - UI_RuntimeTrySetBooleanPropertyIfNeeded
+'   - UI_RuntimeSetScrollBarsKeepingTabs
 '   - UI_RuntimeBuildErrorText
 '   - UI_SnapshotTryResolveTitleBarFrame
 '   - UI_TrySetTitleBarVisibleForHwndIfNeeded
@@ -834,6 +838,8 @@ Public Function UI_SnapshotRestoreCore( _
 '   - M_EXCEL_UI
 '
 ' HISTORY
+'   2026-12-17 - The Scroll Bars write keeps each window's Workbook Tabs
+'                (#348).
 '   2026-12-17 - Takes RibbonPolicy and consumes the Ribbon activation fault
 '                seam (#44). Holds a restore guard against re-entry from
 '                event handlers.
@@ -1034,18 +1040,12 @@ Public Function UI_SnapshotRestoreCore( _
             End If
         End If
 
-    'Restore the scroll bars only when their captured value is meaningful
+    'Restore the scroll bars only when their captured value is meaningful;
+    'Excel would change the Workbook Tabs with them
         If m_SnapshotScrollBarsKnown Then
-            If Not UI_RuntimeTrySetBooleanPropertyIfNeeded( _
-                Target:=Application, _
-                PropertyName:="DisplayScrollBars", _
-                NewValue:=m_SnapshotScrollBarsVisible, _
-                FailMsg:=Msg) Then
-
-                UI_RuntimeHandleFailure _
-                    ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
-                    CaptureFailureList, "ScrollBars", Msg
-            End If
+            UI_RuntimeSetScrollBarsKeepingTabs _
+                ProcName, m_SnapshotScrollBarsVisible, LogFailures, _
+                Succeeded, FailureCount, FailureList, CaptureFailureList
         End If
 
     'Restore the formula bar only when its captured value is meaningful

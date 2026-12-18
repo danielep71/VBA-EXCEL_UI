@@ -329,7 +329,7 @@ replaced that case, so the manifest carries
 | --- | --- | --- |
 | `CertificationSelfTest` | isolated | `Test_EXCEL_UI_RunCertificationSelfTest` |
 | `OwnershipCleanupChecks` | isolated | `Test_EXCEL_UI_RunOwnershipCleanupChecks` |
-| `RegressionPack` | live | the 46 cases of `TST_RunRegressionPack` |
+| `RegressionPack` | live | the 47 cases of `TST_RunRegressionPack` |
 | `SnapshotIdentity` | live | `Test_EXCEL_UI_RunSnapshotIdentity` |
 | `TitleBarSdiIdentity` | live | the eleven cases of `Test_EXCEL_UI_RunTitleBarSdiIdentity` |
 | `AchievedStateVerification` | live | the eight cases of `Test_EXCEL_UI_RunAchievedStateVerification` |

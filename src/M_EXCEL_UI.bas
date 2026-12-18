@@ -153,6 +153,9 @@ Option Private Module
 '   1.1.3
 '
 ' HISTORY
+'   2026-12-17 - Changing the Scroll Bars no longer changes the Workbook Tabs
+'                of any window, in UI_SetExcelUI and in snapshot restore
+'                (#348).
 '   2026-12-17 - Snapshot restore takes an optional UIRibbonRestorePolicy:
 '                refuse an inactive captured window (the default), activate
 '                it and return focus, or leave the Ribbon unchanged (#44).
@@ -1376,6 +1379,8 @@ Private Function UI_ApplyExcelUIState( _
 '   - Records an invalid value as a failure and skips only that element, so one
 '     bad argument does not discard the rest of the request.
 '   - Skips UI_LeaveUnchanged values without reading or writing them.
+'   - A Scroll Bars write keeps each window's Workbook Tabs, which Excel
+'     changes with it (#348).
 '   - Avoids no-op writes wherever the current state can be read.
 '   - Applies window-level state to all Excel windows, the active window, or
 '     all windows belonging to the active workbook.
@@ -1390,6 +1395,7 @@ Private Function UI_ApplyExcelUIState( _
 '
 ' DEPENDENCIES
 '   - UI_ApplyWindowLevelState
+'   - UI_RuntimeSetScrollBarsKeepingTabs
 '   - UI_IsValidVisibility
 '   - UI_IsValidTargetScope
 '   - UI_VisibilityToBoolean
@@ -1406,7 +1412,7 @@ Private Function UI_ApplyExcelUIState( _
 '   - UI_SetExcelUI_WithResult
 '
 ' UPDATED
-'   2026-08-18
+'   2026-12-17
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -1574,17 +1580,11 @@ Private Function UI_ApplyExcelUIState( _
             End If
         End If
 
-    'Apply the Scroll Bars state
+    'Apply the Scroll Bars state; Excel would change the Workbook Tabs with it
         If ValidScrollBars And ScrollBars <> UI_LeaveUnchanged Then
-            ShowFlag = UI_VisibilityToBoolean(ScrollBars)
-
-            If Not UI_RuntimeTrySetBooleanPropertyIfNeeded( _
-                Application, "DisplayScrollBars", ShowFlag, Msg) Then
-
-                UI_RuntimeHandleFailure _
-                    ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
-                    CaptureFailureList, "ScrollBars", Msg
-            End If
+            UI_RuntimeSetScrollBarsKeepingTabs _
+                ProcName, UI_VisibilityToBoolean(ScrollBars), LogFailures, _
+                Succeeded, FailureCount, FailureList, CaptureFailureList
         End If
 
     'Apply the Formula Bar state

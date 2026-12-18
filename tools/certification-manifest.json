@@ -26,6 +26,7 @@
         "TST_Case_SelectiveHide",
         "TST_Case_SelectiveShow",
         "TST_Case_NoOpLeaveUnchanged",
+        "TST_Case_ScrollBarsKeepWorkbookTabs",
         "TST_Case_WithResult_AllSuccess",
         "TST_Case_WithResult_NoOpSuccess",
         "TST_Case_WithResult_SuccessWithoutFailureList",
