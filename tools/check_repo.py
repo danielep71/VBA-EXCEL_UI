@@ -1212,8 +1212,9 @@ def run_commands(text: str) -> list[tuple[int, str]]:
             if len(value) > 1 and value[0] == value[-1] == "'":
                 value = value[1:-1].replace("''", "'")
             elif len(value) > 1 and value[0] == value[-1] == '"':
-                value = value[1:-1]
-            commands.append((index, value))
+                value = re.sub(r"\\(.)", lambda escape: {"n": "\n", "t": "\t"}.get(escape[1], escape[1]),
+                               value[1:-1])
+            commands += [(index, line) for line in value.split("\n") if line.strip()]
             continue
         block: list[tuple[int, str]] = []
         while index < len(raw) and (not raw[index].strip() or
@@ -1241,6 +1242,8 @@ def shell_commands(command: str) -> list[list[str]]:
     """The words of each simple command of a shell line, quoting and
     comments resolved. A line the lexer cannot read is one command of
     whitespace-separated words, so the check still sees it."""
+    if "\n" in command:
+        return [words for line in command.split("\n") for words in shell_commands(line)]
     lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     try:
@@ -1275,7 +1278,13 @@ def workflow_control_findings(rel: str, text: str) -> list[str]:
         findings.append(f"{rel}: no top-level permissions; set permissions: {{}} or a read-only block")
     elif permission_writes(*top["permissions"]):
         findings.append(f"{rel}: the top-level permissions grant write; grant it to the job that needs it")
-    for job, (_, body) in mapping(top.get("jobs", ("", []))[1]).items():
+    jobs_value, jobs_body = top.get("jobs", ("", []))
+    if jobs_value:
+        findings.append(f"{rel}: jobs is written in flow form; write it as a block so the gate can read it")
+    for job, (job_value, body) in mapping(jobs_body).items():
+        if job_value:
+            findings.append(f"{rel}: job {job} is written in flow form; write it as a block so the gate can read it")
+            continue
         keys = mapping(body)
         if "timeout-minutes" not in keys:
             findings.append(f"{rel}: job {job} has no timeout-minutes")
@@ -1369,6 +1378,14 @@ WORKFLOW_CONTROL_CASES = [
     ("a job flow mapping across lines is rejected",
      CONTROLLED_WORKFLOW.replace("    permissions:\n      contents: read\n",
                                  "    permissions: {\n      contents: write }\n"), 1),
+    ("an escaped newline in a quoted run value separates commands",
+     CONTROLLED_WORKFLOW + '      - run: "pip install ruff\\npip install --require-hashes -r a.txt"\n', 1),
+    ("a flow-form jobs mapping is refused",
+     CONTROLLED_WORKFLOW.split("jobs:\n")[0]
+     + "jobs: {build: {runs-on: ubuntu-latest, timeout-minutes: 5, steps: [{run: echo ok}]}}\n", 1),
+    ("a flow-form job is refused",
+     CONTROLLED_WORKFLOW.split("jobs:\n")[0]
+     + "jobs:\n  build: {runs-on: ubuntu-latest, timeout-minutes: 5, steps: [{run: echo ok}]}\n", 1),
     ("a hash flag in a comment does not count",
      CONTROLLED_WORKFLOW + "      - run: pip install ruff # --require-hashes\n", 1),
     ("a top-level write in flow form is rejected",
