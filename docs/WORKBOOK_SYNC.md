@@ -11,6 +11,8 @@ commit:
 | [`Sync-EXCEL_UI-VBA-Downloads.cmd`](../tools/Sync-EXCEL_UI-VBA-Downloads.cmd) | Drag-and-drop launcher that imports modules from a folder, `Downloads` by default |
 | [`Export-EXCEL_UI-VBA.ps1`](../tools/Export-EXCEL_UI-VBA.ps1) | Exports every VBA component of a workbook, with a manifest of SHA-256 digests |
 | [`compare_vba_export.py`](../tools/compare_vba_export.py) | Compares an export with the source of one commit |
+| [`Build-EXCEL_UI-Demo.ps1`](../tools/Build-EXCEL_UI-Demo.ps1) | Builds the demo workbook of the checked-out commit, checks the saved file and writes its SHA-256 |
+| [`Build-EXCEL_UI-Demo.cmd`](../tools/Build-EXCEL_UI-Demo.cmd) | Launcher for the demo build; it needs no key press and no click |
 | [`vba-projects.json`](../tools/vba-projects.json) | The module set of each configuration |
 
 The scripts change VBA code only. Compiling the workbook and running
@@ -254,6 +256,21 @@ exported files against `export-manifest.json`:
 
 A manifest is a record, not a signature: it ties an export to one workbook
 file, but it does not attest who made either.
+
+**Macro bindings.** With `--macros`, which needs `--workbook`, the tool also
+reads the `OnAction` of every shape and Forms control the workbook's drawings
+hold. Each must name a public parameterless `Sub` of the configuration at the
+commit, optionally with its module. A workbook qualifier must be `[0]!`, which
+Excel saves for the workbook itself, or the workbook's own file name; a
+binding to another workbook fails. A module that declares `Auto_Open`,
+`Auto_Close`, `Auto_Activate` or `Auto_Deactivate`, which Excel runs by
+itself, fails the check whatever the procedure's visibility, and so does a
+workbook without any binding. The `Macros:` line gives
+the number of bindings checked, and the last line adds `macros=<count>`.
+
+`tools\Build-EXCEL_UI-Demo.cmd` runs the export and the comparison with
+`--mode demo --macros` on the demo workbook it builds; RELEASING.md describes
+the whole build.
 
 ## Limits
 
