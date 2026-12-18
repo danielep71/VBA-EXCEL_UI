@@ -150,7 +150,10 @@ Use only the categories needed by a release.
   - a concurrency group;
   - read-only top-level permissions;
   - write scopes only for the jobs `WORKFLOW_WRITES` lists;
-  - `--require-hashes` on every `pip install`.
+  - `--require-hashes` on every line that runs `pip install`.
+
+  A `jobs` mapping or a job written in flow form is refused, because the gate
+  reads block YAML only.
 
   The Release workflow gets a concurrency group per tag, so two runs for one tag
   never publish side by side.

@@ -480,7 +480,8 @@ The same tool also checks the other controls of every workflow:
 - every workflow has a concurrency group;
 - the top-level `permissions` are `{}` or read-only;
 - a job gets a write scope only when `WORKFLOW_WRITES` in `tools/check_repo.py` lists that scope for that job;
-- every `pip install` uses `--require-hashes`.
+- every line that runs `pip install` carries `--require-hashes`, once per install;
+- `jobs`, each job and any multi-line `permissions` mapping are written in block form, which the check can read.
 
 A change that drops one of these controls fails the required check.
 

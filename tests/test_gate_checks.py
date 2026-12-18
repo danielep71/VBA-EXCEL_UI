@@ -805,8 +805,8 @@ class WorkflowControlsSelfTest(GateTestCase):
         self.assertPasses()
 
     def test_fails_when_any_pip_install_counts_as_hashed(self) -> None:
-        with patch.object(check_repo, "PIP_NAMES", frozenset()):
-            self.assertFails("an unhashed folded pip install is rejected")
+        with patch.object(check_repo, "PIP_INSTALL_RE", re.compile(r"(?!)")):
+            self.assertFails("an install without the flag on its line is rejected")
 
 
 class BranchCoverage(GateTestCase):

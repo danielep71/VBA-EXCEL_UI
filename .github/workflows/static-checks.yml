@@ -99,8 +99,8 @@ jobs:
       # instead of executing.
       - name: Install the hash-locked Python quality tools
         run: >-
-          python3 -m pip install --disable-pip-version-check
-          --require-hashes --only-binary=:all:
+          python3 -m pip install --require-hashes --disable-pip-version-check
+          --only-binary=:all:
           -r tools/requirements-quality-ci.txt
 
       # tools/verify.py holds the one list of static checks: the gate, the

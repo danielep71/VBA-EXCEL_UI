@@ -494,8 +494,9 @@ interpreter is reported before it reaches your machine.
 The required job also lints every workflow with a checksum-verified actionlint
 release, after proving that it rejects `.github/actionlint/invalid-workflow.yml`.
 The gate itself requires a timeout on every job and a concurrency group and
-read-only default permissions in every workflow. It also refuses an unhashed
-`pip install`. A job that needs a write scope must be listed in
+read-only default permissions in every workflow. It also refuses a
+`pip install` line without `--require-hashes` on that same line. A job that
+needs a write scope must be listed in
 `WORKFLOW_WRITES` in `tools/check_repo.py`.
 
 Other workflows run alongside the gate and are not required checks:

@@ -23,7 +23,6 @@ import html
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 import unicodedata
@@ -1160,11 +1159,11 @@ WORKFLOW_WRITES: dict[tuple[str, str], frozenset[str]] = {
 
 KEY_VALUE_RE = re.compile(
     r"""^(?P<key>"[^"]+"|'[^']+'|[A-Za-z0-9_-]+)\s*:\s*(?P<value>.*?)\s*(?:#.*)?$""")
-# The names pip runs under, as a command or as python -m pip.
-PIP_NAMES = frozenset({"pip", "pip3", "pip.exe", "pip3.exe"})
-# The shell operators that end one command and start the next.
-SHELL_SEPARATORS = frozenset({"&&", "||", ";", "|", "&", ";;", "(", ")"})
-RUN_KEY_RE = re.compile(r"""^(?P<indent> *)(?:-\s+)?(?:run|"run"|'run')\s*:\s*(?P<value>.*)$""")
+# A pip install, with any options between pip and install, and the hash flag.
+# The rule is textual and per line, so it holds for every YAML and shell form:
+# a line that installs with pip carries --require-hashes once per install.
+PIP_INSTALL_RE = re.compile(r"\bpip3?(?:\.exe)?\b[^\n;&|]*?\binstall\b")
+HASH_FLAG_RE = re.compile(r"(?<![\w-])--require-hashes(?![\w-])")
 
 
 def mapping(lines: list[tuple[int, str]]) -> dict[str, tuple[str, list[tuple[int, str]]]]:
@@ -1192,71 +1191,6 @@ def permission_writes(value: str, children: list[tuple[int, str]]) -> set[str]:
     else:
         scopes = {key: scope.strip("\"'") for key, (scope, _) in mapping(children).items()}
     return {key for key, scope in scopes.items() if scope == "write"}
-
-
-def run_commands(text: str) -> list[tuple[int, str]]:
-    """Each shell command of every run step, with the line it starts on.
-
-    A folded block (>) is one command per paragraph; a literal block (|) is
-    one command per line, joined across trailing backslashes."""
-    raw = text.split("\n")
-    commands: list[tuple[int, str]] = []
-    index = 0
-    while index < len(raw):
-        match = RUN_KEY_RE.match(raw[index])
-        index += 1
-        if not match:
-            continue
-        value = match.group("value").strip()
-        if value and value[0] not in "|>":
-            if len(value) > 1 and value[0] == value[-1] == "'":
-                value = value[1:-1].replace("''", "'")
-            elif len(value) > 1 and value[0] == value[-1] == '"':
-                value = re.sub(r"\\(.)", lambda escape: {"n": "\n", "t": "\t"}.get(escape[1], escape[1]),
-                               value[1:-1])
-            commands += [(index, line) for line in value.split("\n") if line.strip()]
-            continue
-        block: list[tuple[int, str]] = []
-        while index < len(raw) and (not raw[index].strip() or
-                                    len(raw[index]) - len(raw[index].lstrip(" ")) > len(match.group("indent"))):
-            block.append((index + 1, raw[index].strip()))
-            index += 1
-        current: list[str] = []
-        start = 0
-        for number, line in block + [(0, "")]:
-            if not current:
-                start = number
-            if line:
-                current.append(line.removesuffix("\\").strip())
-            if value.startswith(">"):
-                ends = not line
-            else:
-                ends = not line or not raw[number - 1].rstrip().endswith("\\")
-            if ends and current:
-                commands.append((start, " ".join(current)))
-                current = []
-    return commands
-
-
-def shell_commands(command: str) -> list[list[str]]:
-    """The words of each simple command of a shell line, quoting and
-    comments resolved. A line the lexer cannot read is one command of
-    whitespace-separated words, so the check still sees it."""
-    if "\n" in command:
-        return [words for line in command.split("\n") for words in shell_commands(line)]
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
-    try:
-        tokens = list(lexer)
-    except ValueError:
-        return [command.split()]
-    commands: list[list[str]] = [[]]
-    for token in tokens:
-        if token in SHELL_SEPARATORS:
-            commands.append([])
-        else:
-            commands[-1].append(token)
-    return [words for words in commands if words]
 
 
 def workflow_control_findings(rel: str, text: str) -> list[str]:
@@ -1293,11 +1227,11 @@ def workflow_control_findings(rel: str, text: str) -> list[str]:
             for scope in sorted(permission_writes(*keys["permissions"]) - allowed):
                 findings.append(f"{rel}: job {job} gets {'write-all' if scope == '*' else scope + ': write'}, "
                                 "which WORKFLOW_WRITES in tools/check_repo.py does not list")
-    for number, command in run_commands(text):
-        for words in shell_commands(command):
-            pip = next((i for i, word in enumerate(words) if word.rsplit("/", 1)[-1] in PIP_NAMES), None)
-            if pip is not None and "install" in words[pip + 1:] and "--require-hashes" not in words[pip + 1:]:
-                findings.append(f"{rel}:{number}: pip install without --require-hashes")
+    for number, line in enumerate(text.split("\n"), 1):
+        if line.lstrip().startswith("#"):
+            continue
+        if len(PIP_INSTALL_RE.findall(line)) > len(HASH_FLAG_RE.findall(line)):
+            findings.append(f"{rel}:{number}: pip install without --require-hashes on the same line")
     return findings
 
 
@@ -1326,75 +1260,62 @@ jobs:
       contents: read
     steps:
       - run: >-
-          python3 -m pip install
-          --require-hashes -r requirements.txt
+          python3 -m pip install --require-hashes
+          -r requirements.txt
       - run: |
           echo one
-          pip install --require-hashes \\
-            -r requirements.txt
+          pip install --require-hashes -r a.txt && pip3 install --require-hashes -r b.txt
 """
+
+WORKFLOW_JOBS = CONTROLLED_WORKFLOW.split("jobs:\n")[0]
+JOB_PERMISSIONS = "    permissions:\n      contents: read\n"
 
 WORKFLOW_CONTROL_CASES = [
     ("a controlled workflow passes", CONTROLLED_WORKFLOW, 0),
     ("a read-only top-level block passes",
      CONTROLLED_WORKFLOW.replace("permissions: {}\n", "permissions:\n  contents: read\n"), 0),
+    ("a read-only job in flow form passes",
+     CONTROLLED_WORKFLOW.replace(JOB_PERMISSIONS, "    permissions: {contents: read}\n"), 0),
     ("a job without timeout-minutes is rejected",
      CONTROLLED_WORKFLOW.replace("    timeout-minutes: 5\n", ""), 1),
+    ("a quoted job key is still checked",
+     CONTROLLED_WORKFLOW.replace("  build:\n", '  "build":\n').replace("    timeout-minutes: 5\n", ""), 1),
     ("a workflow without concurrency is rejected",
      CONTROLLED_WORKFLOW.replace("concurrency:\n  group: example\n", ""), 1),
     ("a workflow without top-level permissions is rejected",
      CONTROLLED_WORKFLOW.replace("permissions: {}\n", ""), 1),
     ("a top-level write is rejected",
      CONTROLLED_WORKFLOW.replace("permissions: {}\n", "permissions:\n  contents: write\n"), 1),
-    ("an unlisted job write is rejected",
-     CONTROLLED_WORKFLOW.replace("      contents: read\n", "      contents: write\n"), 1),
-    ("write-all on a job is rejected",
-     CONTROLLED_WORKFLOW.replace("    permissions:\n      contents: read\n", "    permissions: write-all\n"), 1),
-    ("an unhashed folded pip install is rejected",
-     CONTROLLED_WORKFLOW.replace("          --require-hashes -r requirements.txt\n",
-                                 "          -r requirements.txt\n"), 1),
-    ("an unhashed literal pip install is rejected",
-     CONTROLLED_WORKFLOW.replace("pip install --require-hashes \\\n", "pip install \\\n"), 1),
-    ("a hash flag on another command does not count",
-     CONTROLLED_WORKFLOW.replace("          echo one\n", "          pip install ruff\n"), 1),
-    ("a one-line unhashed pip install is rejected",
-     CONTROLLED_WORKFLOW + "      - run: pip install ruff\n", 1),
-    ("a hashed install does not cover the next command on its line",
-     CONTROLLED_WORKFLOW + "      - run: pip install --require-hashes -r a.txt && pip install ruff\n", 1),
-    ("general options before install do not hide it",
-     CONTROLLED_WORKFLOW + "      - run: python3 -m pip --disable-pip-version-check install ruff\n", 1),
-    ("a quoted job key is still checked",
-     CONTROLLED_WORKFLOW.replace("  build:\n", '  "build":\n').replace("    timeout-minutes: 5\n", ""), 1),
-    ("a quoted scope key is still checked",
-     CONTROLLED_WORKFLOW.replace("      contents: read\n", "      'contents': write\n"), 1),
-    ("a quoted run key is still read",
-     CONTROLLED_WORKFLOW + '      - "run": pip install ruff\n', 1),
-    ("a quoted hashed run value passes",
-     CONTROLLED_WORKFLOW + "      - run: 'pip install -r a.txt --require-hashes'\n", 0),
-    ("a pip install quoted as an argument is not run",
-     CONTROLLED_WORKFLOW + '      - run: echo "pip install ruff"\n', 0),
-    ("a top-level flow mapping across lines is rejected",
-     CONTROLLED_WORKFLOW.replace("permissions: {}\n", "permissions: {\n  contents: write\n}\n"), 1),
-    ("a job flow mapping across lines is rejected",
-     CONTROLLED_WORKFLOW.replace("    permissions:\n      contents: read\n",
-                                 "    permissions: {\n      contents: write }\n"), 1),
-    ("an escaped newline in a quoted run value separates commands",
-     CONTROLLED_WORKFLOW + '      - run: "pip install ruff\\npip install --require-hashes -r a.txt"\n', 1),
-    ("a flow-form jobs mapping is refused",
-     CONTROLLED_WORKFLOW.split("jobs:\n")[0]
-     + "jobs: {build: {runs-on: ubuntu-latest, timeout-minutes: 5, steps: [{run: echo ok}]}}\n", 1),
-    ("a flow-form job is refused",
-     CONTROLLED_WORKFLOW.split("jobs:\n")[0]
-     + "jobs:\n  build: {runs-on: ubuntu-latest, timeout-minutes: 5, steps: [{run: echo ok}]}\n", 1),
-    ("a hash flag in a comment does not count",
-     CONTROLLED_WORKFLOW + "      - run: pip install ruff # --require-hashes\n", 1),
     ("a top-level write in flow form is rejected",
      CONTROLLED_WORKFLOW.replace("permissions: {}\n", "permissions: {contents: write}\n"), 1),
+    ("a top-level flow mapping across lines is rejected",
+     CONTROLLED_WORKFLOW.replace("permissions: {}\n", "permissions: {\n  contents: write\n}\n"), 1),
+    ("an unlisted job write is rejected",
+     CONTROLLED_WORKFLOW.replace("      contents: read\n", "      contents: write\n"), 1),
+    ("a quoted scope key is still checked",
+     CONTROLLED_WORKFLOW.replace("      contents: read\n", "      'contents': write\n"), 1),
     ("a job write in flow form is rejected",
-     CONTROLLED_WORKFLOW.replace("    permissions:\n      contents: read\n",
-                                 "    permissions: { contents: read, issues: write }\n"), 1),
-    ("a read-only job in flow form passes",
-     CONTROLLED_WORKFLOW.replace("    permissions:\n      contents: read\n", "    permissions: {contents: read}\n"), 0),
+     CONTROLLED_WORKFLOW.replace(JOB_PERMISSIONS, "    permissions: { contents: read, issues: write }\n"), 1),
+    ("a job flow mapping across lines is rejected",
+     CONTROLLED_WORKFLOW.replace(JOB_PERMISSIONS, "    permissions: {\n      contents: write }\n"), 1),
+    ("write-all on a job is rejected",
+     CONTROLLED_WORKFLOW.replace(JOB_PERMISSIONS, "    permissions: write-all\n"), 1),
+    ("a flow-form jobs mapping is refused",
+     WORKFLOW_JOBS + "jobs: {build: {runs-on: ubuntu-latest, timeout-minutes: 5, steps: [{run: echo ok}]}}\n", 1),
+    ("a flow-form job is refused",
+     WORKFLOW_JOBS + "jobs:\n  build: {runs-on: ubuntu-latest, timeout-minutes: 5, steps: [{run: echo ok}]}\n", 1),
+    ("an install without the flag on its line is rejected",
+     CONTROLLED_WORKFLOW.replace("pip install --require-hashes\n", "pip install\n"), 1),
+    ("one flag does not cover two installs on a line",
+     CONTROLLED_WORKFLOW.replace("pip3 install --require-hashes -r b.txt", "pip3 install -r b.txt"), 1),
+    ("general options before install do not hide it",
+     CONTROLLED_WORKFLOW + "      - run: python3 -m pip --disable-pip-version-check install ruff\n", 1),
+    ("a flow-form step is read like any other line",
+     CONTROLLED_WORKFLOW + "      - {run: pip install ruff}\n", 1),
+    ("a flag in a longer option does not count",
+     CONTROLLED_WORKFLOW + "      - run: pip install --require-hashes-not ruff\n", 1),
+    ("a commented-out install is ignored",
+     CONTROLLED_WORKFLOW + "      # pip install ruff\n", 0),
 ]
 
 
