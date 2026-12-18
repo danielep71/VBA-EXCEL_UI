@@ -23,6 +23,7 @@ import html
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import unicodedata
@@ -1159,11 +1160,10 @@ WORKFLOW_WRITES: dict[tuple[str, str], frozenset[str]] = {
 
 KEY_VALUE_RE = re.compile(
     r"""^(?P<key>"[^"]+"|'[^']+'|[A-Za-z0-9_-]+)\s*:\s*(?P<value>.*?)\s*(?:#.*)?$""")
-# pip, with any general options before the subcommand, then install.
-PIP_INSTALL_RE = re.compile(r"\bpip3?(?:\.exe)?\s(?:.*\s)?install\b")
-# A shell comment, and the operators that separate one command from the next.
-SHELL_COMMENT_RE = re.compile(r"(?:^|\s)#.*$")
-SHELL_SEPARATOR_RE = re.compile(r"&&|\|\||[;|&]")
+# The names pip runs under, as a command or as python -m pip.
+PIP_NAMES = frozenset({"pip", "pip3", "pip.exe", "pip3.exe"})
+# The shell operators that end one command and start the next.
+SHELL_SEPARATORS = frozenset({"&&", "||", ";", "|", "&", ";;", "(", ")"})
 RUN_KEY_RE = re.compile(r"""^(?P<indent> *)(?:-\s+)?(?:run|"run"|'run')\s*:\s*(?P<value>.*)$""")
 
 
@@ -1237,6 +1237,25 @@ def run_commands(text: str) -> list[tuple[int, str]]:
     return commands
 
 
+def shell_commands(command: str) -> list[list[str]]:
+    """The words of each simple command of a shell line, quoting and
+    comments resolved. A line the lexer cannot read is one command of
+    whitespace-separated words, so the check still sees it."""
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        return [command.split()]
+    commands: list[list[str]] = [[]]
+    for token in tokens:
+        if token in SHELL_SEPARATORS:
+            commands.append([])
+        else:
+            commands[-1].append(token)
+    return [words for words in commands if words]
+
+
 def workflow_control_findings(rel: str, text: str) -> list[str]:
     """Return every missing timeout, concurrency group or read-only default,
     every write scope WORKFLOW_WRITES does not list, and every pip install
@@ -1244,6 +1263,12 @@ def workflow_control_findings(rel: str, text: str) -> list[str]:
     findings: list[str] = []
     name = rel.rsplit("/", 1)[-1]
     top = mapping(yaml_block_lines(text))
+    # A flow mapping across lines hides its scopes from this reader, so it is
+    # refused rather than read.
+    for number, line in enumerate(text.split("\n"), 1):
+        if re.match(r"""^\s*(?:permissions|"permissions"|'permissions')\s*:\s*\{(?!.*\})""", line):
+            findings.append(f"{rel}:{number}: permissions written as a flow mapping across lines; "
+                            "write them as a block")
     if "concurrency" not in top:
         findings.append(f"{rel}: no top-level concurrency group")
     if "permissions" not in top:
@@ -1260,8 +1285,9 @@ def workflow_control_findings(rel: str, text: str) -> list[str]:
                 findings.append(f"{rel}: job {job} gets {'write-all' if scope == '*' else scope + ': write'}, "
                                 "which WORKFLOW_WRITES in tools/check_repo.py does not list")
     for number, command in run_commands(text):
-        for part in SHELL_SEPARATOR_RE.split(SHELL_COMMENT_RE.sub("", command)):
-            if PIP_INSTALL_RE.search(part) and "--require-hashes" not in part.split():
+        for words in shell_commands(command):
+            pip = next((i for i, word in enumerate(words) if word.rsplit("/", 1)[-1] in PIP_NAMES), None)
+            if pip is not None and "install" in words[pip + 1:] and "--require-hashes" not in words[pip + 1:]:
                 findings.append(f"{rel}:{number}: pip install without --require-hashes")
     return findings
 
@@ -1336,6 +1362,13 @@ WORKFLOW_CONTROL_CASES = [
      CONTROLLED_WORKFLOW + '      - "run": pip install ruff\n', 1),
     ("a quoted hashed run value passes",
      CONTROLLED_WORKFLOW + "      - run: 'pip install -r a.txt --require-hashes'\n", 0),
+    ("a pip install quoted as an argument is not run",
+     CONTROLLED_WORKFLOW + '      - run: echo "pip install ruff"\n', 0),
+    ("a top-level flow mapping across lines is rejected",
+     CONTROLLED_WORKFLOW.replace("permissions: {}\n", "permissions: {\n  contents: write\n}\n"), 1),
+    ("a job flow mapping across lines is rejected",
+     CONTROLLED_WORKFLOW.replace("    permissions:\n      contents: read\n",
+                                 "    permissions: {\n      contents: write }\n"), 1),
     ("a hash flag in a comment does not count",
      CONTROLLED_WORKFLOW + "      - run: pip install ruff # --require-hashes\n", 1),
     ("a top-level write in flow form is rejected",
