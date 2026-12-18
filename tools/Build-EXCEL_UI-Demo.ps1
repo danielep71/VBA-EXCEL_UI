@@ -165,12 +165,13 @@ function Read-DemoState($Workbook) {
     # What the demo sheet shows, read through the object model without
     # running a macro: the active sheet, each Forms check box and the text
     # of the LAST RESULT cell.
+    # Shapes is read through the sheet on every call: returned from a script
+    # block, the COM collection would be unrolled into a zero-based array.
     $sheet = Invoke-Excel { $Workbook.Worksheets.Item($DemoSheetName) }
-    $shapes = Invoke-Excel { $sheet.Shapes }
     $boxes = [ordered]@{}
-    $count = [int](Invoke-Excel { $shapes.Count })
+    $count = [int](Invoke-Excel { $sheet.Shapes.Count })
     for ($index = 1; $index -le $count; $index++) {
-        $shape = Invoke-Excel { $shapes.Item($index) }
+        $shape = Invoke-Excel { $sheet.Shapes.Item($index) }
         if ([int](Invoke-Excel { $shape.Type }) -eq $MsoFormControl -and
             [int](Invoke-Excel { $shape.FormControlType }) -eq $XlCheckBox) {
             $boxes[[string](Invoke-Excel { $shape.Name })] = [int](Invoke-Excel { $shape.ControlFormat.Value })
@@ -184,7 +185,6 @@ function Read-DemoState($Workbook) {
         last_result  = [string](Invoke-Excel { $sheet.Range($ResultCell).Text })
     }
     Release-Com $activeSheet
-    Release-Com $shapes
     Release-Com $sheet
     if ($boxes.Count -eq 0) {
         throw "The sheet $DemoSheetName holds no check box."
