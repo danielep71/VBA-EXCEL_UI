@@ -158,8 +158,6 @@ Use only the categories needed by a release.
 
   The demo is not part of the supported API.
 
-### 🔧 Changed
-
 - `tools\Certify-EXCEL_UI.cmd` runs unattended, as `tools\Check-EXCEL_UI.cmd`
   does ([#350](https://github.com/danielep71/VBA-EXCEL_UI/issues/350)). It
   passes `-Unattended` itself and no longer pauses at the end, so a
