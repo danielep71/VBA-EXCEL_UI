@@ -129,6 +129,34 @@ Use only the categories needed by a release.
   `UI_InternalInjectRibbonActivationHook` seam runs a macro where the caller's
   activation handlers run. The case manifest is version 4, with 69 cases
   after the #348 case below.
+- `tools/Check-EXCEL_UI.ps1` has a `demo-selector-checks` step. It runs
+  `Demo_Test_RunSelectorChecks`, which drives the demo actions and checks the
+  elements they change, the check boxes they keep and the result they show
+  ([#22](https://github.com/danielep71/VBA-EXCEL_UI/issues/22)).
+
+### 🔧 Changed
+
+- The demo sheet separates what you select from what Excel shows
+  ([#22](https://github.com/danielep71/VBA-EXCEL_UI/issues/22)):
+  - The check boxes are only the selection for **SHOW SELECTED UI** and
+    **HIDE SELECTED UI**; an unchecked element is left unchanged. Only
+    **SELECT ALL**, **CLEAR ALL** and **RESET SHEET** change them. Before,
+    building the sheet, restoring and **SYNC CHECKBOXES** rewrote them from
+    the current state.
+  - A read-only **NOW** column shows the state of each element in the active
+    window. **REFRESH STATE** replaces **SYNC CHECKBOXES** and reads it
+    again.
+  - **KIOSK**, **ANALYST** and **MINIMAL** apply a complete view of all eight
+    elements and leave the check boxes alone. Before, they set a selection
+    that SHOW or HIDE could not turn into the named view.
+  - **Target scope** chooses `UIWindowTargetScope` for SHOW, HIDE and the
+    views; **Ribbon restore** chooses the `RibbonPolicy` of **RESTORE
+    STATE**, the new name of **RESET STATE**. **CLEAR SNAPSHOT** and **SHOW
+    ALL UI** are new.
+  - **LAST RESULT** shows the outcome of each action, with every failure the
+    API returned. A partial restore is shown as a failure.
+
+  The demo is not part of the supported API.
 
 ### 🔧 Changed
 
@@ -142,7 +170,8 @@ Use only the categories needed by a release.
 
 - Changing only the Scroll Bars no longer changes the Workbook Tabs
   ([#348](https://github.com/danielep71/VBA-EXCEL_UI/issues/348)). Excel
-  changes `DisplayWorkbookTabs` when `DisplayScrollBars` changes, so `UI_SetExcelUI(ScrollBars:=UI_Show)` showed the sheet tabs as well, and
+  changes `DisplayWorkbookTabs` when `DisplayScrollBars` changes, so
+  `UI_SetExcelUI(ScrollBars:=UI_Show)` showed the sheet tabs as well, and
   `UI_Hide` hid them, although `WorkbookTabs` was `UI_LeaveUnchanged`.
   `UI_SetExcelUI`, `UI_SetExcelUI_WithResult` and snapshot restore now write
   back the Workbook Tabs each window had; a failed write back is reported as

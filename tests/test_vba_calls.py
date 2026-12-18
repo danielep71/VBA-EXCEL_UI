@@ -630,13 +630,14 @@ class RepositoryTests(unittest.TestCase):
                 self.assertGreater(result["stats"].get("resolved-calls", 0), 0)
         self.assertEqual(set(report["configurations"]), {"production", "development", "demo"})
 
-    # Every button of the demo sheet: two through DEMO_Btn_Add, nine through the
-    # DEMO_Btn_Macro names of the DEMO_Btn_AddGrid specifications (#227).
+    # Every button of the demo sheet: one through DEMO_Btn_Add, thirteen through the
+    # DEMO_Btn_Macro names of the DEMO_Btn_AddGrid specifications (#227, #22).
     DEMO_BUTTON_TARGETS = {
-        "Demo_CreateDemoSheet", "Demo_SyncCheckBoxesToUI",
+        "Demo_CreateDemoSheet",
         "Demo_ShowSelectedUI", "Demo_HideSelectedUI", "Demo_SelectAllUI", "Demo_ClearAllUI",
         "Demo_PresetKiosk", "Demo_PresetAnalyst", "Demo_PresetMinimal",
-        "Demo_CaptureUIState", "Demo_ResetUIToCapturedState",
+        "Demo_CaptureUIState", "Demo_ResetUIToCapturedState", "Demo_ClearSnapshot",
+        "Demo_RefreshUIState", "Demo_ShowAllUI",
     }
 
     def test_every_demo_button_target_is_checked_in_the_demo_configuration(self) -> None:

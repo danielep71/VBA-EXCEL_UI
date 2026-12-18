@@ -247,19 +247,31 @@ cannot run because one it depends on failed is a `FAIL` that says which.
 9. **demo-create-sheet-1** and **demo-create-sheet-2.** Run
    `Demo_CreateDemoSheet` twice and record how long each run took. A run that
    raises is a `FAIL`; a run slower than `-SlowBuildSeconds` is a `WARN`.
-10. **default-printer.** Records the name, the **Work offline** setting, the
+10. **demo-selector-checks.** Runs `Demo_Test_RunSelectorChecks` through
+    `Demo_Test_RunLogged`, which writes its scenario lines and its
+    `DEMO SELECTOR CHECKS:` summary to `demo-selector-checks.log`. It drives
+    the demo actions on the demo sheet and checks that **SHOW SELECTED UI**
+    and **HIDE SELECTED UI** change only the checked elements, that no
+    action except **SELECT ALL** and **CLEAR ALL** changes the check boxes,
+    and that a restore whose captured workbook has closed shows the failure
+    and names that workbook. It reads each element through the public API,
+    not through the sheet's state column. Its baselines reach every window,
+    so on exit it puts back the elements, the Headings, Workbook Tabs and
+    Gridlines of each window that was open, the check boxes and the options
+    it found, and clears the snapshot.
+11. **default-printer.** Records the name, the **Work offline** setting, the
     status and whether it is a network printer, of the Windows default
     printer, from `Win32_Printer`. Excel lays sheets out through that
     printer's driver, so a slow or offline printer explains a slow build. The
     step is `INFO`.
-11. **demo-titlebar.** Runs the **CLEAR ALL** action, selects only the
+12. **demo-titlebar.** Runs the **CLEAR ALL** action, selects only the
     **Title bar** check box (`chkTitleBar`) of the demo sheet, runs the
     **HIDE SELECTED UI** action and then the **SHOW SELECTED UI** action, and
     reads the title bar back after each through `Demo_Test_TitleBarState`,
     which calls `UI_TryGetTitleBarVisible`. The step passes when the title
     bar reads `HIDDEN` after HIDE and `VISIBLE` after SHOW. Each read is a
     `CHECK` line in `demo-titlebar.log`.
-12. **close-demo.** Closes the demo workbook without saving and quits that
+13. **close-demo.** Closes the demo workbook without saving and quits that
     instance, as in step 5.
 
 If the run stops on an error or you cancel it, the script still closes the
@@ -277,6 +289,7 @@ Excel instances it started, without saving, and writes the summary.
 | `demo-build.log` | The output of the synchronizer. |
 | `demo-cleanup-checks.log` | The scenario lines and the summary of `Demo_Test_RunCleanupChecks`, then its verdict line. |
 | `demo-create-sheet-1.log`, `demo-create-sheet-2.log` | The start and verdict lines of each build. |
+| `demo-selector-checks.log` | The scenario lines and the summary of `Demo_Test_RunSelectorChecks`, then its verdict line. |
 | `demo-titlebar.log` | The verdict of each demo action, the `CHECK` lines of the title-bar reads, and the step's `RESULT:` line. |
 | `EXCEL_UI-demo.xlsm` | The demo workbook that ran. |
 | `development-build.log`, `EXCEL_UI-development.xlsm` | Smoke run only, in place of `certification/` and the demo files: the output of the synchronizer, and the development workbook that ran. |
@@ -313,6 +326,7 @@ PASS demo-compile: Debug > Compile VBAProject completed and is greyed out
 PASS demo-cleanup-checks: RESULT: PASS [demo-cleanup-checks.log]
 PASS demo-create-sheet-1: Demo_CreateDemoSheet took 2.4 s (threshold 10.0 s) [demo-create-sheet-1.log]
 PASS demo-create-sheet-2: Demo_CreateDemoSheet took 2.1 s (threshold 10.0 s) [demo-create-sheet-2.log]
+PASS demo-selector-checks: RESULT: PASS [demo-selector-checks.log]
 INFO default-printer: Microsoft Print to PDF; work offline False; status Idle; network False
 PASS demo-titlebar: before VISIBLE; after HIDE HIDDEN; after SHOW VISIBLE [demo-titlebar.log]
 PASS close-demo: Workbook closed without saving; Excel quit
