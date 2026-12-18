@@ -415,21 +415,35 @@ class CompareExportTests(unittest.TestCase):
                 self.assertEqual(code, 1, out)
                 self.assertIn(f"xl/drawings/drawing1.xml: OnAction '{reference}' does not name", out)
 
+    def test_binding_to_another_workbook_fails(self) -> None:
+        for reference in ("'Other.xlsm'!Demo_ShowSelectedUI", "Other.xlsm!Demo_ShowSelectedUI",
+                          "[1]!Demo_ShowSelectedUI"):
+            with self.subTest(reference=reference):
+                self.clear()
+                code, out = self.run_macros(self.demo_workbook(f'<xdr:sp macro="{reference}"/>'))
+                self.assertEqual(code, 1, out)
+                self.assertIn(f"OnAction {reference!r} names another workbook", out)
+
     def test_workbook_without_bindings_fails(self) -> None:
         code, out = self.run_macros(self.demo_workbook('<xdr:sp macro=""/>'))
         self.assertEqual(code, 1, out)
         self.assertIn("no OnAction binding found", out)
 
-    def test_auto_run_procedure_fails(self) -> None:
+    def test_auto_run_procedure_fails_whatever_its_visibility_and_case(self) -> None:
         workbook = self.demo_workbook('<xdr:sp macro="[0]!Demo_ShowSelectedUI"/>')
-        expected = tool.expected_components(ROOT, "HEAD", "demo")
-        key = "m_excel_ui_demo"
-        name, component = expected[key]
-        expected[key] = (name, tool.Component(component.name, component.attributes,
-                                              component.body + ("Public Sub Auto_Open()", "End Sub")))
-        count, findings = tool.macro_findings(workbook, expected)
-        self.assertEqual(count, 1)
-        self.assertEqual(findings, ["demo/M_EXCEL_UI_DEMO.bas declares Auto_Open, which Excel runs by itself"])
+        for declaration, name in (("Public Sub Auto_Open()", "Auto_Open"), ("Private Sub Auto_Open()", "Auto_Open"),
+                                  ("Sub auto_close()", "auto_close"),
+                                  ("public static function AUTO_ACTIVATE() As Long", "AUTO_ACTIVATE"),
+                                  ("Friend Sub Auto_Deactivate()", "Auto_Deactivate")):
+            with self.subTest(declaration=declaration):
+                expected = tool.expected_components(ROOT, "HEAD", "demo")
+                key = "m_excel_ui_demo"
+                path, component = expected[key]
+                expected[key] = (path, tool.Component(component.name, component.attributes,
+                                                      component.body + (declaration, "End Sub")))
+                count, findings = tool.macro_findings(workbook, expected)
+                self.assertEqual(count, 1)
+                self.assertEqual(findings, [f"{path} declares {name}, which Excel runs by itself"])
 
     def test_macros_needs_a_workbook(self) -> None:
         self.export("demo")

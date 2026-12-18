@@ -27,10 +27,11 @@ it does not attest who made either.
 
 With --macros, which needs --workbook, the tool also reads the macro names
 that the workbook's drawings bind to shapes and Forms controls (their
-OnAction). Each must name a Public parameterless Sub of the configuration at
-that commit, and no module may hold an Auto_Open, Auto_Close, Auto_Activate
-or Auto_Deactivate procedure: such a workbook would run code the moment it is
-opened. A workbook without any binding fails, since the check would then
+OnAction). Each must name the workbook itself, as [0]! or by its own file
+name, or no workbook, and a Public parameterless Sub of the configuration at
+that commit. No module may declare an Auto_Open, Auto_Close, Auto_Activate or
+Auto_Deactivate procedure, whatever its visibility: such a workbook would run
+code the moment it is opened. A workbook without any binding fails, since the check would then
 prove nothing.
 
 Exit status: 0 when the export matches and the binding did not fail, 1 when
@@ -83,8 +84,12 @@ EMPTY_DOCUMENT_LINE = re.compile(r"^\s*(option\s+explicit\s*)?$", re.IGNORECASE)
 DRAWINGS = "xl/drawings/"
 SHAPE_MACRO = re.compile(r'\bmacro="([^"]*)"')
 CONTROL_MACRO = re.compile(r"<x:FmlaMacro>([^<]*)</x:FmlaMacro>")
-# Procedures Excel runs by itself when a workbook opens, closes or switches.
-AUTO_RUN = ("auto_open", "auto_close", "auto_activate", "auto_deactivate")
+# A procedure Excel runs by itself when a workbook opens, closes or switches,
+# whatever its visibility and letter case.
+AUTO_RUN = re.compile(r"^\s*(?:(?:public|private|friend)\s+)?(?:static\s+)?(?:sub|function)\s+"
+                      r"(auto_open|auto_close|auto_activate|auto_deactivate)\b", re.IGNORECASE)
+# The qualifier Excel saves for a macro of the workbook itself.
+THIS_WORKBOOK = "[0]"
 
 
 @dataclass(frozen=True)
@@ -390,14 +395,25 @@ def workbook_bindings(workbook: Path) -> list[MacroBinding]:
     return found
 
 
-def macro_target(reference: str) -> tuple[str | None, str]:
-    """The module, when named, and the procedure of an OnAction reference.
+def macro_target(reference: str) -> tuple[str | None, str | None, str]:
+    """The workbook qualifier, the module and the procedure of an OnAction
+    reference; the qualifier and the module are None when it names none.
 
-    Excel qualifies a saved reference with the workbook, as [0]!Name or
-    'Book.xlsm'!Name, and a reference may name the module as Module.Name."""
-    name = reference.rsplit("!", 1)[-1]
+    Excel saves a macro of the workbook itself as [0]!Name; a reference may
+    also name a workbook, as 'Book.xlsm'!Name or Book.xlsm!Name, and a module,
+    as Module.Name."""
+    qualifier: str | None = None
+    name = reference
+    if "!" in reference:
+        qualifier, name = reference.rsplit("!", 1)
+        if len(qualifier) > 1 and qualifier[0] == qualifier[-1] == "'":
+            qualifier = qualifier[1:-1].replace("''", "'")
     module, _, procedure = name.rpartition(".")
-    return (module or None), procedure
+    return qualifier, (module or None), procedure
+
+
+def names_this_workbook(qualifier: str | None, workbook: Path) -> bool:
+    return qualifier is None or qualifier == THIS_WORKBOOK or qualifier.casefold() == workbook.name.casefold()
 
 
 def macro_findings(workbook: Path, expected: dict[str, tuple[str, Component]]) -> tuple[int, list[str]]:
@@ -406,18 +422,21 @@ def macro_findings(workbook: Path, expected: dict[str, tuple[str, Component]]) -
     macros: dict[str, set[str]] = {}
     findings: list[str] = []
     for path, component in expected.values():
+        for line in component.body:
+            auto_run = AUTO_RUN.match(line)
+            if auto_run:
+                findings.append(f"{path} declares {auto_run.group(1)}, which Excel runs by itself")
         for declaration in vba_api.declarations_of_text("\n".join(component.body)):
-            if declaration.kind not in ("Sub", "Function"):
-                continue
-            if declaration.name.lower() in AUTO_RUN:
-                findings.append(f"{path} declares {declaration.name}, which Excel runs by itself")
             if declaration.kind == "Sub" and declaration.text.replace(" ", "").endswith(declaration.name + "()"):
                 macros.setdefault(declaration.name.lower(), set()).add(component.name.lower())
     bindings = workbook_bindings(workbook)
     if not bindings:
         findings.append(f"{workbook.name}: no OnAction binding found in {DRAWINGS}")
     for binding in bindings:
-        module, procedure = macro_target(binding.reference)
+        qualifier, module, procedure = macro_target(binding.reference)
+        if not names_this_workbook(qualifier, workbook):
+            findings.append(f"{binding.part}: OnAction {binding.reference!r} names another workbook")
+            continue
         modules = macros.get(procedure.lower(), set())
         if not modules or (module is not None and module.lower() not in modules):
             findings.append(f"{binding.part}: OnAction {binding.reference!r} does not name a Public "

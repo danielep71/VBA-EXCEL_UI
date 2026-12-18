@@ -260,10 +260,12 @@ file, but it does not attest who made either.
 **Macro bindings.** With `--macros`, which needs `--workbook`, the tool also
 reads the `OnAction` of every shape and Forms control the workbook's drawings
 hold. Each must name a public parameterless `Sub` of the configuration at the
-commit; a workbook qualifier such as `[0]!` or `'Book.xlsm'!` and a module
-qualifier are accepted. A module that declares `Auto_Open`, `Auto_Close`,
-`Auto_Activate` or `Auto_Deactivate`, which Excel runs by itself, fails the
-check, and so does a workbook without any binding. The `Macros:` line gives
+commit, optionally with its module. A workbook qualifier must be `[0]!`, which
+Excel saves for the workbook itself, or the workbook's own file name; a
+binding to another workbook fails. A module that declares `Auto_Open`,
+`Auto_Close`, `Auto_Activate` or `Auto_Deactivate`, which Excel runs by
+itself, fails the check whatever the procedure's visibility, and so does a
+workbook without any binding. The `Macros:` line gives
 the number of bindings checked, and the last line adds `macros=<count>`.
 
 `tools\Build-EXCEL_UI-Demo.cmd` runs the export and the comparison with
