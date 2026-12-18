@@ -130,6 +130,14 @@ Use only the categories needed by a release.
   activation handlers run. The case manifest is version 4, with 69 cases
   after the #348 case below.
 
+### 🔧 Changed
+
+- `tools\Certify-EXCEL_UI.cmd` runs unattended, as `tools\Check-EXCEL_UI.cmd`
+  does ([#350](https://github.com/danielep71/VBA-EXCEL_UI/issues/350)). It
+  passes `-Unattended` itself and no longer pauses at the end, so a
+  certification needs no **Enable Content** click and no key press. To
+  certify attended, run `tools\Certify-EXCEL_UI.ps1` without `-Unattended`.
+
 ### 🐛 Fixed
 
 - Changing only the Scroll Bars no longer changes the Workbook Tabs
