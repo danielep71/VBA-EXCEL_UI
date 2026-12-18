@@ -771,6 +771,44 @@ class WorkflowPolicySelfTest(GateTestCase):
             self.assertFails("a version series is not an audited version")
 
 
+class WorkflowControls(GateTestCase):
+    check = "workflow controls"
+
+    def test_passes_on_the_current_tree(self) -> None:
+        self.assertPasses()
+
+    def test_fails_without_a_timeout(self) -> None:
+        self.repo.replace(WORKFLOW, "    timeout-minutes: 15\n", "", count=1)
+        self.assertFails("static-checks.yml: job static has no timeout-minutes")
+
+    def test_fails_without_a_concurrency_group(self) -> None:
+        text = self.repo.read_text(WORKFLOW)
+        block = re.search(r"^concurrency:\n(?:  .*\n)+", text, re.MULTILINE)
+        assert block is not None
+        self.repo.replace(WORKFLOW, block[0], "")
+        self.assertFails("static-checks.yml: no top-level concurrency group")
+
+    def test_fails_on_an_unlisted_write(self) -> None:
+        self.repo.replace(WORKFLOW, "    timeout-minutes: 15\n",
+                          "    timeout-minutes: 15\n    permissions:\n      contents: write\n", count=1)
+        self.assertFails("job static gets contents: write, which WORKFLOW_WRITES")
+
+    def test_fails_on_an_unhashed_pip_install(self) -> None:
+        self.repo.replace(WORKFLOW, "--require-hashes ", "")
+        self.assertFails("pip install without --require-hashes")
+
+
+class WorkflowControlsSelfTest(GateTestCase):
+    check = "workflow controls self-test"
+
+    def test_passes_on_the_current_tree(self) -> None:
+        self.assertPasses()
+
+    def test_fails_when_any_pip_install_counts_as_hashed(self) -> None:
+        with patch.object(check_repo, "PIP_INSTALL_RE", re.compile(r"(?!)")):
+            self.assertFails("an install without the flag on its line is rejected")
+
+
 class BranchCoverage(GateTestCase):
     """The branch coverage check: Dependabot and the workflows cover main."""
 

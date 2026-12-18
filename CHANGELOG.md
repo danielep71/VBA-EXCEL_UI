@@ -144,6 +144,19 @@ Use only the categories needed by a release.
 - `tools/compare_vba_export.py --macros` checks the `OnAction` bindings saved
   in a workbook and refuses `Auto_Open` and the other procedures Excel runs by
   itself.
+- The gate checks the controls of every workflow
+  ([#233](https://github.com/danielep71/VBA-EXCEL_UI/issues/233)):
+  - a `timeout-minutes` on every job;
+  - a concurrency group;
+  - read-only top-level permissions;
+  - write scopes only for the jobs `WORKFLOW_WRITES` lists;
+  - `--require-hashes` on every line that runs `pip install`.
+
+  A `jobs` mapping or a job written in flow form is refused, because the gate
+  reads block YAML only.
+
+  The Release workflow gets a concurrency group per tag, so two runs for one tag
+  never publish side by side.
 
 ### 🔧 Changed
 

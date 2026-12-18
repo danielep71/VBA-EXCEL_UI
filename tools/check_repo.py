@@ -1141,6 +1141,194 @@ def check_workflow_policy_selftest() -> None:
 
 
 # --------------------------------------------------------------------------
+# Workflow controls. A job that loses its timeout, a workflow that gains a
+# write permission or drops its concurrency group, and an unhashed pip install
+# all still run green, so the gate reads them from every workflow.
+
+# The write scopes each job needs, by workflow file and job. Any other write,
+# or write-all anywhere, is a finding: adding a scope means adding it here.
+WORKFLOW_WRITES: dict[tuple[str, str], frozenset[str]] = {
+    ("codeql.yml", "analyze-pull-request"): frozenset({"security-events"}),
+    ("codeql.yml", "analyze"): frozenset({"security-events"}),
+    ("daily-traffic.yml", "traffic"): frozenset({"contents"}),
+    ("labels-sync.yml", "reconcile"): frozenset({"issues"}),
+    ("pr-milestones.yml", "reconcile"): frozenset({"issues", "pull-requests"}),
+    ("release.yml", "publish"): frozenset({"contents"}),
+    ("scorecard.yml", "analysis"): frozenset({"security-events", "id-token"}),
+}
+
+KEY_VALUE_RE = re.compile(
+    r"""^(?P<key>"[^"]+"|'[^']+'|[A-Za-z0-9_-]+)\s*:\s*(?P<value>.*?)\s*(?:#.*)?$""")
+# A pip install, with any options between pip and install, and the hash flag.
+# The rule is textual and per line, so it holds for every YAML and shell form:
+# a line that installs with pip carries --require-hashes once per install.
+PIP_INSTALL_RE = re.compile(r"\bpip3?(?:\.exe)?\b[^\n;&|]*?\binstall\b")
+HASH_FLAG_RE = re.compile(r"(?<![\w-])--require-hashes(?![\w-])")
+
+
+def mapping(lines: list[tuple[int, str]]) -> dict[str, tuple[str, list[tuple[int, str]]]]:
+    """The keys of a block at its own indentation: inline value and children."""
+    found: dict[str, tuple[str, list[tuple[int, str]]]] = {}
+    if not lines:
+        return found
+    indent = lines[0][0]
+    for index, (ind, content) in enumerate(lines):
+        match = KEY_VALUE_RE.match(content)
+        if ind == indent and match:
+            found[match.group("key").strip("\"'")] = (match.group("value"), child_block(lines, index)[0])
+    return found
+
+
+def permission_writes(value: str, children: list[tuple[int, str]]) -> set[str]:
+    """The write scopes of a permissions value, in block or flow form
+    ({contents: write}); write-all is reported as '*'."""
+    value = value.strip()
+    if value.strip("\"'") == "write-all":
+        return {"*"}
+    if value.startswith("{"):
+        pairs = [item.split(":", 1) for item in value.strip("{} ").split(",") if ":" in item]
+        scopes = {key.strip().strip("\"'"): scope.strip().strip("\"'") for key, scope in pairs}
+    else:
+        scopes = {key: scope.strip("\"'") for key, (scope, _) in mapping(children).items()}
+    return {key for key, scope in scopes.items() if scope == "write"}
+
+
+def workflow_control_findings(rel: str, text: str) -> list[str]:
+    """Return every missing timeout, concurrency group or read-only default,
+    every write scope WORKFLOW_WRITES does not list, and every pip install
+    without --require-hashes, in one workflow file."""
+    findings: list[str] = []
+    name = rel.rsplit("/", 1)[-1]
+    top = mapping(yaml_block_lines(text))
+    # A flow mapping across lines hides its scopes from this reader, so it is
+    # refused rather than read.
+    for number, line in enumerate(text.split("\n"), 1):
+        if re.match(r"""^\s*(?:permissions|"permissions"|'permissions')\s*:\s*\{(?!.*\})""", line):
+            findings.append(f"{rel}:{number}: permissions written as a flow mapping across lines; "
+                            "write them as a block")
+    if "concurrency" not in top:
+        findings.append(f"{rel}: no top-level concurrency group")
+    if "permissions" not in top:
+        findings.append(f"{rel}: no top-level permissions; set permissions: {{}} or a read-only block")
+    elif permission_writes(*top["permissions"]):
+        findings.append(f"{rel}: the top-level permissions grant write; grant it to the job that needs it")
+    jobs_value, jobs_body = top.get("jobs", ("", []))
+    if jobs_value:
+        findings.append(f"{rel}: jobs is written in flow form; write it as a block so the gate can read it")
+    for job, (job_value, body) in mapping(jobs_body).items():
+        if job_value:
+            findings.append(f"{rel}: job {job} is written in flow form; write it as a block so the gate can read it")
+            continue
+        keys = mapping(body)
+        if "timeout-minutes" not in keys:
+            findings.append(f"{rel}: job {job} has no timeout-minutes")
+        if "permissions" in keys:
+            allowed = WORKFLOW_WRITES.get((name, job), frozenset())
+            for scope in sorted(permission_writes(*keys["permissions"]) - allowed):
+                findings.append(f"{rel}: job {job} gets {'write-all' if scope == '*' else scope + ': write'}, "
+                                "which WORKFLOW_WRITES in tools/check_repo.py does not list")
+    for number, line in enumerate(text.split("\n"), 1):
+        if line.lstrip().startswith("#"):
+            continue
+        if len(PIP_INSTALL_RE.findall(line)) > len(HASH_FLAG_RE.findall(line)):
+            findings.append(f"{rel}:{number}: pip install without --require-hashes on the same line")
+    return findings
+
+
+def check_workflow_controls() -> None:
+    tracked = git_tracked_files()
+    if tracked is None:
+        return
+    for rel in sorted(rel for rel in tracked
+                      if rel.startswith(".github/workflows/") and rel.endswith((".yml", ".yaml"))):
+        for finding in workflow_control_findings(rel, read(rel).decode("utf-8")):
+            fail("workflow-controls", finding)
+
+
+CONTROLLED_WORKFLOW = """\
+name: Example
+on:
+  push:
+permissions: {}
+concurrency:
+  group: example
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - run: >-
+          python3 -m pip install --require-hashes
+          -r requirements.txt
+      - run: |
+          echo one
+          pip install --require-hashes -r a.txt && pip3 install --require-hashes -r b.txt
+"""
+
+WORKFLOW_JOBS = CONTROLLED_WORKFLOW.split("jobs:\n")[0]
+JOB_PERMISSIONS = "    permissions:\n      contents: read\n"
+
+WORKFLOW_CONTROL_CASES = [
+    ("a controlled workflow passes", CONTROLLED_WORKFLOW, 0),
+    ("a read-only top-level block passes",
+     CONTROLLED_WORKFLOW.replace("permissions: {}\n", "permissions:\n  contents: read\n"), 0),
+    ("a read-only job in flow form passes",
+     CONTROLLED_WORKFLOW.replace(JOB_PERMISSIONS, "    permissions: {contents: read}\n"), 0),
+    ("a job without timeout-minutes is rejected",
+     CONTROLLED_WORKFLOW.replace("    timeout-minutes: 5\n", ""), 1),
+    ("a quoted job key is still checked",
+     CONTROLLED_WORKFLOW.replace("  build:\n", '  "build":\n').replace("    timeout-minutes: 5\n", ""), 1),
+    ("a workflow without concurrency is rejected",
+     CONTROLLED_WORKFLOW.replace("concurrency:\n  group: example\n", ""), 1),
+    ("a workflow without top-level permissions is rejected",
+     CONTROLLED_WORKFLOW.replace("permissions: {}\n", ""), 1),
+    ("a top-level write is rejected",
+     CONTROLLED_WORKFLOW.replace("permissions: {}\n", "permissions:\n  contents: write\n"), 1),
+    ("a top-level write in flow form is rejected",
+     CONTROLLED_WORKFLOW.replace("permissions: {}\n", "permissions: {contents: write}\n"), 1),
+    ("a top-level flow mapping across lines is rejected",
+     CONTROLLED_WORKFLOW.replace("permissions: {}\n", "permissions: {\n  contents: write\n}\n"), 1),
+    ("an unlisted job write is rejected",
+     CONTROLLED_WORKFLOW.replace("      contents: read\n", "      contents: write\n"), 1),
+    ("a quoted scope key is still checked",
+     CONTROLLED_WORKFLOW.replace("      contents: read\n", "      'contents': write\n"), 1),
+    ("a job write in flow form is rejected",
+     CONTROLLED_WORKFLOW.replace(JOB_PERMISSIONS, "    permissions: { contents: read, issues: write }\n"), 1),
+    ("a job flow mapping across lines is rejected",
+     CONTROLLED_WORKFLOW.replace(JOB_PERMISSIONS, "    permissions: {\n      contents: write }\n"), 1),
+    ("write-all on a job is rejected",
+     CONTROLLED_WORKFLOW.replace(JOB_PERMISSIONS, "    permissions: write-all\n"), 1),
+    ("a flow-form jobs mapping is refused",
+     WORKFLOW_JOBS + "jobs: {build: {runs-on: ubuntu-latest, timeout-minutes: 5, steps: [{run: echo ok}]}}\n", 1),
+    ("a flow-form job is refused",
+     WORKFLOW_JOBS + "jobs:\n  build: {runs-on: ubuntu-latest, timeout-minutes: 5, steps: [{run: echo ok}]}\n", 1),
+    ("an install without the flag on its line is rejected",
+     CONTROLLED_WORKFLOW.replace("pip install --require-hashes\n", "pip install\n"), 1),
+    ("one flag does not cover two installs on a line",
+     CONTROLLED_WORKFLOW.replace("pip3 install --require-hashes -r b.txt", "pip3 install -r b.txt"), 1),
+    ("general options before install do not hide it",
+     CONTROLLED_WORKFLOW + "      - run: python3 -m pip --disable-pip-version-check install ruff\n", 1),
+    ("a flow-form step is read like any other line",
+     CONTROLLED_WORKFLOW + "      - {run: pip install ruff}\n", 1),
+    ("a flag in a longer option does not count",
+     CONTROLLED_WORKFLOW + "      - run: pip install --require-hashes-not ruff\n", 1),
+    ("a commented-out install is ignored",
+     CONTROLLED_WORKFLOW + "      # pip install ruff\n", 0),
+]
+
+
+def check_workflow_controls_selftest() -> None:
+    """Run the workflow controls against their own fixtures."""
+    for label, text, expected in WORKFLOW_CONTROL_CASES:
+        found = workflow_control_findings(".github/workflows/fixture.yml", text)
+        if len(found) != expected:
+            fail("workflow-controls-selftest",
+                 f"{label}: expected {expected} finding(s), got {len(found)}" + (f" | {found}" if found else ""))
+
+
+# --------------------------------------------------------------------------
 # Branch coverage. Which branches Dependabot updates, CodeQL analyses and the
 # required check runs on is configured by hand, and a branch that is renamed,
 # added or forgotten loses its updates, its analysis or its evidence without
@@ -3629,6 +3817,8 @@ CHECKS: list[tuple[str, Callable[[], None]]] = [
     ("supported API declaration", check_supported_api_declaration),
     ("workflow pin policy", check_workflow_policy),
     ("workflow policy self-test", check_workflow_policy_selftest),
+    ("workflow controls", check_workflow_controls),
+    ("workflow controls self-test", check_workflow_controls_selftest),
     ("branch coverage", check_branch_coverage),
     ("branch coverage self-test", check_branch_coverage_selftest),
     ("wiki badge self-test", check_wiki_badge_selftest),
