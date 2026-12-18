@@ -1159,6 +1159,9 @@ WORKFLOW_WRITES: dict[tuple[str, str], frozenset[str]] = {
 
 KEY_VALUE_RE = re.compile(r"^(?P<key>[A-Za-z0-9_-]+)\s*:\s*(?P<value>.*?)\s*(?:#.*)?$")
 PIP_INSTALL_RE = re.compile(r"\bpip3?\s+install\b")
+# A shell comment, and the operators that separate one command from the next.
+SHELL_COMMENT_RE = re.compile(r"(?:^|\s)#.*$")
+SHELL_SEPARATOR_RE = re.compile(r"&&|\|\||[;|&]")
 RUN_KEY_RE = re.compile(r"^(?P<indent> *)(?:-\s+)?run\s*:\s*(?P<value>.*)$")
 
 
@@ -1176,10 +1179,17 @@ def mapping(lines: list[tuple[int, str]]) -> dict[str, tuple[str, list[tuple[int
 
 
 def permission_writes(value: str, children: list[tuple[int, str]]) -> set[str]:
-    """The write scopes of a permissions value; write-all is reported as '*'."""
+    """The write scopes of a permissions value, in block or flow form
+    ({contents: write}); write-all is reported as '*'."""
+    value = value.strip()
     if value.strip("\"'") == "write-all":
         return {"*"}
-    return {key for key, (scope, _) in mapping(children).items() if scope.strip("\"'") == "write"}
+    if value.startswith("{"):
+        pairs = [item.split(":", 1) for item in value.strip("{} ").split(",") if ":" in item]
+        scopes = {key.strip().strip("\"'"): scope.strip().strip("\"'") for key, scope in pairs}
+    else:
+        scopes = {key: scope.strip("\"'") for key, (scope, _) in mapping(children).items()}
+    return {key for key, scope in scopes.items() if scope == "write"}
 
 
 def run_commands(text: str) -> list[tuple[int, str]]:
@@ -1244,8 +1254,9 @@ def workflow_control_findings(rel: str, text: str) -> list[str]:
                 findings.append(f"{rel}: job {job} gets {'write-all' if scope == '*' else scope + ': write'}, "
                                 "which WORKFLOW_WRITES in tools/check_repo.py does not list")
     for number, command in run_commands(text):
-        if PIP_INSTALL_RE.search(command) and "--require-hashes" not in command:
-            findings.append(f"{rel}:{number}: pip install without --require-hashes")
+        for part in SHELL_SEPARATOR_RE.split(SHELL_COMMENT_RE.sub("", command)):
+            if PIP_INSTALL_RE.search(part) and "--require-hashes" not in part.split():
+                findings.append(f"{rel}:{number}: pip install without --require-hashes")
     return findings
 
 
@@ -1307,6 +1318,17 @@ WORKFLOW_CONTROL_CASES = [
      CONTROLLED_WORKFLOW.replace("          echo one\n", "          pip install ruff\n"), 1),
     ("a one-line unhashed pip install is rejected",
      CONTROLLED_WORKFLOW + "      - run: pip install ruff\n", 1),
+    ("a hashed install does not cover the next command on its line",
+     CONTROLLED_WORKFLOW + "      - run: pip install --require-hashes -r a.txt && pip install ruff\n", 1),
+    ("a hash flag in a comment does not count",
+     CONTROLLED_WORKFLOW + "      - run: pip install ruff # --require-hashes\n", 1),
+    ("a top-level write in flow form is rejected",
+     CONTROLLED_WORKFLOW.replace("permissions: {}\n", "permissions: {contents: write}\n"), 1),
+    ("a job write in flow form is rejected",
+     CONTROLLED_WORKFLOW.replace("    permissions:\n      contents: read\n",
+                                 "    permissions: { contents: read, issues: write }\n"), 1),
+    ("a read-only job in flow form passes",
+     CONTROLLED_WORKFLOW.replace("    permissions:\n      contents: read\n", "    permissions: {contents: read}\n"), 0),
 ]
 
 
