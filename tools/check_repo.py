@@ -1157,8 +1157,10 @@ WORKFLOW_WRITES: dict[tuple[str, str], frozenset[str]] = {
     ("scorecard.yml", "analysis"): frozenset({"security-events", "id-token"}),
 }
 
-KEY_VALUE_RE = re.compile(r"^(?P<key>[A-Za-z0-9_-]+)\s*:\s*(?P<value>.*?)\s*(?:#.*)?$")
-PIP_INSTALL_RE = re.compile(r"\bpip3?\s+install\b")
+KEY_VALUE_RE = re.compile(
+    r"""^(?P<key>"[^"]+"|'[^']+'|[A-Za-z0-9_-]+)\s*:\s*(?P<value>.*?)\s*(?:#.*)?$""")
+# pip, with any general options before the subcommand, then install.
+PIP_INSTALL_RE = re.compile(r"\bpip3?(?:\.exe)?\s(?:.*\s)?install\b")
 # A shell comment, and the operators that separate one command from the next.
 SHELL_COMMENT_RE = re.compile(r"(?:^|\s)#.*$")
 SHELL_SEPARATOR_RE = re.compile(r"&&|\|\||[;|&]")
@@ -1174,7 +1176,7 @@ def mapping(lines: list[tuple[int, str]]) -> dict[str, tuple[str, list[tuple[int
     for index, (ind, content) in enumerate(lines):
         match = KEY_VALUE_RE.match(content)
         if ind == indent and match:
-            found[match.group("key")] = (match.group("value"), child_block(lines, index)[0])
+            found[match.group("key").strip("\"'")] = (match.group("value"), child_block(lines, index)[0])
     return found
 
 
@@ -1320,6 +1322,12 @@ WORKFLOW_CONTROL_CASES = [
      CONTROLLED_WORKFLOW + "      - run: pip install ruff\n", 1),
     ("a hashed install does not cover the next command on its line",
      CONTROLLED_WORKFLOW + "      - run: pip install --require-hashes -r a.txt && pip install ruff\n", 1),
+    ("general options before install do not hide it",
+     CONTROLLED_WORKFLOW + "      - run: python3 -m pip --disable-pip-version-check install ruff\n", 1),
+    ("a quoted job key is still checked",
+     CONTROLLED_WORKFLOW.replace("  build:\n", '  "build":\n').replace("    timeout-minutes: 5\n", ""), 1),
+    ("a quoted scope key is still checked",
+     CONTROLLED_WORKFLOW.replace("      contents: read\n", "      'contents': write\n"), 1),
     ("a hash flag in a comment does not count",
      CONTROLLED_WORKFLOW + "      - run: pip install ruff # --require-hashes\n", 1),
     ("a top-level write in flow form is rejected",
