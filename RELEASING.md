@@ -392,7 +392,13 @@ It prints the head, the reviewed, certified and Wiki commits, and ends with
   severity `high` or `critical`, or any secret scanning alert. A dismissed
   alert is a recorded decision and does not block. An alert list the token
   cannot read blocks as well, so run the command with my administrator token
-  (`gh auth token`); secret scanning alerts are visible only to administrators.
+  (`gh auth token`); secret scanning alerts are visible only to administrators;
+- any other check run on the head is still running or did not conclude
+  `success`, `neutral` or `skipped`;
+- the latest completed run on `main` of CodeQL, External links, Detect
+  issue-label drift, OpenSSF Scorecard or Wiki badges did not conclude
+  `success`. These workflows also, or only, run on a schedule, so they can fail
+  without a pull request; re-run one by hand once its cause is fixed.
 
 An issue that the pull request closes (`Closes #N` in its description) does not
 block. An issue that only the published release can close, such as one whose

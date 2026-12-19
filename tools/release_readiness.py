@@ -35,16 +35,21 @@ reports NOT READY when any one no longer applies:
   severity high or critical, and no open secret scanning alert. A dismissed
   alert is a recorded decision and does not block. An alert list that cannot
   be read, because the token lacks access or the feature is off, blocks too;
+- every check: every other check run on the head must have completed as
+  success, neutral or skipped, and the latest completed run on main of each
+  workflow in MAIN_WORKFLOWS (those that also, or only, run on a schedule) must
+  have concluded success;
 - tag candidate (--tag-candidate, optional): the pull request must be merged
   into main, and the commit must be its merge commit, contain the head and
   have the same tree, so the tag names exactly the reviewed source.
 
 The tool reads the pull request, its comments, the check runs, the branch
-rules, VERSION at the head, the milestone, the open P1 issues and the open
-security alerts with the GitHub REST API, and the review threads with the GraphQL API,
-using the token in GITHUB_TOKEN. --save-snapshot writes what it read to a JSON
-file, which records the rules in force for the release evidence; --snapshot
-judges a saved file again without the network. Commits are read from the local
+rules, VERSION at the head, the milestone, the open P1 issues, the open
+security alerts and the latest workflow runs on main with the GitHub REST API,
+and the review threads with the GraphQL API, using the token in GITHUB_TOKEN.
+--save-snapshot writes what it read to a JSON file, which records the rules in
+force for the release evidence; --snapshot judges a saved file again without
+the network. Commits are read from the local
 clone, so fetch the head first. Nothing here writes to GitHub.
 
 Exit status: 0 when the pull request is ready, 1 when it is not, 2 for a usage,
@@ -71,7 +76,12 @@ import wiki_badges
 from release_evidence import DOCUMENTATION_RULE, is_documentation
 
 ROOT = Path(__file__).resolve().parents[1]
-SNAPSHOT_SCHEMA = 3
+SNAPSHOT_SCHEMA = 4
+# The workflows whose latest completed run on main counts, because they also,
+# or only, run on a schedule and can fail without a pull request.
+MAIN_WORKFLOWS = ("codeql.yml", "external-links.yml", "labels-drift.yml", "scorecard.yml",
+                  "wiki-badges.yml")
+PASSING_CONCLUSIONS = {"success", "neutral", "skipped"}
 # The three alert lists, by the name the snapshot and the findings use.
 ALERT_SOURCES = {"code scanning": "code-scanning", "Dependabot": "dependabot",
                  "secret scanning": "secret-scanning"}
@@ -278,6 +288,43 @@ def security_alerts(api: ReadinessApi, repository: str) -> dict[str, dict[str, A
     return found
 
 
+def head_check_runs(api: ReadinessApi, repository: str, sha: str) -> list[dict[str, Any]]:
+    """The latest run of every check on the commit, by name, app, status and conclusion."""
+    data = api.get_json(f"/repos/{repository}/commits/{sha}/check-runs?filter=latest&per_page={PAGE}")
+    if not isinstance(data, dict) or not isinstance(data.get("check_runs"), list):
+        raise release.ReleaseError("the check-runs endpoint did not return a check_runs list")
+    runs: list[dict[str, Any]] = data["check_runs"]
+    if int(data.get("total_count", len(runs))) > len(runs):
+        raise release.ReleaseError(f"{data.get('total_count')} check runs; refusing to judge a partial list")
+    return [{"name": run.get("name"), "app": (run.get("app") or {}).get("slug"),
+             "status": run.get("status"), "conclusion": run.get("conclusion"),
+             "url": run.get("html_url")} for run in runs]
+
+
+def main_runs(api: ReadinessApi, repository: str) -> dict[str, dict[str, Any] | None]:
+    """The latest completed run on main of each workflow in MAIN_WORKFLOWS.
+
+    The branch filter matches a branch name only, so a pull request from a fork
+    whose branch is called main would match too. Only a run of this repository
+    that a pull request did not start counts; the runs are newest first.
+    """
+    found: dict[str, dict[str, Any] | None] = {}
+    for workflow in MAIN_WORKFLOWS:
+        data = api.get_json(f"/repos/{repository}/actions/workflows/{workflow}/runs"
+                            f"?branch=main&status=completed&per_page={PAGE}")
+        runs = data.get("workflow_runs") if isinstance(data, dict) else None
+        if not isinstance(runs, list):
+            raise release.ReleaseError(f"the runs endpoint of {workflow} did not return a list")
+        eligible = [run for run in runs
+                    if not str(run.get("event") or "").startswith("pull_request")
+                    and str((run.get("head_repository") or {}).get("full_name") or "").lower()
+                    == repository.lower()]
+        found[workflow] = ({"conclusion": eligible[0].get("conclusion"), "event": eligible[0].get("event"),
+                            "created_at": eligible[0].get("created_at"), "url": eligible[0].get("html_url")}
+                           if eligible else None)
+    return found
+
+
 def snapshot(api: ReadinessApi, repository: str, number: int) -> dict[str, Any]:
     """Read everything the decision needs, as one JSON-ready document."""
     pull = api.get_json(f"/repos/{repository}/pulls/{number}")
@@ -288,6 +335,8 @@ def snapshot(api: ReadinessApi, repository: str, number: int) -> dict[str, Any]:
     p1 = [item for item in brief(paged(api, f"/repos/{repository}/issues?labels=P1&state=open"))
           if not item["pull_request"]]
     alerts = security_alerts(api, repository)
+    head_checks = head_check_runs(api, repository, head)
+    workflows = main_runs(api, repository)
     rules = api.get_json(f"/repos/{repository}/rules/branches/{urllib.parse.quote(base, safe='')}")
     comments = issue_comments(api, repository, number)
     threads = review_threads(api, repository, number)
@@ -319,6 +368,8 @@ def snapshot(api: ReadinessApi, repository: str, number: int) -> dict[str, Any]:
         "milestone": milestone,
         "p1_open": p1,
         "security_alerts": alerts,
+        "head_checks": head_checks,
+        "main_runs": workflows,
     }
 
 
@@ -427,6 +478,35 @@ def alert_findings(data: dict[str, Any]) -> list[str]:
     return findings
 
 
+def check_findings(data: dict[str, Any]) -> list[str]:
+    """A check run on the head, or a latest run on main, that did not pass."""
+    findings: list[str] = []
+    if not isinstance(data.get("head_checks"), list):
+        findings.append("the check runs on the head were not read")
+    for run in data.get("head_checks") or []:
+        name = run.get("name")
+        if name == release.REQUIRED_CHECK and run.get("app") == release.CHECK_APP:
+            continue  # judged by the required-check rule
+        if run.get("status") != "completed":
+            findings.append(f"check run {name!r} on the head is still {run.get('status')}")
+        elif run.get("conclusion") not in PASSING_CONCLUSIONS:
+            findings.append(f"check run {name!r} concluded {run.get('conclusion')} on the head "
+                            f"{run.get('url') or ''}".rstrip())
+    recorded = data.get("main_runs") or {}
+    for workflow in MAIN_WORKFLOWS:
+        if workflow not in recorded:
+            findings.append(f"the runs of {workflow} on main were not read")
+            continue
+        latest = recorded[workflow]
+        if latest is None:
+            findings.append(f"{workflow} has no completed run on main")
+        elif latest.get("conclusion") not in PASSING_CONCLUSIONS:
+            findings.append(f"the latest run of {workflow} on main ({latest.get('event')}, "
+                            f"{latest.get('created_at')}) concluded {latest.get('conclusion')} "
+                            f"{latest.get('url') or ''}".rstrip())
+    return findings
+
+
 def commit_exists(root: Path, sha: str) -> bool:
     return release.git(root, "cat-file", "-e", f"{sha}^{{commit}}").returncode == 0
 
@@ -512,6 +592,7 @@ def evaluate(root: Path, data: dict[str, Any], certified: str, tag_candidate: st
     findings += rule_findings(list(data.get("rules") or []))
     findings += issue_findings(data, allowed or set())
     findings += alert_findings(data)
+    findings += check_findings(data)
 
     identities: dict[str, str | None] = {"head": head, "reviewed": reviewed,
                                          "certified": None, "certified tree": None,

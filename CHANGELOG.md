@@ -193,6 +193,11 @@ Use only the categories needed by a release.
   critical code scanning or Dependabot alert, any open secret scanning alert,
   or an alert list it cannot read. The snapshot format is now version 3
   ([#358](https://github.com/danielep71/VBA-EXCEL_UI/issues/358)).
+- `tools/release_readiness.py` also requires every check run on the head to
+  pass, not only **Repository and module checks**, and the latest run on `main`
+  of each scheduled workflow (CodeQL, External links, label drift, Scorecard,
+  Wiki badges) to have succeeded. The snapshot format is now version 4
+  ([#359](https://github.com/danielep71/VBA-EXCEL_UI/issues/359)).
 
 ### 🔧 Changed
 
