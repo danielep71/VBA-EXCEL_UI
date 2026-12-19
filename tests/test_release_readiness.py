@@ -8,6 +8,7 @@ an unresolved thread and a stale certification.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import io
 import json
@@ -75,6 +76,8 @@ class FakeApi:
         self.paths: list[str] = []
         self.cursors: list[Any] = []
         self.pushed: str | None = None
+        self.milestone_items: list[dict[str, Any]] = []
+        self.p1: list[dict[str, Any]] = []
 
     def get_json(self, path: str) -> Any:
         self.paths.append(path)
@@ -91,6 +94,15 @@ class FakeApi:
             return {"total_count": 1, "check_runs": [check_run(sha)]}
         if path == f"/repos/{REPOSITORY}/rules/branches/main":
             return RULES
+        if path == f"/repos/{REPOSITORY}/contents/VERSION?ref={self.head}":
+            return {"encoding": "base64", "content": base64.b64encode(b"9.9.9\n").decode("ascii")}
+        if path.startswith(f"/repos/{REPOSITORY}/milestones?state=open&"):
+            return [] if not path.endswith("page=1") else [
+                {"number": 7, "title": "v9.9.9 - Next"}, {"number": 8, "title": "v9.9.10 - Later"}]
+        if path.startswith(f"/repos/{REPOSITORY}/issues?milestone=7&state=open&"):
+            return [] if not path.endswith("page=1") else self.milestone_items
+        if path.startswith(f"/repos/{REPOSITORY}/issues?labels=P1&state=open&"):
+            return [] if not path.endswith("page=1") else self.p1
         raise release.NotFound(path)
 
     def graphql(self, query: str, variables: dict[str, Any]) -> Any:
@@ -139,15 +151,49 @@ class Readiness(unittest.TestCase):
             "codex": readiness.codex_states([codex_comment(self.head)]),
             "threads": [{"resolved": True, "outdated": False, "path": "src/M_A.bas", "line": 3}],
             "check_runs": [check_run(self.head)], "rules": RULES,
+            "version": "9.9.9", "closes": [41],
+            "milestone": {"milestones": [{"number": 7, "title": "v9.9.9 - Next"}],
+                          "open_items": [{"number": 41, "title": "Release v9.9.9", "pull_request": False}]},
+            "p1_open": [],
         }
         data.update(changes)
         return data
 
     def findings(self, data: dict[str, Any], certified: str | None = None,
-                 tag_candidate: str | None = None, wiki_revision: str | None = None) -> list[str]:
+                 tag_candidate: str | None = None, wiki_revision: str | None = None,
+                 allowed: set[int] | None = None) -> list[str]:
         found, _ = readiness.evaluate(self.root, data, certified or self.certified, tag_candidate,
-                                      self.wiki, wiki_revision or self.wiki_revision)
+                                      self.wiki, wiki_revision or self.wiki_revision, allowed)
         return found
+
+    def test_open_milestone_items_block_unless_closed_or_allowed(self) -> None:
+        items = [{"number": 41, "title": "Release v9.9.9", "pull_request": False},
+                 {"number": 42, "title": "Unfinished work", "pull_request": False},
+                 {"number": 43, "title": "Attest the release", "pull_request": False},
+                 {"number": NUMBER, "title": "The release pull request", "pull_request": True}]
+        data = self.data(milestone={"milestones": [{"number": 7, "title": "v9.9.9 - Next"}], "open_items": items})
+        self.assertEqual(self.findings(data), [
+            "issue #42 is still open in milestone 'v9.9.9 - Next': Unfinished work",
+            "issue #43 is still open in milestone 'v9.9.9 - Next': Attest the release"])
+        self.assertEqual(self.findings(data, allowed={42, 43}), [])
+
+    def test_a_missing_or_ambiguous_milestone_blocks(self) -> None:
+        found = self.findings(self.data(milestone={"milestones": [], "open_items": []}))
+        self.assertEqual(found, ["no open milestone is titled v9.9.9"])
+        two = [{"number": 7, "title": "v9.9.9 - Next"}, {"number": 9, "title": "v9.9.9"}]
+        found = self.findings(self.data(milestone={"milestones": two, "open_items": []}))
+        self.assertEqual(found, ["2 open milestones match v9.9.9: 'v9.9.9 - Next', 'v9.9.9'"])
+
+    def test_closing_references_bare_or_qualified_by_this_repository(self) -> None:
+        body = (f"Closes #41, fixes {REPOSITORY}#50 and Resolves: {REPOSITORY.upper()}#51.\n"
+                "Fixes other-org/other-project#52; refs #53; prefixes#54")
+        self.assertEqual(readiness.closed_issues(body, REPOSITORY), [41, 50, 51])
+
+    def test_an_open_p1_issue_blocks_unless_the_pull_request_closes_it(self) -> None:
+        p1 = [{"number": 50, "title": "Wrong window restored", "pull_request": False}]
+        self.assertEqual(self.findings(self.data(p1_open=p1)),
+                         ["P1 issue #50 is open: Wrong window restored"])
+        self.assertEqual(self.findings(self.data(p1_open=p1, closes=[41, 50])), [])
 
     def test_ready_when_only_documentation_changed_after_certification(self) -> None:
         self.assertEqual(self.findings(self.data()), [])
@@ -285,6 +331,20 @@ class Readiness(unittest.TestCase):
                  [{"isResolved": False, "isOutdated": False, "path": "b", "line": 2,
                    "comments": {"nodes": [{"url": "u2"}]}}]]
         api = FakeApi(self.head, comments, pages)
+        api.milestone_items = [{"number": 60, "title": "Open work"},
+                               {"number": 61, "title": "A pull request", "pull_request": {}}]
+        api.p1 = [{"number": 62, "title": "Broken"}, {"number": 63, "title": "A P1 PR", "pull_request": {}}]
+        data = readiness.snapshot(api, REPOSITORY, NUMBER)
+        self.assertEqual(data["version"], "9.9.9")
+        self.assertEqual(data["milestone"]["milestones"], [{"number": 7, "title": "v9.9.9 - Next"}])
+        self.assertEqual(data["p1_open"], [{"number": 62, "title": "Broken", "pull_request": False}])
+        self.assertEqual(self.findings(data), [
+            "unresolved review thread (b:2) u2",
+            "issue #60 is still open in milestone 'v9.9.9 - Next': Open work",
+            "pull request #61 is still open in milestone 'v9.9.9 - Next': A pull request",
+            "P1 issue #62 is open: Broken"])
+        api.milestone_items, api.p1 = [], []
+        api.cursors.clear()
         data = readiness.snapshot(api, REPOSITORY, NUMBER)
         self.assertEqual(api.cursors, [None, "1"])
         self.assertEqual(len(data["codex"]), 1)
