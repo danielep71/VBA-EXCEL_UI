@@ -184,6 +184,11 @@ class Readiness(unittest.TestCase):
         found = self.findings(self.data(milestone={"milestones": two, "open_items": []}))
         self.assertEqual(found, ["2 open milestones match v9.9.9: 'v9.9.9 - Next', 'v9.9.9'"])
 
+    def test_closing_references_bare_or_qualified_by_this_repository(self) -> None:
+        body = (f"Closes #41, fixes {REPOSITORY}#50 and Resolves: {REPOSITORY.upper()}#51.\n"
+                "Fixes other-org/other-project#52; refs #53; prefixes#54")
+        self.assertEqual(readiness.closed_issues(body, REPOSITORY), [41, 50, 51])
+
     def test_an_open_p1_issue_blocks_unless_the_pull_request_closes_it(self) -> None:
         p1 = [{"number": 50, "title": "Wrong window restored", "pull_request": False}]
         self.assertEqual(self.findings(self.data(p1_open=p1)),

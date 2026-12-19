@@ -70,8 +70,10 @@ SNAPSHOT_SCHEMA = 2
 CODEX_LOGIN = "chatgpt-codex-connector[bot]"
 CODEX_STATE_RE = re.compile(r"<!--\s*codex-review-state:v1\s+(\{.*?\})\s*-->", re.DOTALL)
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-# The closing keywords GitHub recognises in a pull request description.
-CLOSES_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)\b", re.IGNORECASE)
+# The closing keywords GitHub recognises in a pull request description, with
+# a bare (#N) or repository-qualified (owner/name#N) reference.
+CLOSES_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+([\w.-]+/[\w.-]+)?#(\d+)\b",
+                       re.IGNORECASE)
 PAGE = 100
 
 THREADS_QUERY = """
@@ -197,6 +199,12 @@ def brief(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
              "pull_request": "pull_request" in item} for item in items]
 
 
+def closed_issues(body: str, repository: str) -> list[int]:
+    """The issues of this repository that a pull request description closes."""
+    return sorted({int(number) for qualifier, number in CLOSES_RE.findall(body)
+                   if not qualifier or qualifier.lower() == repository.lower()})
+
+
 def version_at(api: ReadinessApi, repository: str, sha: str) -> str:
     """VERSION at a commit, read through the contents API."""
     document = api.get_json(f"/repos/{repository}/contents/VERSION?ref={sha}")
@@ -253,7 +261,7 @@ def snapshot(api: ReadinessApi, repository: str, number: int) -> dict[str, Any]:
         "check_runs": runs,
         "rules": rules,
         "version": version,
-        "closes": sorted({int(n) for n in CLOSES_RE.findall(str(pull.get("body") or ""))}),
+        "closes": closed_issues(str(pull.get("body") or ""), repository),
         "milestone": milestone,
         "p1_open": p1,
     }
