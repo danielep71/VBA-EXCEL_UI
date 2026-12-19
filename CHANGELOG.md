@@ -154,6 +154,11 @@ Use only the categories needed by a release.
 
   A `jobs` mapping or a job written in flow form is refused, because the gate
   reads block YAML only.
+- GitHub requires every action to be pinned to a full-length commit SHA, as
+  `.github/repository-settings.json` records (`sha_pinning_required`) and
+  `tools/check_settings.py` verifies. Each Dependabot entry has a 14-day
+  cooldown, which the branch-coverage check requires
+  ([#235](https://github.com/danielep71/VBA-EXCEL_UI/issues/235)).
 
   The Release workflow gets a concurrency group per tag, so two runs for one tag
   never publish side by side.

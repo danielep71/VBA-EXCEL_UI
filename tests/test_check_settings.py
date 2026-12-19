@@ -37,7 +37,8 @@ ADMIN: dict[str, dict[str, Any]] = {
     }},
     "private-vulnerability-reporting": {"status": 200, "body": {"enabled": True}},
     "vulnerability-alerts": {"status": 204},
-    "actions/permissions": {"status": 200, "body": {"enabled": True, "allowed_actions": "all"}},
+    "actions/permissions": {"status": 200, "body": {"enabled": True, "allowed_actions": "all",
+                                                   "sha_pinning_required": True}},
     # The selected-actions endpoint answers 409 unless the policy is "selected".
     "actions/permissions/selected-actions": {"status": 409, "body": {"message": "Conflict"}},
     "actions/permissions/workflow": {"status": 200, "body": {

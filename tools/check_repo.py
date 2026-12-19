@@ -1553,6 +1553,10 @@ def dependabot_findings(rel: str, text: str) -> list[str]:
         if "target-branch" in entry:
             findings.append(f"{where} names a target-branch; releases are "
                             f"prepared on main, so every entry updates main")
+        cooldown = entry.get("cooldown")
+        if not isinstance(cooldown, dict) or not str(cooldown.get("default-days", "")).isdigit() \
+                or int(str(cooldown["default-days"])) < 1:
+            findings.append(f"{where} has no cooldown with default-days of 1 or more")
         counts[ecosystem] = counts.get(ecosystem, 0) + 1
     for ecosystem, count in sorted(counts.items()):
         if count != 1:
@@ -1747,6 +1751,8 @@ DEPENDABOT_ACTIONS = """\
       day: monday
       time: "05:23"
       timezone: Europe/Rome
+    cooldown:
+      default-days: 14
     groups:
       github-actions:
         patterns:
@@ -1763,6 +1769,8 @@ DEPENDABOT_PIP = """\
     directory: /tools
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 14
     groups:
       python-quality-tools:
         patterns:
@@ -1802,6 +1810,12 @@ DEPENDABOT_SELFTEST_CASES = [
      1),
     ("tab indentation is reported, not guessed at",
      DEPENDABOT_TRACKED.replace("      day: monday", "\tday: monday", 1),
+     1),
+    ("an entry without a cooldown is rejected",
+     DEPENDABOT_TRACKED.replace("    cooldown:\n      default-days: 14\n", "", 1),
+     1),
+    ("a cooldown of zero days is rejected",
+     DEPENDABOT_TRACKED.replace("default-days: 14", "default-days: 0", 1),
      1),
     ("a directories list is reported",
      DEPENDABOT_TRACKED.replace("    directory: /tools\n",

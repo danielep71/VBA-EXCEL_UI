@@ -160,6 +160,7 @@ READERS: dict[str, dict[str, Reader]] = {
     "actions": {
         "enabled": reader("actions/permissions", "enabled"),
         "allowed_actions": reader("actions/permissions", "allowed_actions"),
+        "sha_pinning_required": reader("actions/permissions", "sha_pinning_required"),
         "selected_actions": read_selected_actions,
         "default_workflow_permissions": reader("actions/permissions/workflow",
                                                "default_workflow_permissions"),

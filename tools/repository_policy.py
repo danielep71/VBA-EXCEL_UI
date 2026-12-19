@@ -16,8 +16,6 @@ PORTABLE = ('md', 'py', 'yml', 'yaml', 'json', 'txt', 'sh')
 FILES = ('.editorconfig', '.gitattributes', '.gitignore')
 LOCAL_ARTIFACTS = (('MUTANT_probe.bas', '/MUTANT_*.bas'),
                    ('CONTROL_probe.bas', '/CONTROL_*.bas'),
-                   ('commit-msg.txt', '/commit-msg.txt'),
-                   ('msg-p2fix.txt', '/msg-p2fix.txt'),
                    ('wiki', '/wiki'))
 
 
@@ -79,8 +77,7 @@ def findings(root: str | Path) -> list[str]:
     visible = ['src/mutant.bas', 'test/control.bas', 'test/fixtures/mutant.json',
                'docs/evidence/control.md', 'evidence/control.json',
                'test/.mutation-scratch/control.bas', 'test/MUTANT_probe.bas',
-               'src/CONTROL_probe.bas', 'docs/commit-msg.txt',
-               'test/msg-p2fix.txt', 'docs/wiki/Home.md']
+               'src/CONTROL_probe.bas', 'docs/wiki/Home.md']
     output = git(root, 'check-ignore', '--no-index', '-z', '--stdin',
                  data='\0'.join(scratch + visible) + '\0')
     ignored = set(output.rstrip('\0').split('\0'))
