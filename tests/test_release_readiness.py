@@ -78,6 +78,8 @@ class FakeApi:
         self.pushed: str | None = None
         self.milestone_items: list[dict[str, Any]] = []
         self.p1: list[dict[str, Any]] = []
+        self.alerts: dict[str, list[dict[str, Any]]] = {"code-scanning": [], "dependabot": [],
+                                                        "secret-scanning": []}
 
     def get_json(self, path: str) -> Any:
         self.paths.append(path)
@@ -103,6 +105,11 @@ class FakeApi:
             return [] if not path.endswith("page=1") else self.milestone_items
         if path.startswith(f"/repos/{REPOSITORY}/issues?labels=P1&state=open&"):
             return [] if not path.endswith("page=1") else self.p1
+        for name, alerts in self.alerts.items():
+            if name == "dependabot" and path == f"/repos/{REPOSITORY}/dependabot/alerts?state=open&per_page=100":
+                return alerts
+            if name != "dependabot" and path.startswith(f"/repos/{REPOSITORY}/{name}/alerts?state=open&"):
+                return [] if not path.endswith("page=1") else alerts
         raise release.NotFound(path)
 
     def graphql(self, query: str, variables: dict[str, Any]) -> Any:
@@ -155,6 +162,7 @@ class Readiness(unittest.TestCase):
             "milestone": {"milestones": [{"number": 7, "title": "v9.9.9 - Next"}],
                           "open_items": [{"number": 41, "title": "Release v9.9.9", "pull_request": False}]},
             "p1_open": [],
+            "security_alerts": {source: {"error": None, "alerts": []} for source in readiness.ALERT_SOURCES},
         }
         data.update(changes)
         return data
@@ -183,6 +191,46 @@ class Readiness(unittest.TestCase):
         two = [{"number": 7, "title": "v9.9.9 - Next"}, {"number": 9, "title": "v9.9.9"}]
         found = self.findings(self.data(milestone={"milestones": two, "open_items": []}))
         self.assertEqual(found, ["2 open milestones match v9.9.9: 'v9.9.9 - Next', 'v9.9.9'"])
+
+    def alerts(self, **sources: Any) -> dict[str, Any]:
+        recorded: dict[str, Any] = {source: {"error": None, "alerts": []} for source in readiness.ALERT_SOURCES}
+        recorded.update(sources)
+        return recorded
+
+    def test_severe_open_alerts_block(self) -> None:
+        code = [readiness.alert_brief("code scanning", {
+                    "number": 1, "html_url": "u1", "tool": {"name": "CodeQL"},
+                    "rule": {"id": "py/x", "severity": "warning", "security_severity_level": "high"}}),
+                readiness.alert_brief("code scanning", {
+                    "number": 2, "tool": {"name": "Scorecard"}, "rule": {"id": "PinnedDeps", "severity": "error"}}),
+                readiness.alert_brief("code scanning", {
+                    "number": 3, "tool": {"name": "CodeQL"},
+                    "rule": {"id": "py/y", "severity": "error", "security_severity_level": "medium"}}),
+                readiness.alert_brief("code scanning", {
+                    "number": 4, "tool": {"name": "Scorecard"}, "rule": {"id": "Fuzzing", "severity": "warning"}})]
+        dependabot = [readiness.alert_brief("Dependabot", {
+                          "number": 5, "dependency": {"package": {"name": "ruff"}},
+                          "security_advisory": {"severity": "critical", "ghsa_id": "GHSA-1"}}),
+                      readiness.alert_brief("Dependabot", {
+                          "number": 6, "dependency": {"package": {"name": "mypy"}},
+                          "security_advisory": {"severity": "low", "ghsa_id": "GHSA-2"}})]
+        secret = [readiness.alert_brief("secret scanning", {"number": 7, "secret_type_display_name": "Token"})]
+        found = self.findings(self.data(security_alerts=self.alerts(**{
+            "code scanning": {"error": None, "alerts": code},
+            "Dependabot": {"error": None, "alerts": dependabot},
+            "secret scanning": {"error": None, "alerts": secret}})))
+        self.assertEqual(found, ["open code scanning alert #1 (high): CodeQL py/x u1",
+                                 "open code scanning alert #2 (error): Scorecard PinnedDeps",
+                                 "open Dependabot alert #5 (critical): ruff GHSA-1",
+                                 "open secret scanning alert #7 (secret): Token"])
+
+    def test_an_unreadable_alert_list_blocks(self) -> None:
+        found = self.findings(self.data(security_alerts=self.alerts(**{
+            "secret scanning": {"error": "HTTP 403", "alerts": []}})))
+        self.assertEqual(len(found), 1)
+        self.assertIn("the secret scanning alerts cannot be read (HTTP 403)", found[0])
+        found = self.findings(self.data(security_alerts={}))
+        self.assertEqual(found, [f"the {source} alerts were not read" for source in readiness.ALERT_SOURCES])
 
     def test_closing_references_bare_or_qualified_by_this_repository(self) -> None:
         body = (f"Closes #41, fixes {REPOSITORY}#50 and Resolves: {REPOSITORY.upper()}#51.\n"
@@ -344,6 +392,21 @@ class Readiness(unittest.TestCase):
             "pull request #61 is still open in milestone 'v9.9.9 - Next': A pull request",
             "P1 issue #62 is open: Broken"])
         api.milestone_items, api.p1 = [], []
+        api.alerts["dependabot"] = [{"number": 8, "html_url": "u8", "dependency": {"package": {"name": "pip"}},
+                                     "security_advisory": {"severity": "high", "ghsa_id": "GHSA-3"}}]
+        del api.alerts["secret-scanning"]
+        data = readiness.snapshot(api, REPOSITORY, NUMBER)
+        self.assertEqual(data["security_alerts"]["secret scanning"], {"error": "HTTP 404", "alerts": []})
+        self.assertEqual(self.findings(data)[1:], [
+            "open Dependabot alert #8 (high): pip GHSA-3 u8",
+            "the secret scanning alerts cannot be read (HTTP 404); use a token with access to them "
+            "and make sure the feature is on"])
+        api.alerts["dependabot"] = [{"number": n} for n in range(100)]
+        api.alerts["secret-scanning"] = []
+        data = readiness.snapshot(api, REPOSITORY, NUMBER)
+        self.assertEqual(data["security_alerts"]["Dependabot"],
+                         {"error": "100 or more open alerts; read them on GitHub", "alerts": []})
+        api.alerts["dependabot"] = []
         api.cursors.clear()
         data = readiness.snapshot(api, REPOSITORY, NUMBER)
         self.assertEqual(api.cursors, [None, "1"])

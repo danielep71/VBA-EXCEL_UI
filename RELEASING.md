@@ -386,7 +386,13 @@ It prints the head, the reviewed, certified and Wiki commits, and ends with
   check;
 - no open milestone is titled `vX.Y.Z` (the version at the head), more than one
   is, or that milestone still holds an open issue or pull request;
-- an issue labelled `P1` is open anywhere in the repository.
+- an issue labelled `P1` is open anywhere in the repository;
+- a security alert is open: code scanning of security severity `high` or
+  `critical` (or, for a rule without one, of severity `error`), Dependabot of
+  severity `high` or `critical`, or any secret scanning alert. A dismissed
+  alert is a recorded decision and does not block. An alert list the token
+  cannot read blocks as well, so run the command with my administrator token
+  (`gh auth token`); secret scanning alerts are visible only to administrators.
 
 An issue that the pull request closes (`Closes #N` in its description) does not
 block. An issue that only the published release can close, such as one whose

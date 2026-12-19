@@ -30,13 +30,18 @@ reports NOT READY when any one no longer applies:
   release can close;
 - P1: no issue labelled P1 may be open anywhere in the repository, unless the
   pull request closes it;
+- security alerts: no open code scanning alert of security severity high or
+  critical (or, without one, of severity error), no open Dependabot alert of
+  severity high or critical, and no open secret scanning alert. A dismissed
+  alert is a recorded decision and does not block. An alert list that cannot
+  be read, because the token lacks access or the feature is off, blocks too;
 - tag candidate (--tag-candidate, optional): the pull request must be merged
   into main, and the commit must be its merge commit, contain the head and
   have the same tree, so the tag names exactly the reviewed source.
 
 The tool reads the pull request, its comments, the check runs, the branch
-rules, VERSION at the head, the milestone and the open P1 issues with the
-GitHub REST API, and the review threads with the GraphQL API,
+rules, VERSION at the head, the milestone, the open P1 issues and the open
+security alerts with the GitHub REST API, and the review threads with the GraphQL API,
 using the token in GITHUB_TOKEN. --save-snapshot writes what it read to a JSON
 file, which records the rules in force for the release evidence; --snapshot
 judges a saved file again without the network. Commits are read from the local
@@ -66,7 +71,11 @@ import wiki_badges
 from release_evidence import DOCUMENTATION_RULE, is_documentation
 
 ROOT = Path(__file__).resolve().parents[1]
-SNAPSHOT_SCHEMA = 2
+SNAPSHOT_SCHEMA = 3
+# The three alert lists, by the name the snapshot and the findings use.
+ALERT_SOURCES = {"code scanning": "code-scanning", "Dependabot": "dependabot",
+                 "secret scanning": "secret-scanning"}
+BLOCKING_SEVERITIES = {"high", "critical"}
 CODEX_LOGIN = "chatgpt-codex-connector[bot]"
 CODEX_STATE_RE = re.compile(r"<!--\s*codex-review-state:v1\s+(\{.*?\})\s*-->", re.DOTALL)
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -225,6 +234,50 @@ def milestone_state(api: ReadinessApi, repository: str, version: str) -> dict[st
     return {"milestones": found, "open_items": items}
 
 
+def alert_brief(source: str, alert: dict[str, Any]) -> dict[str, Any]:
+    """Number, severity, subject and URL of one open alert, for the snapshot."""
+    rule = alert.get("rule") or {}
+    advisory = alert.get("security_advisory") or {}
+    if source == "code scanning":
+        severity = rule.get("security_severity_level") or rule.get("severity")
+        subject = f"{(alert.get('tool') or {}).get('name')} {rule.get('id')}"
+    elif source == "Dependabot":
+        severity = advisory.get("severity")
+        subject = f"{((alert.get('dependency') or {}).get('package') or {}).get('name')} {advisory.get('ghsa_id')}"
+    else:
+        severity = "secret"
+        subject = str(alert.get("secret_type_display_name") or alert.get("secret_type"))
+    return {"number": alert.get("number"), "severity": str(severity or "").lower(),
+            "security_severity": bool(rule.get("security_severity_level")),
+            "subject": subject, "url": alert.get("html_url")}
+
+
+def security_alerts(api: ReadinessApi, repository: str) -> dict[str, dict[str, Any]]:
+    """The open alerts of each source, or why the source could not be read."""
+    found: dict[str, dict[str, Any]] = {}
+    for source, path in ALERT_SOURCES.items():
+        try:
+            if source == "Dependabot":
+                # This list pages by cursor only and refuses a page parameter,
+                # so it is read in one request; a full page means more alerts
+                # than were read, which is refused rather than judged.
+                alerts = api.get_json(f"/repos/{repository}/{path}/alerts?state=open&per_page={PAGE}")
+                if not isinstance(alerts, list):
+                    raise release.ReleaseError(f"{path} alerts did not return a list")
+                if len(alerts) >= PAGE:
+                    found[source] = {"error": f"{PAGE} or more open alerts; read them on GitHub",
+                                     "alerts": []}
+                    continue
+            else:
+                alerts = paged(api, f"/repos/{repository}/{path}/alerts?state=open")
+        except (release.NotFound, urllib.error.HTTPError) as error:
+            code = getattr(error, "code", 404)
+            found[source] = {"error": f"HTTP {code}", "alerts": []}
+            continue
+        found[source] = {"error": None, "alerts": [alert_brief(source, a) for a in alerts]}
+    return found
+
+
 def snapshot(api: ReadinessApi, repository: str, number: int) -> dict[str, Any]:
     """Read everything the decision needs, as one JSON-ready document."""
     pull = api.get_json(f"/repos/{repository}/pulls/{number}")
@@ -234,6 +287,7 @@ def snapshot(api: ReadinessApi, repository: str, number: int) -> dict[str, Any]:
     milestone = milestone_state(api, repository, version)
     p1 = [item for item in brief(paged(api, f"/repos/{repository}/issues?labels=P1&state=open"))
           if not item["pull_request"]]
+    alerts = security_alerts(api, repository)
     rules = api.get_json(f"/repos/{repository}/rules/branches/{urllib.parse.quote(base, safe='')}")
     comments = issue_comments(api, repository, number)
     threads = review_threads(api, repository, number)
@@ -264,6 +318,7 @@ def snapshot(api: ReadinessApi, repository: str, number: int) -> dict[str, Any]:
         "closes": closed_issues(str(pull.get("body") or ""), repository),
         "milestone": milestone,
         "p1_open": p1,
+        "security_alerts": alerts,
     }
 
 
@@ -343,6 +398,32 @@ def issue_findings(data: dict[str, Any], allowed: set[int]) -> list[str]:
     for item in data.get("p1_open") or []:
         if item.get("number") not in closes:
             findings.append(f"P1 issue #{item.get('number')} is open: {item.get('title')}")
+    return findings
+
+
+def alert_findings(data: dict[str, Any]) -> list[str]:
+    """An unreadable alert list, or an open alert severe enough to block."""
+    findings: list[str] = []
+    recorded = data.get("security_alerts") or {}
+    for source in ALERT_SOURCES:
+        entry = recorded.get(source)
+        if not isinstance(entry, dict):
+            findings.append(f"the {source} alerts were not read")
+            continue
+        if entry.get("error"):
+            findings.append(f"the {source} alerts cannot be read ({entry['error']}); use a token "
+                            "with access to them and make sure the feature is on")
+            continue
+        for alert in entry.get("alerts") or []:
+            severity = alert.get("severity")
+            if source == "code scanning":
+                blocking = (severity in BLOCKING_SEVERITIES if alert.get("security_severity")
+                            else severity == "error")
+            else:
+                blocking = source == "secret scanning" or severity in BLOCKING_SEVERITIES
+            if blocking:
+                findings.append(f"open {source} alert #{alert.get('number')} ({severity}): "
+                                f"{alert.get('subject')} {alert.get('url') or ''}".rstrip())
     return findings
 
 
@@ -430,6 +511,7 @@ def evaluate(root: Path, data: dict[str, Any], certified: str, tag_candidate: st
     findings += release.run_findings(list(data.get("check_runs") or []), head)
     findings += rule_findings(list(data.get("rules") or []))
     findings += issue_findings(data, allowed or set())
+    findings += alert_findings(data)
 
     identities: dict[str, str | None] = {"head": head, "reviewed": reviewed,
                                          "certified": None, "certified tree": None,
