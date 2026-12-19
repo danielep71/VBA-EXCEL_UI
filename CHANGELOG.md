@@ -189,6 +189,10 @@ Use only the categories needed by a release.
   one that only the published release can close. The snapshot format is now
   version 2
   ([#357](https://github.com/danielep71/VBA-EXCEL_UI/issues/357)).
+- `tools/release_readiness.py` also reports NOT READY for an open high or
+  critical code scanning or Dependabot alert, any open secret scanning alert,
+  or an alert list it cannot read. The snapshot format is now version 3
+  ([#358](https://github.com/danielep71/VBA-EXCEL_UI/issues/358)).
 
 ### 🔧 Changed
 
