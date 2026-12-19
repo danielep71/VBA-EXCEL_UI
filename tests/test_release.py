@@ -482,6 +482,35 @@ class VerifyPublished(ReleaseRepository):
                     status = int(str(stop.code))
                 self.assertEqual(status, 2)
 
+    def check_draft(self, listed: list[dict[str, Any]]) -> tuple[int, str]:
+        api = FakeApi({f"/repos/{REPOSITORY}/releases?": listed}, self.files)
+        with contextlib.redirect_stderr(io.StringIO()):
+            status, out, err = self.cli("verify-published", "v1.2.0", "--repository", REPOSITORY,
+                                        "--dir", str(self.out), "--draft", api=api)
+        return status, out + err
+
+    def test_matching_draft_passes_with_draft(self) -> None:
+        self.release["draft"] = True
+        other = {"tag_name": "v1.1.3", "draft": True, "assets": []}
+        self.assertEqual(self.check_draft([other, self.release]),
+                         (0, "Draft release check for v1.2.0\nRESULT: PASS\n"))
+
+    def test_draft_check_rejects_a_missing_or_duplicate_draft(self) -> None:
+        self.release["draft"] = True
+        status, out = self.check_draft([{**self.release, "draft": False}])
+        self.assertEqual(status, 1)
+        self.assertIn("no draft GitHub release exists for v1.2.0", out)
+        status, out = self.check_draft([self.release, dict(self.release)])
+        self.assertEqual(status, 1)
+        self.assertIn("2 draft GitHub releases exist for v1.2.0", out)
+
+    def test_draft_check_still_compares_the_assets(self) -> None:
+        self.release["draft"] = True
+        self.files["https://api.invalid/assets/VBA-EXCEL_UI-1.2.0.zip"] = b"tampered"
+        status, out = self.check_draft([self.release])
+        self.assertEqual(status, 1)
+        self.assertIn("asset VBA-EXCEL_UI-1.2.0.zip has SHA-256", out)
+
     def test_missing_release_is_rejected(self) -> None:
         api = FakeApi({}, self.files)
         status, out, _ = self.cli("verify-published", "v1.2.0", "--repository", REPOSITORY,

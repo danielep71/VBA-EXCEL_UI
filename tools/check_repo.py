@@ -1170,6 +1170,7 @@ WORKFLOW_WRITES: dict[tuple[str, str], frozenset[str]] = {
     ("daily-traffic.yml", "traffic"): frozenset({"contents"}),
     ("labels-sync.yml", "reconcile"): frozenset({"issues"}),
     ("pr-milestones.yml", "reconcile"): frozenset({"issues", "pull-requests"}),
+    ("release.yml", "attest"): frozenset({"id-token", "attestations"}),
     ("release.yml", "publish"): frozenset({"contents"}),
     ("scorecard.yml", "analysis"): frozenset({"security-events", "id-token"}),
 }

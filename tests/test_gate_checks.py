@@ -793,6 +793,13 @@ class WorkflowControls(GateTestCase):
                           "    timeout-minutes: 15\n    permissions:\n      contents: write\n", count=1)
         self.assertFails("job static gets contents: write, which WORKFLOW_WRITES")
 
+    def test_release_attestation_writes_stay_in_the_attest_job(self) -> None:
+        # The attest job may sign and store attestations; publish may only read them.
+        self.repo.replace(".github/workflows/release.yml", "      attestations: read\n",
+                          "      attestations: write\n      id-token: write\n")
+        self.assertFails("job publish gets attestations: write, which WORKFLOW_WRITES",
+                         "job publish gets id-token: write, which WORKFLOW_WRITES")
+
     def test_fails_on_an_unhashed_pip_install(self) -> None:
         self.repo.replace(WORKFLOW, "--require-hashes ", "")
         self.assertFails("pip install without --require-hashes")

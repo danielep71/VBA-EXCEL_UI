@@ -56,6 +56,7 @@ If an invariant is false, stop and repair the candidate. Never compensate by edi
 | Published binaries | GitHub Release assets |
 | Release notes | The version's section of `CHANGELOG.md` at the tagged commit |
 | Integrity | `SHA256SUMS`, published with the release assets |
+| Provenance | A build provenance attestation for each file of the bundle, signed by the Release workflow |
 | Validation | Evidence record retained for the candidate |
 | Vulnerability disclosure | `SECURITY.md` |
 
@@ -72,13 +73,15 @@ Pushing a `vX.Y.Z` tag starts the **Release** workflow
 | Notes | `notes vX.Y.Z` | Prints that changelog section, which becomes the release body |
 | Classify | `is-prerelease vX.Y.Z` | Prints `true` when the version has a pre-release suffix, such as `1.2.0-rc.1`, and `false` otherwise |
 | Bundle | `bundle vX.Y.Z --out DIR` | Writes `git archive` output of the tag as `VBA-EXCEL_UI-X.Y.Z.zip` and `VBA-EXCEL_UI-X.Y.Z.tar.gz`, plus `SHA256SUMS`, and refuses an archive that still holds `AGENTS.md` or a path under `.github/`, two of the paths `.gitattributes` marks `export-ignore` |
-| Publish | (workflow only) | Creates the GitHub Release from the tag with `gh release create`, using the notes and the bundle, and marks it as a pre-release when `is-prerelease` prints `true` |
+| Attest | (workflow only) | Signs a build provenance attestation for every file of the bundle with `actions/attest-build-provenance`, binding it to the workflow run and the tagged commit |
+| Publish | (workflow only) | Creates a draft GitHub Release from the tag with `gh release create --draft`, using the notes and the bundle, marked as a pre-release when `is-prerelease` prints `true`; checks the draft with `verify-published --draft` and every asset with `gh attestation verify`; only then publishes it and runs `verify-published` again |
 | Evidence | `evidence vX.Y.Z --bundle DIR --repository danielep71/VBA-EXCEL_UI --out DIR` (local only) | Binds the Excel certification bundle to the tag: refuses a lightweight or ambiguous tag, a bundle that fails any check of `tools/check_excel_evidence.py`, an unknown or missing evidence field, a module digest that differs at the tag, a tag whose required check has not passed, and any change after the certified commit other than to a `.md` file or `docs/`; writes the evidence manifest as JSON and text, copies of the runtime evidence and a checksum file |
-| Verify after publication | `verify-published vX.Y.Z --repository danielep71/VBA-EXCEL_UI --dir DIR [--asset NAME=SHA256]` | Checks that the release exists and is not a draft, that its pre-release flag matches the version, that its body equals the notes, and that its assets are exactly the files in `SHA256SUMS`, that file, and each asset declared with `--asset`, all with matching SHA-256 values |
+| Verify after publication | `verify-published vX.Y.Z --repository danielep71/VBA-EXCEL_UI --dir DIR [--asset NAME=SHA256] [--draft]` | Checks that the release exists and is not a draft (with `--draft`: that exactly one draft names the tag), that its pre-release flag matches the version, that its body equals the notes, and that its assets are exactly the files in `SHA256SUMS`, that file, and each asset declared with `--asset`, all with matching SHA-256 values |
 
-The verify and bundle jobs only read the repository. The publish job runs only
-after both have passed, only on a tag push, and is the one job with
-`contents: write`. Without `--repository`, `verify` checks everything except the
+The verify and bundle jobs only read the repository. The attest job runs after
+both, only on a tag push, and holds `id-token: write` and `attestations: write`
+to sign and store the attestations. The publish job runs after verify and
+attest and is the one job with `contents: write`. Without `--repository`, `verify` checks everything except the
 required check and reports `INCOMPLETE`.
 
 To check an existing tag without publishing anything, run the workflow by hand
@@ -528,8 +531,22 @@ changelog section. Do not rebuild between tagging and upload.
 
 ## 11. Verify after publication
 
-The publish job runs `verify-published`, which covers the release state, the
-body and the asset hashes. The other checks below stay manual.
+The publish job runs `verify-published` on the draft and again on the
+published release, which covers the release state, the body and the asset
+hashes, and `gh attestation verify` on every file of the bundle. The other
+checks below stay manual.
+
+Anyone can check the provenance of a downloaded source archive or
+`SHA256SUMS` with the GitHub CLI:
+
+```bash
+gh attestation verify VBA-EXCEL_UI-X.Y.Z.zip --repo danielep71/VBA-EXCEL_UI
+```
+
+The attestation covers the bundle the workflow built. A workbook, the evidence
+files and the readiness file are attached by hand afterwards, so they carry no
+attestation: `verify-published --asset` checks them against the hashes in the
+evidence record instead.
 
 After attaching a workbook, run `verify-published` again with the workbook
 declared by the name and SHA-256 in the evidence record. Download the bundle
@@ -589,9 +606,11 @@ Fix the branch or pull request, update evidence, and rerun affected gates. Rebui
 ### After tag, before GitHub Release
 
 If the verify job fails, nothing was published. The tag is protected and must
-not be moved, so fix the cause in a new patch candidate. If the publish job
-failed before **Create the GitHub release** finished, delete any draft release
-it left behind and re-run the failed jobs from the workflow run.
+not be moved, so fix the cause in a new patch candidate. If the attest job or
+the publish job failed before **Publish the release** finished, the release is
+at most a draft that nobody else sees: read the failed step, delete the draft
+release, and re-run the failed jobs from the workflow run. Two drafts for one
+tag fail `verify-published --draft`.
 
 If the release was created and only **Verify the published release** failed,
 the release is already published, not a draft. Do not re-run the job: it
