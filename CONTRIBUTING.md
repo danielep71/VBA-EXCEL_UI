@@ -411,6 +411,10 @@ style, defined in
 rewrite can settle, such as a header field or a `Case Else`, fails the
 *house-style rules* check until you write it.
 
+The gate's *break statements* check refuses `Stop` and `Debug.Assert` in the
+production modules under `src/`: either one halts the user's Excel in break
+mode. `Debug.Print` stays allowed.
+
 The gate's *VBA syntax* check catches mistakes that Excel would otherwise
 report only when it compiles the project on a Windows host: an unbalanced
 parenthesis, an `If`, `Select Case`, `With`, `For`, `Do` or `While` block that
