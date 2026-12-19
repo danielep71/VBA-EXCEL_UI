@@ -624,9 +624,10 @@ def check_house_style_rules() -> None:
 
 
 # A statement that halts Excel in break mode: Stop, or a Debug.Assert that
-# fails. Matched at the start of a statement or after Then / Else of a
-# one-line If, on code with comments and strings removed.
-BREAK_STATEMENT_RE = re.compile(r"(?:^|\b(?:Then|Else)\s+)(Stop|Debug\s*\.\s*Assert)\b", re.IGNORECASE)
+# fails. Matched at the start of a statement, after a VBA line number, or
+# after Then / Else of a one-line If, on code with comments and strings removed.
+BREAK_STATEMENT_RE = re.compile(r"(?:^(?:\d+\s+)?|\b(?:Then|Else)\s+)(Stop|Debug\s*\.\s*Assert)\b",
+                                re.IGNORECASE)
 
 
 def check_break_statements() -> None:

@@ -276,6 +276,11 @@ class BreakStatements(GateTestCase):
         self.assertFails(f"{RUNTIME}:", "Stop halts Excel in break mode",
                          "Debug.Assert halts Excel in break mode")
 
+    def test_fails_after_a_line_number(self) -> None:
+        self.repo.replace(RUNTIME, "\r\nEnd Sub\r\n",
+                          "\r\n10 Stop\r\n20 Debug.Assert False\r\nEnd Sub\r\n", count=1)
+        self.assertFails("Stop halts Excel in break mode", "Debug.Assert halts Excel in break mode")
+
     def test_comments_strings_and_debug_print_pass(self) -> None:
         self.repo.replace(RUNTIME, "\r\nEnd Sub\r\n",
                           "\r\n    'Stop here\r\n        Debug.Print \"Stop\" ' Debug.Assert\r\n"
