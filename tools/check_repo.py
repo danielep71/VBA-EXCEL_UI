@@ -623,6 +623,25 @@ def check_house_style_rules() -> None:
             fail('house-style-rules', f'{rel}:{item}')
 
 
+# A statement that halts Excel in break mode: Stop, or a Debug.Assert that
+# fails. Matched at the start of a statement, after a VBA line number, or
+# after Then / Else of a one-line If, on code with comments and strings removed.
+BREAK_STATEMENT_RE = re.compile(r"(?:^(?:\d+\s+)?|\b(?:Then|Else)\s+)(Stop|Debug\s*\.\s*Assert)\b",
+                                re.IGNORECASE)
+
+
+def check_break_statements() -> None:
+    """Refuse Stop and Debug.Assert in the production modules (src/)."""
+    from vba_analyze import logical_lines, statements
+    for rel in PRODUCTION_MODULES:
+        for n, raw in logical_lines(read(rel).decode('ascii')):
+            for statement in statements(raw):
+                match = BREAK_STATEMENT_RE.search(code_only(statement).strip())
+                if match:
+                    fail('break statements', f"{rel}:{n}: {match[1]} halts Excel in break mode; "
+                                             "remove it from production code")
+
+
 def check_vba_analyzer() -> None:
     from pathlib import Path
 
@@ -3836,6 +3855,7 @@ CHECKS: list[tuple[str, Callable[[], None]]] = [
     ("banner rule widths", check_banner_rules),
     ("house labels", check_house_labels),
     ("house-style rules", check_house_style_rules),
+    ("break statements", check_break_statements),
     ("VBA analyzer", check_vba_analyzer),
     ("VBA analyzer self-test", check_vba_analyzer_selftest),
     ("VBA syntax", check_vba_syntax),
