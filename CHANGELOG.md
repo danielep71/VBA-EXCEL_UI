@@ -162,6 +162,13 @@ Use only the categories needed by a release.
 
   The Release workflow gets a concurrency group per tag, so two runs for one tag
   never publish side by side.
+- `tools/verify.py` ends with an `unchanged-tree` result that fails when a check
+  modifies a tracked file or leaves a new one behind. `--logs DIR` writes each
+  check's output to `DIR/<check>.log` and a `DIR/report.json` with the commit,
+  its tree and every result; the static-checks workflow uploads them as an
+  artifact. The gate refuses tracked private keys, key stores and credential
+  files (`*.pem`, `*.key`, `id_rsa`, `.env`, ...)
+  ([#236](https://github.com/danielep71/VBA-EXCEL_UI/issues/236)).
 
 ### 🔧 Changed
 

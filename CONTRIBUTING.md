@@ -399,7 +399,11 @@ command prints one result line per check and a final `RESULT` line: `PASS`,
 `FAIL`, or `INCOMPLETE` when a check was skipped. `--list` prints the checks and
 their commands, and `--only` and `--skip` take check names. Without `--ci`, a
 check whose tool is missing (Node.js, Ruff or mypy) is reported as `SKIPPED`,
-which is not a pass; with `--ci` it fails. Fix formatting drift with
+which is not a pass; with `--ci` it fails. A last result, `unchanged-tree`,
+fails when a check modified a tracked file or left a new file behind; changes
+you made before the run do not count. `--logs DIR` also writes each check's
+output to `DIR/<check>.log` and a `DIR/report.json`; CI uploads them as the
+`verify-logs-*` artifact. Fix formatting drift with
 `python3 tools/reformat.py --write src/*.bas test/*.bas demo/*.bas`, then
 re-import the affected modules into the VBE. The layout it writes is the house
 style, defined in

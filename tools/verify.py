@@ -15,6 +15,10 @@ added here runs everywhere at once:
 7. ruff: Ruff on tools/ and tests/;
 8. mypy: mypy --strict on tools/, then on tests/.
 
+After the selected checks, a last result, unchanged-tree, compares the Git
+status and the diff of the tracked files before and after the run: a check
+that rewrites a tracked file, or leaves a new file behind, fails it.
+
 The Python checks run with the interpreter that runs this script. Node.js, Ruff
 and mypy are found on PATH. When one of them is missing, the checks that need
 it are reported as SKIPPED; with --ci they fail instead, because a check that
@@ -28,12 +32,17 @@ RESULT line:
 - INCOMPLETE: none failed, but at least one was skipped for a missing tool;
 - FAIL: at least one failed.
 
+With --logs DIR, each check's output is also written to DIR/<check>.log, and
+DIR/report.json records the commit, its tree and every result.
+
 Exit status: 0 for PASS or INCOMPLETE, 1 for FAIL, 2 for a usage error.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 import shlex
 import shutil
@@ -50,7 +59,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # shell, so the command behaves the same on every platform.
 BAS_GLOBS = ("src/*.bas", "test/*.bas", "demo/*.bas")
 
-Runner = Callable[[Sequence[str], Path], int]
+Runner = Callable[[Sequence[str], Path, Path | None], int]
+TreeState = Callable[[Path, Path | None], str | None]
 Which = Callable[[str], str | None]
 Clock = Callable[[], float]
 
@@ -123,12 +133,64 @@ def short(command: Sequence[str]) -> str:
     return shlex.join(words) + (" ..." if len(command) > 3 else "")
 
 
-def run_command(command: Sequence[str], cwd: Path) -> int:
-    """Run one command with inherited output and return its exit status."""
-    return subprocess.run(list(command), cwd=cwd, check=False).returncode
+def run_command(command: Sequence[str], cwd: Path, log: Path | None = None) -> int:
+    """Run one command and return its exit status.
+
+    Without a log the command inherits the console. With one, its standard
+    output and error are echoed to the console and appended to the log.
+    """
+    if log is None:
+        return subprocess.run(list(command), cwd=cwd, check=False).returncode
+    with log.open("ab") as handle, subprocess.Popen(
+            list(command), cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
+        assert process.stdout is not None
+        for line in process.stdout:
+            sys.stdout.buffer.write(line)
+            sys.stdout.flush()
+            handle.write(line)
+        return process.wait()
 
 
-def run_check(check: Check, root: Path, ci: bool, runner: Runner, which: Which, clock: Clock) -> Result:
+def git(root: Path, *args: str) -> str | None:
+    """Return the output of one Git command, or None when it fails."""
+    try:
+        completed = subprocess.run(["git", *args], cwd=root, capture_output=True, check=False)
+    except OSError:
+        return None
+    return completed.stdout.decode("utf-8", "replace") if completed.returncode == 0 else None
+
+
+def tree_state(root: Path, logs: Path | None) -> str | None:
+    """Describe the working tree: Git status plus a hash of the tracked diff.
+
+    The log directory is left out when it lies inside the repository, so the
+    logs written during the run do not count as a change. None means that the
+    root is not a Git work tree.
+    """
+    pathspec = ["--", "."]
+    if logs is not None and logs.resolve().is_relative_to(root):
+        pathspec.append(f":(exclude){logs.resolve().relative_to(root).as_posix()}")
+    status = git(root, "status", "--porcelain=v1", "--untracked-files=all", *pathspec)
+    diff = git(root, "diff", "HEAD", "--binary", *pathspec)
+    if status is None or diff is None:
+        return None
+    return status + "diff " + hashlib.sha256(diff.encode("utf-8")).hexdigest() + "\n"
+
+
+def tree_result(before: str | None, after: str | None, ci: bool) -> Result:
+    """Compare the tree states taken before and after the checks."""
+    name, title = "unchanged-tree", "Working tree unchanged by the checks"
+    if before is None or after is None:
+        return Result(name, title, "FAIL" if ci else "SKIPPED", "not a Git work tree", 0.0)
+    if before == after:
+        return Result(name, title, "PASS", "", 0.0)
+    changed = sorted(set(after.splitlines()).symmetric_difference(before.splitlines()))
+    paths = [line[3:] for line in changed if not line.startswith("diff ")] or ["tracked diff"]
+    return Result(name, title, "FAIL", "changed: " + ", ".join(dict.fromkeys(paths)), 0.0)
+
+
+def run_check(check: Check, root: Path, ci: bool, runner: Runner, which: Which, clock: Clock,
+              log: Path | None = None) -> Result:
     """Run every command of one check; the check passes only if all of them do."""
     if check.tool is not None and which(check.tool) is None:
         detail = f"{check.tool} not found on PATH"
@@ -139,7 +201,7 @@ def run_check(check: Check, root: Path, ci: bool, runner: Runner, which: Which, 
     for command in check.commands:
         print(f"$ {shlex.join(command)}", flush=True)
         try:
-            status = runner(command, root)
+            status = runner(command, root, log)
         except OSError as error:
             print(f"ERROR: {error}", file=sys.stderr, flush=True)
             status = 127
@@ -161,7 +223,7 @@ def verdict(results: Sequence[Result]) -> str:
 
 
 def result_line(result: Result) -> str:
-    line = f"{result.status:<8} {result.name:<13} {result.seconds:6.1f}s"
+    line = f"{result.status:<8} {result.name:<14} {result.seconds:6.1f}s"
     return f"{line}  {result.detail}" if result.detail else line
 
 
@@ -213,12 +275,15 @@ def select(checks: Sequence[Check], only: Sequence[str], skip: Sequence[str]) ->
 
 
 def run_all(checks: Sequence[Check], root: Path, ci: bool, annotate: bool,
-            runner: Runner, which: Which, clock: Clock) -> list[Result]:
+            runner: Runner, which: Which, clock: Clock, logs: Path | None = None) -> list[Result]:
     """Run the checks in order, printing a header before each and a result after it."""
     results: list[Result] = []
     for number, check in enumerate(checks, 1):
         print(f"==> [{number}/{len(checks)}] {check.name}: {check.title}", flush=True)
-        result = run_check(check, root, ci, runner, which, clock)
+        log = None if logs is None else logs / f"{check.name}.log"
+        if log is not None:
+            log.write_bytes(b"")
+        result = run_check(check, root, ci, runner, which, clock, log)
         results.append(result)
         print(result_line(result), flush=True)
         if result.status == "FAIL":
@@ -226,6 +291,25 @@ def run_all(checks: Sequence[Check], root: Path, ci: bool, annotate: bool,
                 print(f"::notice::{line}" if annotate else f"hint: {line}", flush=True)
         print(flush=True)
     return results
+
+
+def json_report(results: Sequence[Result], unselected: Sequence[str], root: Path) -> str:
+    """Machine-readable record of the run: the commit, its tree and every result."""
+    def strip(value: str | None) -> str | None:
+        return None if value is None else value.strip()
+    report = {
+        "format": 1,
+        "commit": strip(git(root, "rev-parse", "HEAD")),
+        "tree": strip(git(root, "rev-parse", "HEAD^{tree}")),
+        "result": verdict(results),
+        "checks": [
+            {"name": r.name, "status": r.status, "detail": r.detail, "seconds": round(r.seconds, 1),
+             "log": f"{r.name}.log" if r.name != "unchanged-tree" else None}
+            for r in results
+        ],
+        "not_selected": list(unselected),
+    }
+    return json.dumps(report, indent=2) + "\n"
 
 
 def names(value: str) -> list[str]:
@@ -244,13 +328,15 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
                         help="run only these checks")
     parser.add_argument("--skip", type=names, action="extend", default=[], metavar="NAME[,NAME]",
                         help="leave these checks out; they are listed as not selected")
+    parser.add_argument("--logs", type=Path, metavar="DIR",
+                        help="write each check's output to DIR/<check>.log and a DIR/report.json")
     parser.add_argument("--list", action="store_true", help="print the checks and their commands, then exit")
     parser.add_argument("--root", type=Path, default=ROOT, help="repository root (default: this checkout)")
     return parser.parse_args(argv)
 
 
 def main(argv: Sequence[str] | None = None, runner: Runner = run_command,
-         which: Which = shutil.which, clock: Clock = time.monotonic) -> int:
+         which: Which = shutil.which, clock: Clock = time.monotonic, tree: TreeState = tree_state) -> int:
     options = parse_args(sys.argv[1:] if argv is None else argv)
     root = options.root.resolve()
     checks = declared_checks(root)
@@ -272,8 +358,20 @@ def main(argv: Sequence[str] | None = None, runner: Runner = run_command,
         print("ERROR: no check selected", file=sys.stderr)
         return 2
 
+    logs = None if options.logs is None else options.logs.resolve()
+    if logs is not None:
+        try:
+            logs.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            print(f"ERROR: cannot create the log directory: {error}", file=sys.stderr)
+            return 2
+
     annotate = os.environ.get("GITHUB_ACTIONS") == "true"
-    results = run_all(chosen, root, options.ci, annotate, runner, which, clock)
+    before = tree(root, logs)
+    results = run_all(chosen, root, options.ci, annotate, runner, which, clock, logs)
+    results.append(tree_result(before, tree(root, logs), options.ci))
+    print(result_line(results[-1]), flush=True)
+    print(flush=True)
     print(result_report(results, unselected), end="", flush=True)
 
     if options.summary is not None:
@@ -281,6 +379,12 @@ def main(argv: Sequence[str] | None = None, runner: Runner = run_command,
             append_text(options.summary, markdown_report(results, unselected))
         except OSError as error:
             print(f"ERROR: cannot write the summary: {error}", file=sys.stderr)
+            return 1
+    if logs is not None:
+        try:
+            (logs / "report.json").write_text(json_report(results, unselected, root), encoding="utf-8")
+        except OSError as error:
+            print(f"ERROR: cannot write the report: {error}", file=sys.stderr)
             return 1
     return 1 if verdict(results) == "FAIL" else 0
 
