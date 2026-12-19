@@ -302,17 +302,26 @@ def head_check_runs(api: ReadinessApi, repository: str, sha: str) -> list[dict[s
 
 
 def main_runs(api: ReadinessApi, repository: str) -> dict[str, dict[str, Any] | None]:
-    """The latest completed run on main of each workflow in MAIN_WORKFLOWS."""
+    """The latest completed run on main of each workflow in MAIN_WORKFLOWS.
+
+    The branch filter matches a branch name only, so a pull request from a fork
+    whose branch is called main would match too. Only a run of this repository
+    that a pull request did not start counts; the runs are newest first.
+    """
     found: dict[str, dict[str, Any] | None] = {}
     for workflow in MAIN_WORKFLOWS:
         data = api.get_json(f"/repos/{repository}/actions/workflows/{workflow}/runs"
-                            "?branch=main&status=completed&per_page=1")
+                            f"?branch=main&status=completed&per_page={PAGE}")
         runs = data.get("workflow_runs") if isinstance(data, dict) else None
         if not isinstance(runs, list):
             raise release.ReleaseError(f"the runs endpoint of {workflow} did not return a list")
-        found[workflow] = ({"conclusion": runs[0].get("conclusion"), "event": runs[0].get("event"),
-                            "created_at": runs[0].get("created_at"), "url": runs[0].get("html_url")}
-                           if runs else None)
+        eligible = [run for run in runs
+                    if not str(run.get("event") or "").startswith("pull_request")
+                    and str((run.get("head_repository") or {}).get("full_name") or "").lower()
+                    == repository.lower()]
+        found[workflow] = ({"conclusion": eligible[0].get("conclusion"), "event": eligible[0].get("event"),
+                            "created_at": eligible[0].get("created_at"), "url": eligible[0].get("html_url")}
+                           if eligible else None)
     return found
 
 

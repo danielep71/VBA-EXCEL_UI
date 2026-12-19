@@ -109,7 +109,10 @@ class FakeApi:
         if path.startswith(f"/repos/{REPOSITORY}/actions/workflows/"):
             workflow = path.split("/actions/workflows/", 1)[1].split("/", 1)[0]
             run = self.main_runs.get(workflow, {"conclusion": "success", "event": "schedule"})
-            return {"workflow_runs": [] if run is None else [run]}
+            own = {"head_repository": {"full_name": REPOSITORY}}
+            fork_pr = {"conclusion": "success", "event": "pull_request",
+                       "head_repository": {"full_name": "someone/fork"}}
+            return {"workflow_runs": [fork_pr] + ([] if run is None else [{**own, **run}])}
         for name, alerts in self.alerts.items():
             if name == "dependabot" and path == f"/repos/{REPOSITORY}/dependabot/alerts?state=open&per_page=100":
                 return alerts
@@ -447,6 +450,10 @@ class Readiness(unittest.TestCase):
                          {"conclusion": "failure", "event": "schedule", "created_at": "t", "url": "r2"})
         self.assertIn("the latest run of labels-drift.yml on main (schedule, t) concluded failure r2",
                       self.findings(data))
+        # A newer passing run from a fork's pull request never masks it.
+        api.main_runs["labels-drift.yml"] = {"conclusion": "success", "event": "pull_request"}
+        data = readiness.snapshot(api, REPOSITORY, NUMBER)
+        self.assertIsNone(data["main_runs"]["labels-drift.yml"])
         api.main_runs.clear()
         api.alerts["dependabot"] = [{"number": n} for n in range(100)]
         api.alerts["secret-scanning"] = []
