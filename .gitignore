@@ -67,6 +67,24 @@
 *.mde
 *.ade
 
+# Private keys, key stores and credential files. tools/check_repo.py refuses
+# a tracked file with one of these names.
+*.pem
+*.key
+*.p12
+*.pfx
+*.ppk
+*.jks
+*.keystore
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
+.env
+.env.*
+.netrc
+.pypirc
+
 # If a binary fixture becomes authoritative, add one exact rooted exception:
 # !/test/fixtures/known-good-example.xlsm
 

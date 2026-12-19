@@ -219,6 +219,23 @@ FORBIDDEN_TRACKED_ARTIFACTS = [
     ("*.mdb", "legacy Microsoft Access database"),
     ("*.mde", "compiled legacy Microsoft Access database"),
     ("*.ade", "Microsoft Access project binary"),
+    # Credentials: a key or secret committed to a public repository is
+    # exposed the moment it is pushed, whatever happens after.
+    ("*.pem", "private key or certificate (PEM)"),
+    ("*.key", "private key file"),
+    ("*.p12", "PKCS #12 key store"),
+    ("*.pfx", "PKCS #12 key store"),
+    ("*.ppk", "PuTTY private key"),
+    ("*.jks", "Java key store"),
+    ("*.keystore", "key store"),
+    ("id_rsa", "SSH private key"),
+    ("id_dsa", "SSH private key"),
+    ("id_ecdsa", "SSH private key"),
+    ("id_ed25519", "SSH private key"),
+    (".env", "environment file with secrets"),
+    (".env.*", "environment file with secrets"),
+    (".netrc", "credentials file"),
+    (".pypirc", "package-index credentials"),
 ]
 
 failures: list[str] = []

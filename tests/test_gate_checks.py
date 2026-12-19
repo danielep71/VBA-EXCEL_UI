@@ -1041,6 +1041,16 @@ class RepositoryHygiene(GateTestCase):
         self.repo.write("release.xlsm", b"PK\x03\x04")
         self.assertFails("release.xlsm: macro-enabled Excel workbook must not be tracked")
 
+    def test_fails_on_a_tracked_private_key(self) -> None:
+        self.repo.write("test/fixtures/server.pem", "-----BEGIN PRIVATE KEY-----\n")
+        self.assertFails("test/fixtures/server.pem: private key or certificate (PEM) must not be tracked")
+
+    def test_fails_on_a_tracked_env_file_or_ssh_key(self) -> None:
+        self.repo.write(".env", "TOKEN=x\n")
+        self.repo.write("tools/id_ed25519", "key\n")
+        self.assertFails(".env: environment file with secrets must not be tracked",
+                         "tools/id_ed25519: SSH private key must not be tracked")
+
     def test_fails_when_a_blocked_pattern_leaves_gitignore(self) -> None:
         self.repo.replace(".gitignore", "*.xlsm\n", "")
         self.assertFails(".gitignore is missing required blocked pattern '*.xlsm'")

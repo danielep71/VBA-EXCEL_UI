@@ -113,7 +113,18 @@ jobs:
       # can still run reports its result.
       - name: Run every static check
         if: ${{ !cancelled() }}
-        run: python3 tools/verify.py --ci --summary "$GITHUB_STEP_SUMMARY"
+        run: python3 tools/verify.py --ci --summary "$GITHUB_STEP_SUMMARY" --logs "$RUNNER_TEMP/verify-logs"
+
+      # One log per check and report.json (the commit, its tree and every
+      # result), kept so a failure can be read and compared after the run.
+      - name: Upload the static-check logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verify-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/verify-logs/
+          if-no-files-found: warn
+          retention-days: 30
 
       # actionlint checks every workflow for syntax, expression, job-reference
       # and runner errors, and passes each run: block through shellcheck, which
