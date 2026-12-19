@@ -278,6 +278,13 @@ To keep the distribution trustworthy, I:
 A checksum proves file identity. It does not prove that the file is safe, that
 it was built from the stated source, or that it executed successfully in Excel.
 
+Each source archive and the `SHA256SUMS` file of a release carry a build
+provenance attestation signed by the Release workflow. It proves that this
+repository's workflow built the file from the tagged commit; check it with
+`gh attestation verify <file> --repo danielep71/VBA-EXCEL_UI`. It does not
+cover a workbook or evidence file attached by hand
+([RELEASING.md](RELEASING.md#11-verify-after-publication)).
+
 Source hashes, artifact hashes, source-to-artifact provenance, Excel execution
 evidence, and signing identity are distinct claims and must not be conflated.
 
@@ -372,10 +379,13 @@ scanning and signs the published results, so its one job holds
 Its verify job checks the tag, `VERSION`, `CHANGELOG.md`, reachability from
 `main` and the required check on the tagged commit, with `contents: read` and
 `checks: read`. Its bundle job builds the source archives and `SHA256SUMS`
-from the tag with `contents: read`. Only its publish job, which runs after both
-and never on a manual run, holds `contents: write`: it creates the GitHub
-Release with the preinstalled `gh` client and then checks the published notes
-and asset hashes. It needs no repository secrets, and it cannot replace Excel
+from the tag with `contents: read`. Its attest job signs a build provenance
+attestation for every file of the bundle with `id-token: write` and
+`attestations: write`. Only its publish job, which runs after them and never
+on a manual run, holds `contents: write`: it creates the GitHub Release as a
+draft with the preinstalled `gh` client, checks the draft's notes and asset
+hashes and the attestation of every asset, and only then publishes the release
+and checks it again. It needs no repository secrets, and it cannot replace Excel
 certification, which happens before the tag is pushed
 ([RELEASING.md](RELEASING.md#automation)).
 

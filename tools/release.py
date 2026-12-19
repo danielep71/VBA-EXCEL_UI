@@ -18,8 +18,9 @@ against a different commit from the one the tag names:
   .tar.gz, named VBA-EXCEL_UI-<version>, and a SHA256SUMS file. git archive
   honours the export-ignore attributes in .gitattributes, and the bundle is
   refused if an excluded path such as AGENTS.md is still in it.
-- verify-published TAG --repository OWNER/NAME --dir DIR [--asset NAME=SHA256]:
-  the GitHub release for the tag exists and is not a draft, its pre-release
+- verify-published TAG --repository OWNER/NAME --dir DIR [--asset NAME=SHA256]
+  [--draft]: the GitHub release for the tag exists and is published (with
+  --draft: exactly one draft release names the tag), its pre-release
   flag matches the version, its body equals the notes, and its assets are
   exactly the files in DIR/SHA256SUMS, that file, and each asset declared
   with --asset, such as a hand-built workbook, all with matching SHA-256
@@ -423,11 +424,13 @@ def bundle(root: Path, tag: str, out: Path) -> list[Path]:
 # verify-published
 
 
-def release_state_findings(release: dict[str, Any], tag: str, notes: str) -> list[str]:
-    """Return problems with a published release's state, flags and body."""
+def release_state_findings(release: dict[str, Any], tag: str, notes: str, draft: bool = False) -> list[str]:
+    """Return problems with a release's state, flags and body."""
     findings: list[str] = []
-    if release.get("draft"):
+    if release.get("draft") and not draft:
         findings.append(f"the release for {tag} is still a draft")
+    if draft and not release.get("draft"):
+        findings.append(f"the release for {tag} is not a draft")
     if release.get("tag_name") != tag:
         findings.append(f"the release names tag {release.get('tag_name')!r}, not {tag}")
     expected_prerelease = is_prerelease(tag_version(tag))
@@ -440,27 +443,52 @@ def release_state_findings(release: dict[str, Any], tag: str, notes: str) -> lis
     return findings
 
 
+def draft_release(api: Api, repository: str, tag: str) -> tuple[dict[str, Any] | None, list[str]]:
+    """Find the one draft release that names the tag.
+
+    A draft has no tag endpoint until it is published, so the drafts are read
+    from the release list, newest first.
+    """
+    listed = api.get_json(f"/repos/{repository}/releases?per_page=100")
+    if not isinstance(listed, list):
+        raise ReleaseError("the release list endpoint did not return a list")
+    drafts = [r for r in listed if isinstance(r, dict) and r.get("draft") and r.get("tag_name") == tag]
+    if not drafts:
+        return None, [f"no draft GitHub release exists for {tag}"]
+    if len(drafts) > 1:
+        return None, [f"{len(drafts)} draft GitHub releases exist for {tag}; delete all but one"]
+    return drafts[0], []
+
+
 def published_findings(api: Api, repository: str, tag: str, notes: str,
-                       sums_text: str, extras: dict[str, str] | None = None) -> list[str]:
-    """Compare the published GitHub release with the notes, SHA256SUMS and extras.
+                       sums_text: str, extras: dict[str, str] | None = None,
+                       draft: bool = False) -> list[str]:
+    """Compare the GitHub release with the notes, SHA256SUMS and extras.
 
     extras maps each additional expected asset, such as a hand-built workbook,
     to the SHA-256 recorded for it in the evidence record. The release must
-    hold exactly the bundle, SHA256SUMS and those assets.
+    hold exactly the bundle, SHA256SUMS and those assets. With draft, the
+    release checked is the draft for the tag, before it is published.
     """
     expected = parse_sums(sums_text)
     declared = dict(extras or {})
     clashes = sorted(name for name in declared if name in expected or name == SUMS)
     if clashes:
         raise ReleaseError(f"--asset {clashes[0]} is already part of the bundle")
-    try:
-        release = api.get_json(f"/repos/{repository}/releases/tags/{urllib.parse.quote(tag, safe='')}")
-    except NotFound:
-        return [f"no published GitHub release exists for {tag}"]
+    if draft:
+        found, missing = draft_release(api, repository, tag)
+        if found is None:
+            return missing
+        release: Any = found
+    else:
+        try:
+            release = api.get_json(f"/repos/{repository}/releases/tags/{urllib.parse.quote(tag, safe='')}")
+        except NotFound:
+            return [f"no published GitHub release exists for {tag}"]
     if not isinstance(release, dict):
         raise ReleaseError("the release endpoint did not return an object")
 
-    findings = release_state_findings(release, tag, notes)
+    findings = release_state_findings(release, tag, notes, draft)
     assets: dict[str, dict[str, Any]] = {str(asset.get("name")): asset
                                          for asset in release.get("assets") or []}
     wanted = set(expected) | {SUMS} | set(declared)
@@ -606,6 +634,8 @@ def parser() -> argparse.ArgumentParser:
                            metavar="NAME=SHA256",
                            help="an additional expected asset and its SHA-256, such as a "
                                 "workbook; repeat for each one")
+    published.add_argument("--draft", action="store_true",
+                           help="check the draft release for the tag, before it is published")
 
     bound = commands.add_parser("evidence", help="bind an Excel certification bundle to the tag")
     bound.add_argument("tag")
@@ -672,8 +702,9 @@ def run(args: argparse.Namespace, api: Api | None) -> int:
             raise ReleaseError(f"--asset {name} is declared more than once")
         extras[name] = digest
     sums_text = (args.dir / SUMS).read_text(encoding="utf-8")
-    findings = published_findings(api, args.repository, tag, tag_notes(root, tag), sums_text, extras)
-    print(f"Published release check for {tag}")
+    findings = published_findings(api, args.repository, tag, tag_notes(root, tag), sums_text, extras,
+                                  args.draft)
+    print(f"{'Draft' if args.draft else 'Published'} release check for {tag}")
     for finding in findings:
         print(f"  - {finding}")
     print("RESULT: " + ("FAIL" if findings else "PASS"))

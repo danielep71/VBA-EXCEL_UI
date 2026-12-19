@@ -169,6 +169,13 @@ Use only the categories needed by a release.
   artifact. The gate refuses tracked private keys, key stores and credential
   files (`*.pem`, `*.key`, `id_rsa`, `.env`, ...)
   ([#236](https://github.com/danielep71/VBA-EXCEL_UI/issues/236)).
+- Each release's source archives and `SHA256SUMS` carry a build provenance
+  attestation; check one with
+  `gh attestation verify <file> --repo danielep71/VBA-EXCEL_UI`. The Release
+  workflow creates the release as a draft, checks the draft's notes, asset
+  hashes and attestations, and only then publishes it.
+  `tools/release.py verify-published --draft` checks a draft
+  ([#234](https://github.com/danielep71/VBA-EXCEL_UI/issues/234)).
 
 ### 🔧 Changed
 
