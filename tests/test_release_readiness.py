@@ -78,6 +78,7 @@ class FakeApi:
         self.pushed: str | None = None
         self.milestone_items: list[dict[str, Any]] = []
         self.p1: list[dict[str, Any]] = []
+        self.main_runs: dict[str, dict[str, Any] | None] = {}
         self.alerts: dict[str, list[dict[str, Any]]] = {"code-scanning": [], "dependabot": [],
                                                         "secret-scanning": []}
 
@@ -105,6 +106,10 @@ class FakeApi:
             return [] if not path.endswith("page=1") else self.milestone_items
         if path.startswith(f"/repos/{REPOSITORY}/issues?labels=P1&state=open&"):
             return [] if not path.endswith("page=1") else self.p1
+        if path.startswith(f"/repos/{REPOSITORY}/actions/workflows/"):
+            workflow = path.split("/actions/workflows/", 1)[1].split("/", 1)[0]
+            run = self.main_runs.get(workflow, {"conclusion": "success", "event": "schedule"})
+            return {"workflow_runs": [] if run is None else [run]}
         for name, alerts in self.alerts.items():
             if name == "dependabot" and path == f"/repos/{REPOSITORY}/dependabot/alerts?state=open&per_page=100":
                 return alerts
@@ -163,6 +168,14 @@ class Readiness(unittest.TestCase):
                           "open_items": [{"number": 41, "title": "Release v9.9.9", "pull_request": False}]},
             "p1_open": [],
             "security_alerts": {source: {"error": None, "alerts": []} for source in readiness.ALERT_SOURCES},
+            "head_checks": [{"name": release.REQUIRED_CHECK, "app": release.CHECK_APP,
+                             "status": "completed", "conclusion": "success"},
+                            {"name": "CodeQL", "app": "github-advanced-security",
+                             "status": "completed", "conclusion": "success"},
+                            {"name": "Analyze (${{ matrix.language }})", "app": "github-actions",
+                             "status": "completed", "conclusion": "skipped"}],
+            "main_runs": {workflow: {"conclusion": "success", "event": "schedule"}
+                          for workflow in readiness.MAIN_WORKFLOWS},
         }
         data.update(changes)
         return data
@@ -231,6 +244,31 @@ class Readiness(unittest.TestCase):
         self.assertIn("the secret scanning alerts cannot be read (HTTP 403)", found[0])
         found = self.findings(self.data(security_alerts={}))
         self.assertEqual(found, [f"the {source} alerts were not read" for source in readiness.ALERT_SOURCES])
+
+    def test_every_check_on_the_head_and_on_main_must_pass(self) -> None:
+        checks = [{"name": release.REQUIRED_CHECK, "app": release.CHECK_APP,
+                   "status": "completed", "conclusion": "failure"},
+                  {"name": "CodeQL", "app": "github-advanced-security", "status": "completed",
+                   "conclusion": "failure", "url": "c1"},
+                  {"name": "Analyze (python)", "app": "github-actions", "status": "in_progress",
+                   "conclusion": None},
+                  {"name": "Gate", "app": "github-actions", "status": "completed", "conclusion": "neutral"}]
+        runs: dict[str, Any] = {workflow: {"conclusion": "success"} for workflow in readiness.MAIN_WORKFLOWS}
+        runs["external-links.yml"] = {"conclusion": "failure", "event": "schedule",
+                                      "created_at": "2026-12-14T06:48:45Z", "url": "r1"}
+        runs["scorecard.yml"] = None
+        del runs["wiki-badges.yml"]
+        found = [f for f in self.findings(self.data(head_checks=checks, main_runs=runs))
+                 if "Repository and module checks" not in f]
+        self.assertEqual(found, [
+            "check run 'CodeQL' concluded failure on the head c1",
+            "check run 'Analyze (python)' on the head is still in_progress",
+            "the latest run of external-links.yml on main (schedule, 2026-12-14T06:48:45Z) concluded failure r1",
+            "scorecard.yml has no completed run on main",
+            "the runs of wiki-badges.yml on main were not read"])
+        found = self.findings(self.data(head_checks=None, main_runs={}))
+        self.assertEqual(found[0], "the check runs on the head were not read")
+        self.assertEqual(len(found), 1 + len(readiness.MAIN_WORKFLOWS))
 
     def test_closing_references_bare_or_qualified_by_this_repository(self) -> None:
         body = (f"Closes #41, fixes {REPOSITORY}#50 and Resolves: {REPOSITORY.upper()}#51.\n"
@@ -401,6 +439,15 @@ class Readiness(unittest.TestCase):
             "open Dependabot alert #8 (high): pip GHSA-3 u8",
             "the secret scanning alerts cannot be read (HTTP 404); use a token with access to them "
             "and make sure the feature is on"])
+        api.main_runs["labels-drift.yml"] = {"conclusion": "failure", "event": "schedule",
+                                             "created_at": "t", "html_url": "r2"}
+        data = readiness.snapshot(api, REPOSITORY, NUMBER)
+        self.assertEqual(data["head_checks"][0]["name"], release.REQUIRED_CHECK)
+        self.assertEqual(data["main_runs"]["labels-drift.yml"],
+                         {"conclusion": "failure", "event": "schedule", "created_at": "t", "url": "r2"})
+        self.assertIn("the latest run of labels-drift.yml on main (schedule, t) concluded failure r2",
+                      self.findings(data))
+        api.main_runs.clear()
         api.alerts["dependabot"] = [{"number": n} for n in range(100)]
         api.alerts["secret-scanning"] = []
         data = readiness.snapshot(api, REPOSITORY, NUMBER)
