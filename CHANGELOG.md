@@ -176,6 +176,9 @@ Use only the categories needed by a release.
   hashes and attestations, and only then publishes it.
   `tools/release.py verify-published --draft` checks a draft
   ([#234](https://github.com/danielep71/VBA-EXCEL_UI/issues/234)).
+- The gate refuses a `Stop` or `Debug.Assert` statement in the production
+  modules under `src/`, which would halt Excel in break mode
+  ([#363](https://github.com/danielep71/VBA-EXCEL_UI/issues/363)).
 
 ### 🔧 Changed
 

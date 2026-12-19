@@ -264,6 +264,25 @@ class HouseLabels(GateTestCase):
             self.assertFails("non-house label")
 
 
+class BreakStatements(GateTestCase):
+    check = "break statements"
+
+    def test_passes_on_the_current_tree(self) -> None:
+        self.assertPasses()
+
+    def test_fails_on_stop_and_on_debug_assert(self) -> None:
+        self.repo.replace(RUNTIME, "\r\nEnd Sub\r\n",
+                          "\r\n        Stop\r\n        If True Then Debug.Assert False\r\nEnd Sub\r\n", count=1)
+        self.assertFails(f"{RUNTIME}:", "Stop halts Excel in break mode",
+                         "Debug.Assert halts Excel in break mode")
+
+    def test_comments_strings_and_debug_print_pass(self) -> None:
+        self.repo.replace(RUNTIME, "\r\nEnd Sub\r\n",
+                          "\r\n    'Stop here\r\n        Debug.Print \"Stop\" ' Debug.Assert\r\n"
+                          "        StopCount = 0\r\nEnd Sub\r\n", count=1)
+        self.assertPasses()
+
+
 class VbaAnalyzer(GateTestCase):
     check = "VBA analyzer"
 
