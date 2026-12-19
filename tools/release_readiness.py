@@ -23,12 +23,20 @@ reports NOT READY when any one no longer applies:
   Wiki commit (--wiki-revision), and pass every badge rule of
   tools/wiki_badges.py against VERSION at the head. A missing, failed, stale or
   unreadable Wiki result blocks readiness;
+- milestone: the open milestone of the version at the head (its title starts
+  with "v<VERSION>") must exist and hold no open issue or pull request, other
+  than an issue the pull request closes ("Closes #N" in its description) or
+  one allowed with --allow-open, such as an issue that only a published
+  release can close;
+- P1: no issue labelled P1 may be open anywhere in the repository, unless the
+  pull request closes it;
 - tag candidate (--tag-candidate, optional): the pull request must be merged
   into main, and the commit must be its merge commit, contain the head and
   have the same tree, so the tag names exactly the reviewed source.
 
-The tool reads the pull request, its comments, the check runs and the branch
-rules with the GitHub REST API, and the review threads with the GraphQL API,
+The tool reads the pull request, its comments, the check runs, the branch
+rules, VERSION at the head, the milestone and the open P1 issues with the
+GitHub REST API, and the review threads with the GraphQL API,
 using the token in GITHUB_TOKEN. --save-snapshot writes what it read to a JSON
 file, which records the rules in force for the release evidence; --snapshot
 judges a saved file again without the network. Commits are read from the local
@@ -41,6 +49,7 @@ Git or network error.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import re
@@ -57,10 +66,12 @@ import wiki_badges
 from release_evidence import DOCUMENTATION_RULE, is_documentation
 
 ROOT = Path(__file__).resolve().parents[1]
-SNAPSHOT_SCHEMA = 1
+SNAPSHOT_SCHEMA = 2
 CODEX_LOGIN = "chatgpt-codex-connector[bot]"
 CODEX_STATE_RE = re.compile(r"<!--\s*codex-review-state:v1\s+(\{.*?\})\s*-->", re.DOTALL)
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+# The closing keywords GitHub recognises in a pull request description.
+CLOSES_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)\b", re.IGNORECASE)
 PAGE = 100
 
 THREADS_QUERY = """
@@ -166,11 +177,55 @@ def review_threads(api: ReadinessApi, repository: str, number: int) -> list[dict
         after = connection["pageInfo"]["endCursor"]
 
 
+def paged(api: ReadinessApi, path: str) -> list[dict[str, Any]]:
+    """Every item of a paginated REST list; path already holds a query."""
+    items: list[dict[str, Any]] = []
+    page = 1
+    while True:
+        batch = api.get_json(f"{path}&per_page={PAGE}&page={page}")
+        if not isinstance(batch, list):
+            raise release.ReleaseError(f"{path.split('?', 1)[0]} did not return a list")
+        items += batch
+        if len(batch) < PAGE:
+            return items
+        page += 1
+
+
+def brief(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Number, title and kind of each issue or pull request, for the snapshot."""
+    return [{"number": item.get("number"), "title": item.get("title"),
+             "pull_request": "pull_request" in item} for item in items]
+
+
+def version_at(api: ReadinessApi, repository: str, sha: str) -> str:
+    """VERSION at a commit, read through the contents API."""
+    document = api.get_json(f"/repos/{repository}/contents/VERSION?ref={sha}")
+    if not isinstance(document, dict) or document.get("encoding") != "base64":
+        raise release.ReleaseError("the contents endpoint did not return VERSION as base64")
+    return base64.b64decode(str(document.get("content") or "")).decode("utf-8").strip()
+
+
+def milestone_state(api: ReadinessApi, repository: str, version: str) -> dict[str, Any]:
+    """The open milestones of the version and the open items of the only one."""
+    milestones = [m for m in paged(api, f"/repos/{repository}/milestones?state=open")
+                  if str(m.get("title") or "") == f"v{version}"
+                  or str(m.get("title") or "").startswith(f"v{version} ")]
+    found = [{"number": m.get("number"), "title": m.get("title")} for m in milestones]
+    items: list[dict[str, Any]] = []
+    if len(found) == 1:
+        items = brief(paged(api, f"/repos/{repository}/issues?milestone={found[0]['number']}&state=open"))
+    return {"milestones": found, "open_items": items}
+
+
 def snapshot(api: ReadinessApi, repository: str, number: int) -> dict[str, Any]:
     """Read everything the decision needs, as one JSON-ready document."""
     pull = api.get_json(f"/repos/{repository}/pulls/{number}")
     head = str(pull["head"]["sha"])
     base = str(pull["base"]["ref"])
+    version = version_at(api, repository, head)
+    milestone = milestone_state(api, repository, version)
+    p1 = [item for item in brief(paged(api, f"/repos/{repository}/issues?labels=P1&state=open"))
+          if not item["pull_request"]]
     rules = api.get_json(f"/repos/{repository}/rules/branches/{urllib.parse.quote(base, safe='')}")
     comments = issue_comments(api, repository, number)
     threads = review_threads(api, repository, number)
@@ -197,6 +252,10 @@ def snapshot(api: ReadinessApi, repository: str, number: int) -> dict[str, Any]:
         "threads": threads,
         "check_runs": runs,
         "rules": rules,
+        "version": version,
+        "closes": sorted({int(n) for n in CLOSES_RE.findall(str(pull.get("body") or ""))}),
+        "milestone": milestone,
+        "p1_open": p1,
     }
 
 
@@ -250,6 +309,32 @@ def rule_findings(rules: list[dict[str, Any]]) -> list[str]:
                for params in strict for check in params.get("required_status_checks") or []):
         findings.append(f"the base branch rules do not require '{release.REQUIRED_CHECK}' "
                         "as a strict status check")
+    return findings
+
+
+def issue_findings(data: dict[str, Any], allowed: set[int]) -> list[str]:
+    """An open item in the version's milestone, or an open P1 issue anywhere."""
+    findings: list[str] = []
+    version = data.get("version")
+    milestone = data.get("milestone") or {}
+    milestones = list(milestone.get("milestones") or [])
+    closes = {int(n) for n in data.get("closes") or []}
+    if not milestones:
+        findings.append(f"no open milestone is titled v{version}")
+    elif len(milestones) > 1:
+        titles = ", ".join(repr(m.get("title")) for m in milestones)
+        findings.append(f"{len(milestones)} open milestones match v{version}: {titles}")
+    else:
+        title = milestones[0].get("title")
+        for item in milestone.get("open_items") or []:
+            number = item.get("number")
+            if number == data.get("pull_request") or number in closes or number in allowed:
+                continue
+            kind = "pull request" if item.get("pull_request") else "issue"
+            findings.append(f"{kind} #{number} is still open in milestone {title!r}: {item.get('title')}")
+    for item in data.get("p1_open") or []:
+        if item.get("number") not in closes:
+            findings.append(f"P1 issue #{item.get('number')} is open: {item.get('title')}")
     return findings
 
 
@@ -319,7 +404,8 @@ def wiki_findings(root: Path, head: str, wiki: Path, revision: str) -> tuple[lis
 
 
 def evaluate(root: Path, data: dict[str, Any], certified: str, tag_candidate: str | None,
-             wiki: Path, wiki_revision: str) -> tuple[list[str], dict[str, str | None]]:
+             wiki: Path, wiki_revision: str,
+             allowed: set[int] | None = None) -> tuple[list[str], dict[str, str | None]]:
     """Return every finding and the SHAs the report names."""
     if data.get("schema") != SNAPSHOT_SCHEMA:
         raise release.ReleaseError(f"unsupported snapshot schema {data.get('schema')!r}")
@@ -335,6 +421,7 @@ def evaluate(root: Path, data: dict[str, Any], certified: str, tag_candidate: st
     findings += thread_findings(list(data.get("threads") or []))
     findings += release.run_findings(list(data.get("check_runs") or []), head)
     findings += rule_findings(list(data.get("rules") or []))
+    findings += issue_findings(data, allowed or set())
 
     identities: dict[str, str | None] = {"head": head, "reviewed": reviewed,
                                          "certified": None, "certified tree": None,
@@ -381,6 +468,9 @@ def parser() -> argparse.ArgumentParser:
                       help="the final Wiki commit recorded for the release")
     root.add_argument("--tag-candidate",
                       help="the commit to tag, normally the merge commit on main")
+    root.add_argument("--allow-open", type=int, action="append", default=[], metavar="ISSUE",
+                      help="an issue of the milestone that may stay open, such as one only the "
+                           "published release can close; repeat for each one")
     root.add_argument("--root", type=Path, default=ROOT, help="the Git repository (default: this one)")
     source = root.add_mutually_exclusive_group()
     source.add_argument("--snapshot", type=Path,
@@ -407,11 +497,13 @@ def run(args: argparse.Namespace, api: ReadinessApi | None) -> int:
                 handle.write("\n")
 
     findings, identities = evaluate(args.root.resolve(), data, args.certified, args.tag_candidate,
-                                    args.wiki, args.wiki_revision)
+                                    args.wiki, args.wiki_revision, set(args.allow_open))
     print(f"Release readiness for {args.repository} #{args.pull_request} "
           f"({data.get('head_ref')} into {data.get('base_ref')}, read {data.get('captured_at')})")
     for label, value in identities.items():
         print(f"  {label + ':':<16}{value or '-'}")
+    if args.allow_open:
+        print(f"  {'allowed open:':<16}{', '.join(f'#{n}' for n in sorted(set(args.allow_open)))}")
     for finding in findings:
         print(f"  - {finding}")
     print("RESULT: " + ("NOT READY" if findings else "READY"))

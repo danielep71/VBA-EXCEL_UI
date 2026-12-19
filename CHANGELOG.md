@@ -183,6 +183,12 @@ Use only the categories needed by a release.
   static checks, and lists `gh attestation verify` among the post-publication
   checks
   ([#361](https://github.com/danielep71/VBA-EXCEL_UI/issues/361)).
+- `tools/release_readiness.py` reports NOT READY while the version's milestone
+  holds an open issue or pull request, or while a `P1` issue is open anywhere.
+  An issue the pull request closes does not block; `--allow-open <issue>` names
+  one that only the published release can close. The snapshot format is now
+  version 2
+  ([#357](https://github.com/danielep71/VBA-EXCEL_UI/issues/357)).
 
 ### 🔧 Changed
 

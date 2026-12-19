@@ -383,7 +383,15 @@ It prints the head, the reviewed, certified and Wiki commits, and ends with
   `VERSION` at the head;
 - the rules GitHub applies to `main` no longer dismiss stale approvals, require
   resolved threads, or require **Repository and module checks** as a strict
-  check.
+  check;
+- no open milestone is titled `vX.Y.Z` (the version at the head), more than one
+  is, or that milestone still holds an open issue or pull request;
+- an issue labelled `P1` is open anywhere in the repository.
+
+An issue that the pull request closes (`Closes #N` in its description) does not
+block. An issue that only the published release can close, such as one whose
+acceptance needs the Release run, is named with `--allow-open <issue>`, once
+per issue; the report lists it under *allowed open*.
 
 A review applies to the commit it read. A new commit of any kind makes the
 review stale, and a commit that changes anything other than documentation also
