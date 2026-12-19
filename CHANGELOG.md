@@ -179,6 +179,10 @@ Use only the categories needed by a release.
 - The gate refuses a `Stop` or `Debug.Assert` statement in the production
   modules under `src/`, which would halt Excel in break mode
   ([#363](https://github.com/danielep71/VBA-EXCEL_UI/issues/363)).
+- The release procedure requires `tools/check_settings.py --strict` with the
+  static checks, and lists `gh attestation verify` among the post-publication
+  checks
+  ([#361](https://github.com/danielep71/VBA-EXCEL_UI/issues/361)).
 
 ### 🔧 Changed
 
