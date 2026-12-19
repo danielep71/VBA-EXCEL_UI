@@ -176,6 +176,10 @@ Use only the categories needed by a release.
   hashes and attestations, and only then publishes it.
   `tools/release.py verify-published --draft` checks a draft
   ([#234](https://github.com/danielep71/VBA-EXCEL_UI/issues/234)).
+- The release procedure requires `tools/check_settings.py --strict` with the
+  static checks, and lists `gh attestation verify` among the post-publication
+  checks
+  ([#361](https://github.com/danielep71/VBA-EXCEL_UI/issues/361)).
 
 ### 🔧 Changed
 

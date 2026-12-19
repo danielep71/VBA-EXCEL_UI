@@ -219,6 +219,15 @@ recovery behavior.
   normal form. It needs Node.js, plus Ruff and mypy from
   `tools/requirements-quality-ci.txt`; with `--ci`, a check whose tool is
   missing fails instead of being skipped.
+- Run `tools/check_settings.py --strict` with my administrator token; it must
+  end with `PASS`, so the live repository settings still match
+  `.github/repository-settings.json`
+  ([docs/GOVERNANCE.md](docs/GOVERNANCE.md)):
+
+  ```text
+  GITHUB_TOKEN="$(gh auth token)" python3 tools/check_settings.py --repository danielep71/VBA-EXCEL_UI --strict
+  ```
+
 - Scan for secrets or generated files.
 
 Capture commands, tool versions, timestamps, and complete results. Rerun affected gates after any change.
@@ -589,6 +598,7 @@ about.
 | Tag resolves to the certified SHA, or to a later one with documentation-only changes recorded in the evidence manifest | ☐ |
 | `VERSION` and changelog match the tag (`verify`) | ☐ |
 | Assets download and hashes match (`verify-published`) | ☐ |
+| Each bundle file passes `gh attestation verify <file> --repo danielep71/VBA-EXCEL_UI` | ☐ |
 | Evidence files and the readiness file attached and declared with `--asset` | ☐ |
 | Installation links and examples work | ☐ |
 | Packaged artifact opens and passes its smoke test | ☐ |
@@ -638,7 +648,7 @@ Do not silently replace assets or move the tag.
 | 2 | Version surfaces synchronized | ☐ |
 | 3 | Changelog finalized | ☐ |
 | 4 | Installation verified cleanly; documentation-diff checklist complete | ☐ |
-| 5 | Static checks pass | ☐ |
+| 5 | Static checks and `check_settings.py --strict` pass | ☐ |
 | 6 | Excel certification passes | ☐ |
 | 7 | Artifacts built and packaged-tested | ☐ |
 | 8 | Hashes and evidence recorded; `release.py evidence` passes on the tag | ☐ |
