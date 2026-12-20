@@ -1197,6 +1197,7 @@ editing.
   and the release is published only after its draft passes every check
   ([#234](https://github.com/danielep71/VBA-EXCEL_UI/issues/234)).
 
+The final head `e63635f` is certified on Excel 16.0 build 20527, 64-bit.
 [CHANGELOG.md](CHANGELOG.md) lists every change, and
 [INSTALLATION.md](INSTALLATION.md#current-release-boundaries) states what the
 release certifies.

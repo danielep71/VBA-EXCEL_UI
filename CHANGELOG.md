@@ -131,6 +131,12 @@ commit authorship (#233, #235, #236, #357–#363).
 The existing public API is unchanged: `RibbonPolicy` is an optional trailing
 parameter whose default keeps the v1.1.3 behavior.
 
+| Evidence | State |
+|---|---|
+| Static validation | `python3 tools/verify.py --ci` passes on the final head |
+| Excel runtime certification | The final head `e63635f` certified on Excel 16.0 build 20527, 64-bit, on Windows 11 (2026-12-20): `RESULT: PASS \| COMPLETE`, 69 cases of 6 units, manifest version 4, 70 observations read back |
+| Wiki | Tracks v1.2.0 at Wiki commit `d96eb26`, where the badge gate passes |
+
 ### ➕ Added
 
 - Snapshot restore can restore the Ribbon from any window
