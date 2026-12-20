@@ -215,7 +215,7 @@ Option Explicit
 '   Daniele Penza
 '
 ' VERSION
-'   1.1.3
+'   1.2.0
 '
 ' HISTORY
 '   2026-12-17 - Demo_Test_RunSelectorChecks, Z01-Z05 (#22).

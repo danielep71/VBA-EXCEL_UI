@@ -187,7 +187,7 @@ Option Private Module
 '   Daniele Penza
 '
 ' VERSION
-'   1.1.3
+'   1.2.0
 '
 ' HISTORY
 '   2026-12-17 - Restoring the Scroll Bars keeps each window's Workbook Tabs
