@@ -360,6 +360,9 @@ parameter whose default keeps the v1.1.3 behavior.
   count to every visitor. The stargazers page it linked to answers HTTP 404
   without a GitHub session
   ([#369](https://github.com/danielep71/VBA-EXCEL_UI/issues/369)).
+- The README's Regression badge counts 69 cases, as the version 4 manifest
+  and the case inventory text do, instead of 68
+  ([#375](https://github.com/danielep71/VBA-EXCEL_UI/issues/375)).
 - The v1.1.3 review finding crosswalk, release-blocker status and *At a
   glance* rows record that #37, #46, #49 and #53 closed with the tag
   `v1.1.3` on `51174dc01c3daf7883a76fc8c2ddefb6c8ac1d44`, the merge commit of
