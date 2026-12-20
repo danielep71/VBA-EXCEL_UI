@@ -343,6 +343,26 @@ class Bundle(ReleaseRepository):
         for path in paths[:2]:
             self.assertEqual(sums[path.name], hashlib.sha256(path.read_bytes()).hexdigest())
 
+    def test_bundle_diff_lists_added_and_removed_paths(self) -> None:
+        commit(self.root, {"src/M_NEW.bas": "Option Explicit\r\n", "docs/GUIDE.md": "guide\n"})
+        git(self.root, "rm", "-q", "src/M_EXAMPLE.bas")
+        git(self.root, "commit", "-q", "-m", "remove")
+        status, out, _ = self.cli("bundle-diff", "v1.2.0")
+        self.assertEqual(status, 0)
+        lines = out.splitlines()
+        self.assertTrue(lines[0].startswith("Bundle diff v1.2.0 -> HEAD ("))
+        self.assertEqual(lines[1], "  files: 3 -> 4")
+        self.assertRegex(lines[2], r"^  zip size: [\d,]+ -> [\d,]+ bytes \([+-]\d+\.\d%\)$")
+        self.assertEqual(lines[3:], ["  added (2):", "    + docs/GUIDE.md", "    + src/M_NEW.bas",
+                                     "  removed (1):", "    - src/M_EXAMPLE.bas"])
+        # The export-ignore rules apply to both sides, as in the bundle.
+        self.assertNotIn("AGENTS.md", out)
+
+    def test_bundle_diff_needs_an_existing_tag(self) -> None:
+        status, _, err = self.cli("bundle-diff", "v0.9.0")
+        self.assertEqual(status, 2)
+        self.assertIn("tag v0.9.0 does not exist", err)
+
     def test_archive_still_holding_an_excluded_file_is_refused(self) -> None:
         sha = commit(self.root, {".gitattributes": "* text=auto eol=lf\n"})
         self.tag("v1.2.1", sha)

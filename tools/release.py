@@ -25,6 +25,10 @@ against a different commit from the one the tag names:
   exactly the files in DIR/SHA256SUMS, that file, and each asset declared
   with --asset, such as a hand-built workbook, all with matching SHA-256
   values.
+- bundle-diff TAG [--to REVISION]: compares the source archive of a previous
+  release tag with the one REVISION would produce (default HEAD, so it can run
+  before tagging): the paths added and removed and the size of each .zip. It
+  only reports; read it before tagging.
 - evidence TAG --bundle DIR --repository OWNER/NAME --out DIR: binds the Excel
   certification bundle in DIR to the tag (tools/release_evidence.py). The tag
   must be annotated and name no branch, the bundle must pass every check of
@@ -52,6 +56,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -420,6 +425,31 @@ def bundle(root: Path, tag: str, out: Path) -> list[Path]:
     return [*written, sums]
 
 
+def archive_listing(root: Path, revision: str, folder: Path) -> tuple[set[str], int]:
+    """Return the files and the .zip size of git archive output for a revision."""
+    target = folder / f"{len(list(folder.iterdir()))}.zip"
+    git_text(root, "archive", "--format=zip", "--prefix=x/", f"--output={target.resolve()}", revision)
+    return {name[2:] for name in archive_files(target)}, target.stat().st_size
+
+
+def bundle_diff(root: Path, previous: str, revision: str) -> str:
+    """Report the paths added and removed, and the .zip size change, since a release tag."""
+    if tag_commit(root, previous) is None:
+        raise ReleaseError(f"tag {previous} does not exist")
+    sha = git_text(root, "rev-parse", "--verify", f"{revision}^{{commit}}").strip()
+    with tempfile.TemporaryDirectory() as folder:
+        before, before_size = archive_listing(root, f"refs/tags/{previous}", Path(folder))
+        after, after_size = archive_listing(root, sha, Path(folder))
+    added, removed = sorted(after - before), sorted(before - after)
+    change = (after_size - before_size) / before_size * 100 if before_size else 0.0
+    lines = [f"Bundle diff {previous} -> {revision} ({sha[:12]})",
+             f"  files: {len(before)} -> {len(after)}",
+             f"  zip size: {before_size:,} -> {after_size:,} bytes ({change:+.1f}%)",
+             f"  added ({len(added)}):", *[f"    + {path}" for path in added],
+             f"  removed ({len(removed)}):", *[f"    - {path}" for path in removed]]
+    return "\n".join(lines) + "\n"
+
+
 # --------------------------------------------------------------------------
 # verify-published
 
@@ -624,6 +654,11 @@ def parser() -> argparse.ArgumentParser:
     build.add_argument("tag")
     build.add_argument("--out", type=Path, required=True, help="a new or empty directory")
 
+    diff = commands.add_parser("bundle-diff",
+                               help="list the archive paths added and removed since a release tag")
+    diff.add_argument("tag", help="the previous release tag, such as v1.1.3")
+    diff.add_argument("--to", default="HEAD", help="the revision to compare (default: HEAD)")
+
     published = commands.add_parser("verify-published", help="check a published GitHub release")
     published.add_argument("tag")
     published.add_argument("--repository", type=repository_name, required=True,
@@ -690,6 +725,10 @@ def run(args: argparse.Namespace, api: Api | None) -> int:
     if args.command == "bundle":
         for path in bundle(root, tag, args.out):
             print(path)
+        return 0
+
+    if args.command == "bundle-diff":
+        sys.stdout.write(bundle_diff(root, tag, args.to))
         return 0
 
     if api is None:
