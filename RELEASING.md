@@ -363,7 +363,7 @@ Run it from a clone that has fetched that head, with a token in `GITHUB_TOKEN`
 requests), and save what it read:
 
 ```bash
-git fetch origin
+git fetch --tags origin
 python3 tools/release_readiness.py <pr-number> --repository danielep71/VBA-EXCEL_UI \
   --certified <certified-sha> --wiki <wiki-clone> --wiki-revision <wiki-sha> \
   --save-snapshot VBA-EXCEL_UI-X.Y.Z-readiness.json
@@ -398,7 +398,11 @@ It prints the head, the reviewed, certified and Wiki commits, and ends with
 - the latest completed run on `main` of CodeQL, External links, Detect
   issue-label drift, OpenSSF Scorecard or Wiki badges did not conclude
   `success`. These workflows also, or only, run on a schedule, so they can fail
-  without a pull request; re-run one by hand once its cause is fixed.
+  without a pull request; re-run one by hand once its cause is fixed;
+- a commit between the previous `vX.Y.Z` tag and the head, merges excluded, is
+  not authored with my GitHub noreply address or a GitHub bot's, or carries a
+  `Co-Authored-By` trailer that credits an assistant. The report prints the
+  previous tag it used; fetch the tags first (`git fetch --tags`).
 
 An issue that the pull request closes (`Closes #N` in its description) does not
 block. An issue that only the published release can close, such as one whose

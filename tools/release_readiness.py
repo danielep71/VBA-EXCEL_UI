@@ -39,6 +39,10 @@ reports NOT READY when any one no longer applies:
   success, neutral or skipped, and the latest completed run on main of each
   workflow in MAIN_WORKFLOWS (those that also, or only, run on a schedule) must
   have concluded success;
+- authors: every commit between the latest vX.Y.Z tag before the head and the
+  head, merges excluded, must be authored with my GitHub noreply address or a
+  GitHub bot's, and none may carry a Co-Authored-By trailer that credits an
+  assistant. Fetch the tags first, or older commits are checked too;
 - tag candidate (--tag-candidate, optional): the pull request must be merged
   into main, and the commit must be its merge commit, contain the head and
   have the same tree, so the tag names exactly the reviewed source.
@@ -82,6 +86,14 @@ SNAPSHOT_SCHEMA = 4
 MAIN_WORKFLOWS = ("codeql.yml", "external-links.yml", "labels-drift.yml", "scorecard.yml",
                   "wiki-badges.yml")
 PASSING_CONCLUSIONS = {"success", "neutral", "skipped"}
+# The only author address of my commits, and the form of a GitHub bot's.
+OWNER_EMAIL = "104122869+danielep71@users.noreply.github.com"
+BOT_EMAIL_RE = re.compile(r"^\d+\+[A-Za-z0-9-]+\[bot\]@users\.noreply\.github\.com$")
+NOREPLY_RE = re.compile(r"@users\.noreply\.github\.com$")
+# A Co-Authored-By trailer that credits an assistant rather than a person.
+ASSISTANT_TRAILER_RE = re.compile(
+    r"^co-authored-by:.*(?:anthropic|openai|claude|chatgpt|codex|copilot|gemini)",
+    re.IGNORECASE | re.MULTILINE)
 # The three alert lists, by the name the snapshot and the findings use.
 ALERT_SOURCES = {"code scanning": "code-scanning", "Dependabot": "dependabot",
                  "secret scanning": "secret-scanning"}
@@ -515,6 +527,29 @@ def resolve(root: Path, revision: str) -> str:
     return release.git_text(root, "rev-parse", "--verify", f"{revision}^{{commit}}").strip()
 
 
+def author_findings(root: Path, head: str) -> tuple[list[str], str | None]:
+    """Author and co-author findings for the commits since the previous release tag.
+
+    An author address is named only when it is a GitHub noreply address, so a
+    private address never reaches the report.
+    """
+    described = release.git(root, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", head)
+    tag = described.stdout.decode("utf-8", "replace").strip() if described.returncode == 0 else None
+    span = f"{tag}..{head}" if tag else head
+    log = release.git_text(root, "log", "--no-merges", "--format=%H%x00%an%x00%ae%x00%B%x1e", span)
+    findings: list[str] = []
+    for record in log.split("\x1e"):
+        if not record.strip():
+            continue
+        sha, name, email, body = record.strip("\n").split("\x00", 3)
+        if email != OWNER_EMAIL and not BOT_EMAIL_RE.match(email):
+            shown = email if NOREPLY_RE.search(email) else "an address that is not a GitHub noreply address"
+            findings.append(f"commit {sha[:12]} is authored by {name} with {shown}")
+        if ASSISTANT_TRAILER_RE.search(body):
+            findings.append(f"commit {sha[:12]} has a Co-Authored-By trailer that credits an assistant")
+    return findings, tag
+
+
 def certification_findings(root: Path, certified: str, head: str) -> list[str]:
     """The certified commit must precede the head, and only documentation may differ."""
     if release.git(root, "merge-base", "--is-ancestor", certified, head).returncode != 0:
@@ -596,7 +631,7 @@ def evaluate(root: Path, data: dict[str, Any], certified: str, tag_candidate: st
 
     identities: dict[str, str | None] = {"head": head, "reviewed": reviewed,
                                          "certified": None, "certified tree": None,
-                                         "Wiki": None, "tag candidate": None}
+                                         "Wiki": None, "tag candidate": None, "previous tag": None}
     if not commit_exists(root, head):
         findings.append(f"the head {head} is not in the local clone; fetch it")
         return findings, identities
@@ -609,6 +644,8 @@ def evaluate(root: Path, data: dict[str, Any], certified: str, tag_candidate: st
         identities["certified tree"] = release.git_text(
             root, "rev-parse", f"{certified_sha}^{{tree}}").strip()
         findings += certification_findings(root, certified_sha, head)
+    authored, identities["previous tag"] = author_findings(root, head)
+    findings += authored
     wiki_found, identities["Wiki"] = wiki_findings(root, head, wiki, wiki_revision)
     findings += wiki_found
     if tag_candidate is not None:

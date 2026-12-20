@@ -28,7 +28,7 @@ import release_readiness as readiness  # noqa: E402
 import wiki_badges  # noqa: E402
 
 GIT_ENV = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
-               GIT_AUTHOR_NAME="Test", GIT_AUTHOR_EMAIL="test@example.invalid",
+               GIT_AUTHOR_NAME="Test", GIT_AUTHOR_EMAIL=readiness.OWNER_EMAIL,
                GIT_COMMITTER_NAME="Test", GIT_COMMITTER_EMAIL="test@example.invalid")
 for _name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
     GIT_ENV.pop(_name, None)
@@ -272,6 +272,38 @@ class Readiness(unittest.TestCase):
         found = self.findings(self.data(head_checks=None, main_runs={}))
         self.assertEqual(found[0], "the check runs on the head were not read")
         self.assertEqual(len(found), 1 + len(readiness.MAIN_WORKFLOWS))
+
+    def commit_as(self, email: str, message: str = "change", name: str = "Someone") -> str:
+        (self.root / "docs").mkdir(exist_ok=True)
+        log = self.root / "docs" / "log.md"
+        log.write_text((log.read_text(encoding="utf-8") if log.exists() else "") + message + email + "\n",
+                       encoding="utf-8")
+        git(self.root, "add", "-A")
+        subprocess.run(["git", "-c", f"user.name={name}", "-c", f"user.email={email}", "commit", "-q",
+                        f"--author={name} <{email}>", "-m", message], cwd=self.root, check=True,
+                       env={k: v for k, v in GIT_ENV.items() if not k.startswith("GIT_AUTHOR")})
+        return git(self.root, "rev-parse", "HEAD")
+
+    def head_data(self, head: str) -> dict[str, Any]:
+        return self.data(head_sha=head, codex=readiness.codex_states([codex_comment(head)]),
+                         check_runs=[check_run(head)])
+
+    def test_commits_since_the_previous_tag_must_be_mine_or_a_bot(self) -> None:
+        self.commit_as("someone@example.invalid", name="Old")  # before the tag: not read
+        git(self.root, "tag", "-a", "v9.9.8", "-m", "v9.9.8")
+        private = self.commit_as("someone@example.invalid")
+        other = self.commit_as("123+other@users.noreply.github.com", name="Other")
+        self.commit_as("49699333+dependabot[bot]@users.noreply.github.com", name="dependabot[bot]")
+        assisted = self.commit_as(readiness.OWNER_EMAIL, "change\n\nCo-Authored-By: Assistant <noreply@anthropic.com>")
+        human = self.commit_as(readiness.OWNER_EMAIL,
+                               "change\n\nCo-Authored-By: A Person <123+person@users.noreply.github.com>")
+        found, tag = readiness.author_findings(self.root, human)
+        self.assertEqual(tag, "v9.9.8")
+        self.assertEqual(found, [
+            f"commit {assisted[:12]} has a Co-Authored-By trailer that credits an assistant",
+            f"commit {other[:12]} is authored by Other with 123+other@users.noreply.github.com",
+            f"commit {private[:12]} is authored by Someone with an address that is not a GitHub noreply address"])
+        self.assertNotIn("someone@example.invalid", " ".join(self.findings(self.head_data(human), certified=self.head)))
 
     def test_closing_references_bare_or_qualified_by_this_repository(self) -> None:
         body = (f"Closes #41, fixes {REPOSITORY}#50 and Resolves: {REPOSITORY.upper()}#51.\n"

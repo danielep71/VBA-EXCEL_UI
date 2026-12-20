@@ -198,6 +198,11 @@ Use only the categories needed by a release.
   of each scheduled workflow (CodeQL, External links, label drift, Scorecard,
   Wiki badges) to have succeeded. The snapshot format is now version 4
   ([#359](https://github.com/danielep71/VBA-EXCEL_UI/issues/359)).
+- `tools/release_readiness.py` also checks every commit since the previous
+  release tag: its author must be my GitHub noreply address or a GitHub bot,
+  and no `Co-Authored-By` trailer may credit an assistant. The report names the
+  previous tag it read
+  ([#360](https://github.com/danielep71/VBA-EXCEL_UI/issues/360)).
 
 ### 🔧 Changed
 
