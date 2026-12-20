@@ -90,10 +90,13 @@ PASSING_CONCLUSIONS = {"success", "neutral", "skipped"}
 OWNER_EMAIL = "104122869+danielep71@users.noreply.github.com"
 BOT_EMAIL_RE = re.compile(r"^\d+\+[A-Za-z0-9-]+\[bot\]@users\.noreply\.github\.com$")
 NOREPLY_RE = re.compile(r"@users\.noreply\.github\.com$")
-# A Co-Authored-By trailer that credits an assistant rather than a person.
-ASSISTANT_TRAILER_RE = re.compile(
-    r"^co-authored-by:.*(?:anthropic|openai|claude|chatgpt|codex|copilot|gemini)",
-    re.IGNORECASE | re.MULTILINE)
+# A Co-Authored-By trailer, and the addresses that identify an assistant rather
+# than a person: an assistant vendor's domain, GitHub Copilot's noreply
+# address, or any GitHub bot. A person's name is never judged.
+CO_AUTHOR_RE = re.compile(r"^co-authored-by:[^<\n]*<([^>\n]+)>", re.IGNORECASE | re.MULTILINE)
+ASSISTANT_EMAIL_RE = re.compile(
+    r"(?:@anthropic\.com|@openai\.com|^\d+\+copilot@users\.noreply\.github\.com"
+    r"|\[bot\]@users\.noreply\.github\.com)$", re.IGNORECASE)
 # The three alert lists, by the name the snapshot and the findings use.
 ALERT_SOURCES = {"code scanning": "code-scanning", "Dependabot": "dependabot",
                  "secret scanning": "secret-scanning"}
@@ -545,7 +548,7 @@ def author_findings(root: Path, head: str) -> tuple[list[str], str | None]:
         if email != OWNER_EMAIL and not BOT_EMAIL_RE.match(email):
             shown = email if NOREPLY_RE.search(email) else "an address that is not a GitHub noreply address"
             findings.append(f"commit {sha[:12]} is authored by {name} with {shown}")
-        if ASSISTANT_TRAILER_RE.search(body):
+        if any(ASSISTANT_EMAIL_RE.search(address.strip()) for address in CO_AUTHOR_RE.findall(body)):
             findings.append(f"commit {sha[:12]} has a Co-Authored-By trailer that credits an assistant")
     return findings, tag
 

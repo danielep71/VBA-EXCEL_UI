@@ -295,11 +295,18 @@ class Readiness(unittest.TestCase):
         other = self.commit_as("123+other@users.noreply.github.com", name="Other")
         self.commit_as("49699333+dependabot[bot]@users.noreply.github.com", name="dependabot[bot]")
         assisted = self.commit_as(readiness.OWNER_EMAIL, "change\n\nCo-Authored-By: Assistant <noreply@anthropic.com>")
+        copilot = self.commit_as(readiness.OWNER_EMAIL,
+                                 "change\n\nCo-authored-by: Copilot <175728472+Copilot@users.noreply.github.com>")
+        bot = self.commit_as(readiness.OWNER_EMAIL,
+                             "change\n\nCo-Authored-By: Review <1+review-agent[bot]@users.noreply.github.com>")
+        # A person named like an assistant is still a person.
         human = self.commit_as(readiness.OWNER_EMAIL,
-                               "change\n\nCo-Authored-By: A Person <123+person@users.noreply.github.com>")
+                               "change\n\nCo-Authored-By: Claude Martin <123+cmartin@users.noreply.github.com>")
         found, tag = readiness.author_findings(self.root, human)
         self.assertEqual(tag, "v9.9.8")
         self.assertEqual(found, [
+            f"commit {bot[:12]} has a Co-Authored-By trailer that credits an assistant",
+            f"commit {copilot[:12]} has a Co-Authored-By trailer that credits an assistant",
             f"commit {assisted[:12]} has a Co-Authored-By trailer that credits an assistant",
             f"commit {other[:12]} is authored by Other with 123+other@users.noreply.github.com",
             f"commit {private[:12]} is authored by Someone with an address that is not a GitHub noreply address"])

@@ -401,7 +401,8 @@ It prints the head, the reviewed, certified and Wiki commits, and ends with
   without a pull request; re-run one by hand once its cause is fixed;
 - a commit between the previous `vX.Y.Z` tag and the head, merges excluded, is
   not authored with my GitHub noreply address or a GitHub bot's, or carries a
-  `Co-Authored-By` trailer that credits an assistant. The report prints the
+  `Co-Authored-By` trailer whose address is an assistant's (an `anthropic.com`
+  or `openai.com` address, GitHub Copilot's, or any GitHub bot's). The report prints the
   previous tag it used; fetch the tags first (`git fetch --tags`).
 
 An issue that the pull request closes (`Closes #N` in its description) does not
