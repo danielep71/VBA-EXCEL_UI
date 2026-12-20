@@ -73,6 +73,7 @@ Pushing a `vX.Y.Z` tag starts the **Release** workflow
 | Notes | `notes vX.Y.Z` | Prints that changelog section, which becomes the release body |
 | Classify | `is-prerelease vX.Y.Z` | Prints `true` when the version has a pre-release suffix, such as `1.2.0-rc.1`, and `false` otherwise |
 | Bundle | `bundle vX.Y.Z --out DIR` | Writes `git archive` output of the tag as `VBA-EXCEL_UI-X.Y.Z.zip` and `VBA-EXCEL_UI-X.Y.Z.tar.gz`, plus `SHA256SUMS`, and refuses an archive that still holds `AGENTS.md` or a path under `.github/`, two of the paths `.gitattributes` marks `export-ignore` |
+| Bundle diff | `bundle-diff vPREVIOUS [--to REVISION]` (local) | Lists the archive paths added and removed since the previous release tag and the change in `.zip` size, for `HEAD` unless `--to` names another revision; it only reports |
 | Attest | (workflow only) | Signs a build provenance attestation for every file of the bundle with `actions/attest-build-provenance`, binding it to the workflow run and the tagged commit |
 | Publish | (workflow only) | Creates a draft GitHub Release from the tag with `gh release create --draft`, using the notes and the bundle, marked as a pre-release when `is-prerelease` prints `true`; checks the draft with `verify-published --draft` and every asset with `gh attestation verify`; only then publishes it and runs `verify-published` again |
 | Evidence | `evidence vX.Y.Z --bundle DIR --repository danielep71/VBA-EXCEL_UI --out DIR` (local only) | Binds the Excel certification bundle to the tag: refuses a lightweight or ambiguous tag, a bundle that fails any check of `tools/check_excel_evidence.py`, an unknown or missing evidence field, a module digest that differs at the tag, a tag whose required check has not passed, and any change after the certified commit other than to a `.md` file or `docs/`; writes the evidence manifest as JSON and text, copies of the runtime evidence and a checksum file |
@@ -275,6 +276,14 @@ Planned outputs:
 The source archives need no manual step: the workflow builds them from the
 pushed tag with `git archive`, so the `export-ignore` rules in `.gitattributes`
 apply.
+
+Before tagging, compare what the archive will hold with the previous release,
+and explain every added or removed path and any large change in size; an
+unexpected file blocks the tag:
+
+```bash
+python3 tools/release.py bundle-diff v<previous>
+```
 
 The demo workbook is built on Windows with Excel by one command, from a clean
 checkout of the tag:
@@ -629,7 +638,7 @@ about.
 | Evidence files and the readiness file attached and declared with `--asset` | ☐ |
 | Installation links and examples work | ☐ |
 | Packaged artifact opens and passes its smoke test | ☐ |
-| Source archive contains expected release files | ☐ |
+| Source archive contains expected release files (`bundle-diff` read before tagging) | ☐ |
 | Default branch is ready for the next Unreleased cycle | ☐ |
 
 Do not announce broad availability until these checks pass.

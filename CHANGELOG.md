@@ -203,6 +203,10 @@ Use only the categories needed by a release.
   and no `Co-Authored-By` trailer may credit an assistant. The report names the
   previous tag it read
   ([#360](https://github.com/danielep71/VBA-EXCEL_UI/issues/360)).
+- `tools/release.py bundle-diff vPREVIOUS` lists the paths the source archive
+  gains and loses since the previous release and the change in its size, so an
+  unexpected file is seen before tagging
+  ([#362](https://github.com/danielep71/VBA-EXCEL_UI/issues/362)).
 
 ### 🔧 Changed
 
