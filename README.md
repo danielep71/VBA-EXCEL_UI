@@ -1061,16 +1061,16 @@ A tested demo workbook is published as a GitHub Release asset, named for the tag
 EXCEL_UI_DEMO_v<major>.<minor>.<patch>.xlsm
 ```
 
-Releases v1.1.0, v1.1.1 and v1.1.2 each carry their workbook, and no other
-attached asset. The most recent is `EXCEL_UI_DEMO_v1.1.2.xlsm` on
-[v1.1.2](https://github.com/danielep71/VBA-EXCEL_UI/releases/tag/v1.1.2).
+Releases v1.1.0, v1.1.1 and v1.1.2 each carry their workbook; v1.1.3 carries
+none. From v1.2.0, the workbook is built from the tag with
+`tools\Build-EXCEL_UI-Demo.cmd`, which creates the demo sheet described above
+and checks the saved file, as [RELEASING.md](RELEASING.md) describes.
 
 > [!NOTE]
-> The published workbooks predate the demo sheet described above, and their
-> control wiring does not match it. Until a release carries a workbook built
-> from this source, build one on Windows with `tools\Build-EXCEL_UI-Demo.cmd`
-> from a clean checkout: it builds the workbook, creates the demo sheet and
-> checks the saved file, as [RELEASING.md](RELEASING.md) describes. The
+> The workbooks of v1.1.0, v1.1.1 and v1.1.2 predate the demo sheet described
+> above, and their control wiring does not match it. Use the workbook of the
+> release you install, or build one on Windows with
+> `tools\Build-EXCEL_UI-Demo.cmd` from a clean checkout of its tag. The
 > examples in this document remain the reference for the API.
 
 From v1.1.3, the Release workflow attaches the source archives
@@ -1175,6 +1175,31 @@ No third-party DLL, COM component, package manager, or non-standard VBA referenc
 ---
 
 ## 🧭 Release status
+
+### v1.2.0 — opt-in Ribbon activation and a working demo
+
+Adds one backward-compatible choice to snapshot restore, corrects one side
+effect of the Scroll Bars, and rebuilds the demo. No existing call needs
+editing.
+
+- snapshot restore takes an optional trailing `RibbonPolicy`;
+  `UI_RibbonActivateCapturedWindow` restores the Ribbon from any window by
+  activating the captured one and returning focus, and the default keeps the
+  v1.1.3 fail-closed restore
+  ([#44](https://github.com/danielep71/VBA-EXCEL_UI/issues/44));
+- changing only the Scroll Bars no longer changes the Workbook Tabs
+  ([#348](https://github.com/danielep71/VBA-EXCEL_UI/issues/348));
+- the demo sheet separates what you select from what Excel shows
+  ([#22](https://github.com/danielep71/VBA-EXCEL_UI/issues/22)), and
+  `tools\Build-EXCEL_UI-Demo.cmd` builds, checks and saves the demo workbook
+  without a click ([#345](https://github.com/danielep71/VBA-EXCEL_UI/issues/345));
+- the source archives of each release carry a build provenance attestation,
+  and the release is published only after its draft passes every check
+  ([#234](https://github.com/danielep71/VBA-EXCEL_UI/issues/234)).
+
+[CHANGELOG.md](CHANGELOG.md) lists every change, and
+[INSTALLATION.md](INSTALLATION.md#current-release-boundaries) states what the
+release certifies.
 
 ### v1.1.3 — correctness & hardening release
 
@@ -1294,10 +1319,11 @@ or renamed, and no existing call site requires modification.
 ## 📌 Status
 
 Stable. Every public `UI_...` procedure and enum member established in `1.0.1`
-is preserved through `1.1.3`. `1.1.0` added backward-compatible window
+is preserved through `1.2.0`. `1.1.0` added backward-compatible window
 targeting and structured snapshot results to that surface, alongside
 object-identity snapshots, per-window title-bar ownership and a four-module
-internal architecture. The current v1.1.3
+internal architecture; `1.2.0` added the optional `RibbonPolicy` of snapshot
+restore. The current v1.2.0
 runtime and assurance boundaries are tracked in
 [INSTALLATION.md](INSTALLATION.md#current-release-boundaries).
 

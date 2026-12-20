@@ -100,6 +100,37 @@ Use only the categories needed by a release.
 
 ## [Unreleased]
 
+No change since v1.2.0.
+
+---
+
+<a id="v120"></a>
+
+## [1.2.0] - 2026-12-20
+
+> ✨ **Minor** · opt-in Ribbon activation and a working demo · backward-compatible API addition
+
+> [!NOTE]
+> I dated this section in the change that moved `VERSION` to `1.2.0` (#373).
+> The tag follows the Excel certification of the release pull request on its
+> final head; if the tag is taken on a later day, only this date changes.
+
+### 🧭 Release intent
+
+**v1.2.0 — opt-in Ribbon activation and a working demo.**
+
+Snapshot restore can bring the Ribbon back from any window when the caller
+opts in (#44), and changing only the Scroll Bars no longer changes the
+Workbook Tabs (#348). The demo sheet separates what you select from what
+Excel shows (#22) and is built, checked and saved by one unattended command
+(#345). Releases gain build provenance attestations and are published from a
+verified draft (#234), and the release and repository gates cover workflows,
+settings, credentials, logs, milestones, security alerts, every check and
+commit authorship (#233, #235, #236, #357–#363).
+
+The existing public API is unchanged: `RibbonPolicy` is an optional trailing
+parameter whose default keeps the v1.1.3 behavior.
+
 ### ➕ Added
 
 - Snapshot restore can restore the Ribbon from any window
@@ -238,57 +269,6 @@ Use only the categories needed by a release.
   certification needs no **Enable Content** click and no key press. To
   certify attended, run `tools\Certify-EXCEL_UI.ps1` without `-Unattended`.
 
-### 🐛 Fixed
-
-- Changing only the Scroll Bars no longer changes the Workbook Tabs
-  ([#348](https://github.com/danielep71/VBA-EXCEL_UI/issues/348)). Excel
-  changes `DisplayWorkbookTabs` when `DisplayScrollBars` changes, so
-  `UI_SetExcelUI(ScrollBars:=UI_Show)` showed the sheet tabs as well, and
-  `UI_Hide` hid them, although `WorkbookTabs` was `UI_LeaveUnchanged`.
-  `UI_SetExcelUI`, `UI_SetExcelUI_WithResult` and snapshot restore now write
-  back the Workbook Tabs each window had; a failed write back is reported as
-  `WorkbookTabs [<window>]`. The RegressionPack case
-  `TST_Case_ScrollBarsKeepWorkbookTabs` covers both directions.
-
-### 🔗 Compatibility
-
-| Question | Answer |
-|---|---|
-| Existing VBA calls affected | None need editing: `RibbonPolicy` is optional and trailing, and its default is the v1.1.3 behavior. A call that changes only the Scroll Bars no longer changes the Workbook Tabs (#348) |
-| Supported API contract | Minor: `UIRibbonRestorePolicy` is new, and both restore calls gain the optional `RibbonPolicy` |
-| Workbook migration required | Replace all four production modules together; no caller-code edit |
-
-### 📖 Documentation
-
-- The README shows the OpenSSF Best Practices badge of
-  [project 18296](https://www.bestpractices.dev/projects/18296), which links to
-  the project's self-certification answers
-  ([#342](https://github.com/danielep71/VBA-EXCEL_UI/issues/342)).
-- The README's Stars badge links to the repository page, which shows the star
-  count to every visitor. The stargazers page it linked to answers HTTP 404
-  without a GitHub session
-  ([#369](https://github.com/danielep71/VBA-EXCEL_UI/issues/369)).
-- The v1.1.3 review finding crosswalk, release-blocker status and *At a
-  glance* rows record that #37, #46, #49 and #53 closed with the tag
-  `v1.1.3` on `51174dc01c3daf7883a76fc8c2ddefb6c8ac1d44`, the merge commit of
-  #320. The release notes published with the tag still show them open, as
-  they were when the tag was taken.
-- Two module headers agree with README, INSTALLATION and the Wiki
-  ([#318](https://github.com/danielep71/VBA-EXCEL_UI/issues/318)).
-  `M_EXCEL_UI_TITLEBAR` says it compiles for 32-bit Office and that releases
-  are certified on 64-bit Office only, instead of saying it supports 32-bit
-  Office. `M_EXCEL_UI_RUNTIME` says that an `Empty` list with a positive
-  count means the first entry could not be allocated, and that storing the
-  first array in the buffer is part of allocating it. Only comments changed;
-  no VBA statement did.
-- RELEASING no longer points to
-  [#307](https://github.com/danielep71/VBA-EXCEL_UI/issues/307), which I closed
-  as not planned: with no second maintainer, an independent approval of the
-  last push cannot be required. The completed Codex review of the exact head
-  stays the stand-in for an approval.
-
-### 🔧 Changed
-
 - Releases are prepared, certified and tagged on `main`, without a
   `release/vX.Y.Z` branch
   ([#324](https://github.com/danielep71/VBA-EXCEL_UI/issues/324)). During
@@ -349,6 +329,55 @@ Use only the categories needed by a release.
 - A gate test of the review finding crosswalk reads the disposition of its
   row instead of expecting `Open (v1.1.3)`, so it holds after the issue
   closes.
+
+### 🐛 Fixed
+
+- Changing only the Scroll Bars no longer changes the Workbook Tabs
+  ([#348](https://github.com/danielep71/VBA-EXCEL_UI/issues/348)). Excel
+  changes `DisplayWorkbookTabs` when `DisplayScrollBars` changes, so
+  `UI_SetExcelUI(ScrollBars:=UI_Show)` showed the sheet tabs as well, and
+  `UI_Hide` hid them, although `WorkbookTabs` was `UI_LeaveUnchanged`.
+  `UI_SetExcelUI`, `UI_SetExcelUI_WithResult` and snapshot restore now write
+  back the Workbook Tabs each window had; a failed write back is reported as
+  `WorkbookTabs [<window>]`. The RegressionPack case
+  `TST_Case_ScrollBarsKeepWorkbookTabs` covers both directions.
+
+### 🔗 Compatibility
+
+| Question | Answer |
+|---|---|
+| Existing VBA calls affected | None need editing: `RibbonPolicy` is optional and trailing, and its default is the v1.1.3 behavior. A call that changes only the Scroll Bars no longer changes the Workbook Tabs (#348) |
+| Supported API contract | Minor: `UIRibbonRestorePolicy` is new, and both restore calls gain the optional `RibbonPolicy` |
+| Workbook migration required | Replace all four production modules together; no caller-code edit |
+
+### 📖 Documentation
+
+- The README shows the OpenSSF Best Practices badge of
+  [project 18296](https://www.bestpractices.dev/projects/18296), which links to
+  the project's self-certification answers
+  ([#342](https://github.com/danielep71/VBA-EXCEL_UI/issues/342)).
+- The README's Stars badge links to the repository page, which shows the star
+  count to every visitor. The stargazers page it linked to answers HTTP 404
+  without a GitHub session
+  ([#369](https://github.com/danielep71/VBA-EXCEL_UI/issues/369)).
+- The v1.1.3 review finding crosswalk, release-blocker status and *At a
+  glance* rows record that #37, #46, #49 and #53 closed with the tag
+  `v1.1.3` on `51174dc01c3daf7883a76fc8c2ddefb6c8ac1d44`, the merge commit of
+  #320. The release notes published with the tag still show them open, as
+  they were when the tag was taken.
+- Two module headers agree with README, INSTALLATION and the Wiki
+  ([#318](https://github.com/danielep71/VBA-EXCEL_UI/issues/318)).
+  `M_EXCEL_UI_TITLEBAR` says it compiles for 32-bit Office and that releases
+  are certified on 64-bit Office only, instead of saying it supports 32-bit
+  Office. `M_EXCEL_UI_RUNTIME` says that an `Empty` list with a positive
+  count means the first entry could not be allocated, and that storing the
+  first array in the buffer is part of allocating it. Only comments changed;
+  no VBA statement did.
+- RELEASING no longer points to
+  [#307](https://github.com/danielep71/VBA-EXCEL_UI/issues/307), which I closed
+  as not planned: with no second maintainer, an independent approval of the
+  last push cannot be required. The completed Codex review of the exact head
+  stays the stand-in for an approval.
 
 ### 🗑️ Removed
 
@@ -2220,7 +2249,8 @@ All three regression runners completed successfully.
 - No executable VBA behavior was intentionally changed.
 - GitHub Actions workflows are intentionally not included in this release.
 
-[Unreleased]: https://github.com/danielep71/VBA-EXCEL_UI/compare/v1.1.3...HEAD
+[Unreleased]: https://github.com/danielep71/VBA-EXCEL_UI/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/danielep71/VBA-EXCEL_UI/compare/v1.1.3...v1.2.0
 [1.1.3]: https://github.com/danielep71/VBA-EXCEL_UI/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/danielep71/VBA-EXCEL_UI/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/danielep71/VBA-EXCEL_UI/compare/v1.1.0...v1.1.1

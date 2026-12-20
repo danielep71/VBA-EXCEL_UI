@@ -145,7 +145,7 @@ Option Explicit
 '   Daniele Penza
 '
 ' VERSION
-'   1.1.3
+'   1.2.0
 '
 ' HISTORY
 '   2026-12-17 - The check boxes are only the selection: a read-only state

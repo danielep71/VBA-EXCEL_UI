@@ -19,6 +19,7 @@ from unittest.mock import patch
 from gate_fixture import (
     PLANT,
     PLANT_PATH,
+    REPO,
     GateTestCase,
     check_repo,
     house_rules_fixtures,
@@ -38,6 +39,9 @@ CERTIFICATION_TESTS = "test/M_EXCEL_UI_TEST_CERTIFICATION.bas"
 BUILDER = "demo/M_DEMO_BUILDER.bas"
 DEMO = "demo/M_EXCEL_UI_DEMO.bas"
 WORKFLOW = ".github/workflows/static-checks.yml"
+CURRENT = (REPO / "VERSION").read_text(encoding="utf-8").strip()
+NEXT = ".".join(CURRENT.split(".")[:2] + [str(int(CURRENT.split(".")[2]) + 1)])
+OTHER = "0.9.9"
 RULE = "'" + "=" * 78 + "\r\n"
 NEVER = re.compile(r"(?!)")
 
@@ -957,23 +961,23 @@ class ReleaseState(GateTestCase):
         self.assertFails("VERSION does not hold a release number: 'v1.1.2'")
 
     def test_fails_when_version_is_not_the_newest_release(self) -> None:
-        self.repo.write("VERSION", "1.1.4\n")
-        self.assertFails("VERSION is 1.1.4, but the newest release in CHANGELOG.md is [1.1.3]",
+        self.repo.write("VERSION", f"{NEXT}\n")
+        self.assertFails(f"VERSION is {NEXT}, but the newest release in CHANGELOG.md is [{CURRENT}]",
                          "src/M_EXCEL_UI.bas:")
 
     def test_fails_when_a_module_names_another_release(self) -> None:
-        self.repo.replace("src/M_EXCEL_UI_RUNTIME.bas", "' VERSION\r\n'   1.1.3\r\n",
-                          "' VERSION\r\n'   1.1.2\r\n")
+        self.repo.replace("src/M_EXCEL_UI_RUNTIME.bas", f"' VERSION\r\n'   {CURRENT}\r\n",
+                          f"' VERSION\r\n'   {OTHER}\r\n")
         self.assertFails("src/M_EXCEL_UI_RUNTIME.bas:",
-                         "VERSION is 1.1.2, but the root VERSION is 1.1.3")
+                         f"VERSION is {OTHER}, but the root VERSION is {CURRENT}")
 
     def test_fails_when_a_module_has_no_version_field(self) -> None:
-        self.repo.replace("demo/M_DEMO_CLEANUP_TESTS.bas", "' VERSION\r\n'   1.1.3\r\n'\r\n", "")
+        self.repo.replace("demo/M_DEMO_CLEANUP_TESTS.bas", f"' VERSION\r\n'   {CURRENT}\r\n'\r\n", "")
         self.assertFails("demo/M_DEMO_CLEANUP_TESTS.bas: has no module VERSION field; "
-                         "it must name 1.1.3")
+                         f"it must name {CURRENT}")
 
     def test_fails_when_a_module_has_two_version_fields(self) -> None:
-        field = "' VERSION\r\n'   1.1.3\r\n'\r\n"
+        field = f"' VERSION\r\n'   {CURRENT}\r\n'\r\n"
         self.repo.replace("test/M_EXCEL_UI_TEST_HARNESS.bas", field, field + field)
         self.assertFails("test/M_EXCEL_UI_TEST_HARNESS.bas: has 2 VERSION fields")
 

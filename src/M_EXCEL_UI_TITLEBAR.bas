@@ -230,7 +230,7 @@ Option Private Module
 '   Daniele Penza
 '
 ' VERSION
-'   1.1.3
+'   1.2.0
 '
 ' HISTORY
 '   2026-12-17 - The platform note says the module compiles for 32-bit
