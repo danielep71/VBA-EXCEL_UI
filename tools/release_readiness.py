@@ -534,8 +534,12 @@ def author_findings(root: Path, head: str) -> tuple[list[str], str | None]:
     """Author and co-author findings for the commits since the previous release tag.
 
     An author address is named only when it is a GitHub noreply address, so a
-    private address never reaches the report.
+    private address never reaches the report. A shallow clone hides commits
+    and tags, so it is refused rather than judged.
     """
+    if release.git_text(root, "rev-parse", "--is-shallow-repository").strip() == "true":
+        return ["the clone is shallow, so the commits since the previous tag cannot all be read; "
+                "run git fetch --unshallow --tags origin"], None
     described = release.git(root, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", head)
     tag = described.stdout.decode("utf-8", "replace").strip() if described.returncode == 0 else None
     span = f"{tag}..{head}" if tag else head

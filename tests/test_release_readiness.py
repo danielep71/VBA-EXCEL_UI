@@ -312,6 +312,16 @@ class Readiness(unittest.TestCase):
             f"commit {private[:12]} is authored by Someone with an address that is not a GitHub noreply address"])
         self.assertNotIn("someone@example.invalid", " ".join(self.findings(self.head_data(human), certified=self.head)))
 
+    def test_a_shallow_clone_is_refused(self) -> None:
+        git(self.root, "tag", "-a", "v9.9.8", "-m", "v9.9.8", self.certified)
+        self.commit_as("someone@example.invalid")
+        shallow = self.root.parent / "shallow"
+        git(self.root.parent, "clone", "-q", "--depth", "1", self.root.as_uri(), str(shallow))
+        found, tag = readiness.author_findings(shallow, "HEAD")
+        self.assertIsNone(tag)
+        self.assertEqual(len(found), 1)
+        self.assertIn("the clone is shallow", found[0])
+
     def test_closing_references_bare_or_qualified_by_this_repository(self) -> None:
         body = (f"Closes #41, fixes {REPOSITORY}#50 and Resolves: {REPOSITORY.upper()}#51.\n"
                 "Fixes other-org/other-project#52; refs #53; prefixes#54")
