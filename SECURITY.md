@@ -412,8 +412,8 @@ Markdown files, weekly and on demand, with a read-only token and no secrets.
 file and clones the public Wiki without credentials. It declares a weekly
 schedule and relevant-change triggers and cannot write to the Wiki. Its
 scheduled runs use the workflow as it is on the default branch, `main`.
-Before release readiness, `tools/release_readiness.py` runs the same badge
-check on a clone at the recorded final Wiki commit (#53, #49).
+Before a tag is pushed, `tools/release.py ready` runs the same badge check on
+a clean Wiki clone and prints its commit (#53, #49).
 
 Seven jobs hold a write permission, each confined to that job: **Sync issue
 labels** (`issues: write`, reconciling only from the default branch), **Keep

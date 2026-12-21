@@ -18,17 +18,31 @@ against a different commit from the one the tag names:
   .tar.gz, named VBA-EXCEL_UI-<version>, and a SHA256SUMS file. git archive
   honours the export-ignore attributes in .gitattributes, and the bundle is
   refused if an excluded path such as AGENTS.md is still in it.
-- verify-published TAG --repository OWNER/NAME --dir DIR [--asset NAME=SHA256]
-  [--draft]: the GitHub release for the tag exists and is published (with
-  --draft: exactly one draft release names the tag), its pre-release
-  flag matches the version, its body equals the notes, and its assets are
-  exactly the files in DIR/SHA256SUMS, that file, and each asset declared
-  with --asset, such as a hand-built workbook, all with matching SHA-256
-  values.
+- verify-published TAG --repository OWNER/NAME --dir DIR [--evidence DIR]
+  [--asset-file PATH] [--asset NAME=SHA256] [--draft]: the GitHub release for
+  the tag exists and is published (with --draft: exactly one draft release
+  names the tag), its pre-release flag matches the version, its body equals
+  the notes, and its assets are exactly the files in DIR/SHA256SUMS, that file,
+  and each declared asset, all with matching SHA-256 values. --evidence
+  declares the evidence checksum file in a folder and every file it lists;
+  --asset-file declares a local file, such as a workbook, by its own SHA-256.
 - bundle-diff TAG [--to REVISION]: compares the source archive of a previous
   release tag with the one REVISION would produce (default HEAD, so it can run
   before tagging): the paths added and removed and the size of each .zip. It
   only reports; read it before tagging.
+- ready TAG --repository OWNER/NAME --wiki DIR [--allow-open N]: run locally
+  before the tag is pushed. Everything verify checks, and: the tagged commit is
+  the merge commit of a pull request into main, with the tree of that pull
+  request's head; the latest Codex review state on that pull request completed
+  on exactly its head with no unresolved finding; the rules on main still
+  dismiss stale approvals, require resolved review threads and require the
+  required check as a strict check; the version's milestone holds no open
+  issue or pull request other than those allowed with --allow-open, and no P1
+  issue is open; no blocking security alert is open and every alert list can
+  be read; every check run on the tagged commit passed, and so did the latest
+  run on main of each workflow in MAIN_WORKFLOWS; every commit since the
+  previous release tag is mine or a GitHub bot's; and the Wiki clone in DIR is
+  clean and tracks the version.
 - evidence TAG --bundle DIR --repository OWNER/NAME --out DIR: binds the Excel
   certification bundle in DIR to the tag (tools/release_evidence.py). The tag
   must be annotated and name no branch, the bundle must pass every check of
@@ -69,6 +83,7 @@ from typing import Any, Protocol
 
 import check_excel_evidence
 import release_evidence
+import wiki_badges
 from check_repo import RELEASE_HEADING_RE, changelog_section_body, rendered_markdown_lines
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,6 +105,29 @@ TAG_RE = re.compile(
 # skipped run neither passed nor failed. Every other completed conclusion
 # other than success is a failure.
 NOT_FAILED = {"success", "cancelled", "skipped"}
+
+# ready: the workflows whose latest completed run on main counts, because they
+# also, or only, run on a schedule and can fail without a pull request.
+MAIN_WORKFLOWS = ("codeql.yml", "external-links.yml", "labels-drift.yml", "scorecard.yml",
+                  "wiki-badges.yml")
+PASSING_CONCLUSIONS = {"success", "neutral", "skipped"}
+# The only author address of my commits, and the form of a GitHub bot's.
+OWNER_EMAIL = "104122869+danielep71@users.noreply.github.com"
+BOT_EMAIL_RE = re.compile(r"^\d+\+[A-Za-z0-9-]+\[bot\]@users\.noreply\.github\.com$")
+NOREPLY_RE = re.compile(r"@users\.noreply\.github\.com$")
+# A Co-Authored-By trailer, and the addresses that identify an assistant rather
+# than a person: an assistant vendor's domain, GitHub Copilot's noreply
+# address, or any GitHub bot. A person's name is never judged.
+CO_AUTHOR_RE = re.compile(r"^co-authored-by:[^<\n]*<([^>\n]+)>", re.IGNORECASE | re.MULTILINE)
+ASSISTANT_EMAIL_RE = re.compile(
+    r"(?:@anthropic\.com|@openai\.com|^\d+\+copilot@users\.noreply\.github\.com"
+    r"|\[bot\]@users\.noreply\.github\.com)$", re.IGNORECASE)
+ALERT_SOURCES = {"code scanning": "code-scanning", "Dependabot": "dependabot",
+                 "secret scanning": "secret-scanning"}
+BLOCKING_SEVERITIES = {"high", "critical"}
+CODEX_LOGIN = "chatgpt-codex-connector[bot]"
+CODEX_STATE_RE = re.compile(r"<!--\s*codex-review-state:v1\s+(\{.*?\})\s*-->", re.DOTALL)
+PAGE = 100
 
 SUM_LINE_RE = re.compile(r"^(?P<hash>[0-9a-f]{64})  (?P<name>[^/\s][^/]*)$")
 
@@ -548,6 +586,273 @@ def published_findings(api: Api, repository: str, tag: str, notes: str,
 
 
 # --------------------------------------------------------------------------
+# ready
+
+
+def paged(api: Api, path: str) -> list[dict[str, Any]]:
+    """Every item of a paginated REST list."""
+    items: list[dict[str, Any]] = []
+    page = 1
+    joiner = "&" if "?" in path else "?"
+    while True:
+        batch = api.get_json(f"{path}{joiner}per_page={PAGE}&page={page}")
+        if not isinstance(batch, list):
+            raise ReleaseError(f"{path.split('?', 1)[0]} did not return a list")
+        items += batch
+        if len(batch) < PAGE:
+            return items
+        page += 1
+
+
+def merged_pull(api: Api, repository: str, sha: str) -> tuple[dict[str, Any] | None, list[str]]:
+    """The pull request into main whose merge commit is the tagged commit."""
+    pulls = api.get_json(f"/repos/{repository}/commits/{sha}/pulls")
+    if not isinstance(pulls, list):
+        raise ReleaseError("the commit pulls endpoint did not return a list")
+    merged = [p for p in pulls if isinstance(p, dict) and p.get("merge_commit_sha") == sha
+              and p.get("merged_at") and (p.get("base") or {}).get("ref") == "main"]
+    if len(merged) != 1:
+        return None, [f"{sha} is not the merge commit of a pull request into main; "
+                      "tag the merge commit of the last pull request"]
+    return merged[0], []
+
+
+def codex_findings(comments: list[dict[str, Any]], head: str, number: Any) -> list[str]:
+    """The latest Codex review state must have completed on exactly the head, with nothing unresolved."""
+    states: list[tuple[str, dict[str, Any]]] = []
+    for comment in comments:
+        if (comment.get("user") or {}).get("login") != CODEX_LOGIN:
+            continue
+        match = CODEX_STATE_RE.search(str(comment.get("body") or ""))
+        try:
+            state = json.loads(match.group(1)) if match else None
+        except json.JSONDecodeError:
+            state = None
+        if isinstance(state, dict):
+            states.append((str(comment.get("updated_at") or ""), state.get("code_review") or {}))
+    if not states:
+        return [f"pull request #{number} has no Codex review state; no review of {head} has completed"]
+    review = sorted(states, key=lambda item: item[0])[-1][1]
+    findings: list[str] = []
+    if review.get("status") != "completed":
+        findings.append(f"the Codex review of #{number} has not completed (status: {review.get('status')})")
+    if review.get("commit_sha") != head:
+        findings.append(f"the Codex review of #{number} is stale: it reviewed {review.get('commit_sha')}, "
+                        f"the head is {head}")
+    if review.get("has_unresolved_findings") is not False:
+        findings.append(f"the Codex review of #{number} reports unresolved findings")
+    return findings
+
+
+def pull_findings(root: Path, api: Api, repository: str, sha: str) -> tuple[list[str], str | None]:
+    """The tagged commit must merge a reviewed pull request and carry exactly its head's tree."""
+    pull, findings = merged_pull(api, repository, sha)
+    if pull is None:
+        return findings, None
+    number, head = pull.get("number"), str((pull.get("head") or {}).get("sha") or "")
+    if git(root, "cat-file", "-e", f"{head}^{{commit}}").returncode != 0:
+        return [f"the head {head} of #{number} is not in the local clone; fetch it"], head
+    if git_text(root, "rev-parse", f"{head}^{{tree}}") != git_text(root, "rev-parse", f"{sha}^{{tree}}"):
+        findings.append(f"{sha} does not carry the tree of the head {head} of #{number}")
+    comments = paged(api, f"/repos/{repository}/issues/{number}/comments")
+    findings += codex_findings(comments, head, number)
+    return findings, f"#{number} at {head}"
+
+
+def rule_findings(rules: list[dict[str, Any]]) -> list[str]:
+    """main must keep the review and check rules a release relies on."""
+    findings: list[str] = []
+    pull_rules = [rule.get("parameters") or {} for rule in rules if rule.get("type") == "pull_request"]
+    if not any(params.get("dismiss_stale_reviews_on_push") is True for params in pull_rules):
+        findings.append("the rules on main do not dismiss stale approvals on push")
+    if not any(params.get("required_review_thread_resolution") is True for params in pull_rules):
+        findings.append("the rules on main do not require resolved review threads")
+    strict = [rule.get("parameters") or {} for rule in rules
+              if rule.get("type") == "required_status_checks"
+              and (rule.get("parameters") or {}).get("strict_required_status_checks_policy") is True]
+    if not any(check.get("context") == REQUIRED_CHECK
+               for params in strict for check in params.get("required_status_checks") or []):
+        findings.append(f"the rules on main do not require '{REQUIRED_CHECK}' as a strict status check")
+    return findings
+
+
+def issue_findings(api: Api, repository: str, version: str, allowed: set[int]) -> list[str]:
+    """An open item in the version's milestone, or an open P1 issue anywhere."""
+    findings: list[str] = []
+    milestones = [m for m in paged(api, f"/repos/{repository}/milestones?state=open")
+                  if str(m.get("title") or "") == f"v{version}"
+                  or str(m.get("title") or "").startswith(f"v{version} ")]
+    if not milestones:
+        findings.append(f"no open milestone is titled v{version}")
+    elif len(milestones) > 1:
+        titles = ", ".join(repr(m.get("title")) for m in milestones)
+        findings.append(f"{len(milestones)} open milestones match v{version}: {titles}")
+    else:
+        title = milestones[0].get("title")
+        for item in paged(api, f"/repos/{repository}/issues?milestone={milestones[0].get('number')}&state=open"):
+            if item.get("number") not in allowed:
+                kind = "pull request" if "pull_request" in item else "issue"
+                findings.append(f"{kind} #{item.get('number')} is still open in milestone {title!r}: "
+                                f"{item.get('title')}")
+    for item in paged(api, f"/repos/{repository}/issues?labels=P1&state=open"):
+        if "pull_request" not in item:
+            findings.append(f"P1 issue #{item.get('number')} is open: {item.get('title')}")
+    return findings
+
+
+def alert_blocks(source: str, alert: dict[str, Any]) -> tuple[bool, str]:
+    """Whether an open alert blocks a release, and how to name it."""
+    rule = alert.get("rule") or {}
+    advisory = alert.get("security_advisory") or {}
+    if source == "code scanning":
+        severity = str(rule.get("security_severity_level") or rule.get("severity") or "").lower()
+        blocking = (severity in BLOCKING_SEVERITIES if rule.get("security_severity_level")
+                    else severity == "error")
+        subject = f"{(alert.get('tool') or {}).get('name')} {rule.get('id')}"
+    elif source == "Dependabot":
+        severity = str(advisory.get("severity") or "").lower()
+        blocking = severity in BLOCKING_SEVERITIES
+        subject = f"{((alert.get('dependency') or {}).get('package') or {}).get('name')} {advisory.get('ghsa_id')}"
+    else:
+        severity, blocking = "secret", True
+        subject = str(alert.get("secret_type_display_name") or alert.get("secret_type"))
+    return blocking, f"#{alert.get('number')} ({severity}): {subject} {alert.get('html_url') or ''}".rstrip()
+
+
+def alert_findings(api: Api, repository: str) -> list[str]:
+    """An unreadable alert list, or an open alert severe enough to block.
+
+    A dismissed alert is a recorded decision and does not block.
+    """
+    findings: list[str] = []
+    for source, path in ALERT_SOURCES.items():
+        try:
+            if source == "Dependabot":
+                # This list pages by cursor only and refuses a page parameter,
+                # so it is read in one request; a full page is refused.
+                alerts = api.get_json(f"/repos/{repository}/{path}/alerts?state=open&per_page={PAGE}")
+                if not isinstance(alerts, list):
+                    raise ReleaseError(f"{path} alerts did not return a list")
+                if len(alerts) >= PAGE:
+                    findings.append(f"{PAGE} or more open {source} alerts; read them on GitHub")
+                    continue
+            else:
+                alerts = paged(api, f"/repos/{repository}/{path}/alerts?state=open")
+        except (NotFound, urllib.error.HTTPError) as error:
+            findings.append(f"the {source} alerts cannot be read (HTTP {getattr(error, 'code', 404)}); "
+                            "use a token with access to them and make sure the feature is on")
+            continue
+        for alert in alerts:
+            blocking, named = alert_blocks(source, alert)
+            if blocking:
+                findings.append(f"open {source} alert {named}")
+    return findings
+
+
+def check_findings(api: Api, repository: str, sha: str) -> list[str]:
+    """A check run on the tagged commit, or a latest run on main, that did not pass."""
+    data = api.get_json(f"/repos/{repository}/commits/{sha}/check-runs?filter=latest&per_page={PAGE}")
+    if not isinstance(data, dict) or not isinstance(data.get("check_runs"), list):
+        raise ReleaseError("the check-runs endpoint did not return a check_runs list")
+    runs: list[dict[str, Any]] = data["check_runs"]
+    if int(data.get("total_count", len(runs))) > len(runs):
+        raise ReleaseError(f"{data.get('total_count')} check runs; refusing to judge a partial list")
+    findings: list[str] = []
+    for run in runs:
+        name = run.get("name")
+        if name == REQUIRED_CHECK and (run.get("app") or {}).get("slug") == CHECK_APP:
+            continue  # judged by the required-check rule
+        if run.get("status") != "completed":
+            findings.append(f"check run {name!r} on {sha} is still {run.get('status')}")
+        elif run.get("conclusion") not in PASSING_CONCLUSIONS:
+            findings.append(f"check run {name!r} concluded {run.get('conclusion')} on {sha} "
+                            f"{run.get('html_url') or ''}".rstrip())
+    for workflow in MAIN_WORKFLOWS:
+        data = api.get_json(f"/repos/{repository}/actions/workflows/{workflow}/runs"
+                            f"?branch=main&status=completed&per_page={PAGE}")
+        listed = data.get("workflow_runs") if isinstance(data, dict) else None
+        if not isinstance(listed, list):
+            raise ReleaseError(f"the runs endpoint of {workflow} did not return a list")
+        # The branch filter matches a name only, so a fork's pull request from
+        # a branch called main would match too; only this repository's runs
+        # that no pull request started count. The runs are newest first.
+        own = [run for run in listed
+               if not str(run.get("event") or "").startswith("pull_request")
+               and str((run.get("head_repository") or {}).get("full_name") or "").lower() == repository.lower()]
+        if not own:
+            findings.append(f"{workflow} has no completed run on main")
+        elif own[0].get("conclusion") not in PASSING_CONCLUSIONS:
+            findings.append(f"the latest run of {workflow} on main ({own[0].get('event')}, "
+                            f"{own[0].get('created_at')}) concluded {own[0].get('conclusion')} "
+                            f"{own[0].get('html_url') or ''}".rstrip())
+    return findings
+
+
+def author_findings(root: Path, tag: str, sha: str) -> tuple[list[str], str | None]:
+    """Author and co-author findings for the commits since the previous release tag.
+
+    An author address is named only when it is a GitHub noreply address, so a
+    private address never reaches the report. A shallow clone hides commits
+    and tags, so it is refused rather than judged.
+    """
+    if git_text(root, "rev-parse", "--is-shallow-repository").strip() == "true":
+        return ["the clone is shallow, so the commits since the previous tag cannot all be read; "
+                "run git fetch --unshallow --tags origin"], None
+    described = git(root, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "--exclude", tag, sha)
+    previous = described.stdout.decode("utf-8", "replace").strip() if described.returncode == 0 else None
+    span = f"{previous}..{sha}" if previous else sha
+    log = git_text(root, "log", "--no-merges", "--format=%H%x00%an%x00%ae%x00%B%x1e", span)
+    findings: list[str] = []
+    for record in log.split("\x1e"):
+        if not record.strip():
+            continue
+        commit, name, email, body = record.strip("\n").split("\x00", 3)
+        if email != OWNER_EMAIL and not BOT_EMAIL_RE.match(email):
+            shown = email if NOREPLY_RE.search(email) else "an address that is not a GitHub noreply address"
+            findings.append(f"commit {commit[:12]} is authored by {name} with {shown}")
+        if any(ASSISTANT_EMAIL_RE.search(address.strip()) for address in CO_AUTHOR_RE.findall(body)):
+            findings.append(f"commit {commit[:12]} has a Co-Authored-By trailer that credits an assistant")
+    return findings, previous
+
+
+def wiki_findings(wiki: Path, version: str) -> tuple[list[str], str | None]:
+    """The Wiki clone must be clean, at a readable commit, and track the version."""
+    if not wiki.is_dir():
+        return [f"the Wiki clone {wiki} does not exist"], None
+    findings = [f"Wiki: {finding.strip()}" for finding in wiki_badges.check_wiki(str(wiki), "v" + version)]
+    revision = wiki_badges.wiki_revision(str(wiki))
+    if revision is None:
+        findings.append(f"the Wiki revision of {wiki} cannot be read; a Wiki result without its commit "
+                        "is not release evidence")
+    status = git(wiki, "status", "--porcelain", "--untracked-files=all")
+    if status.returncode != 0 or status.stdout.strip():
+        findings.append(f"the Wiki clone {wiki} has uncommitted changes")
+    return findings, revision
+
+
+def ready(root: Path, tag: str, main_ref: str, api: Api, repository: str, wiki: Path,
+          allowed: set[int]) -> tuple[list[str], dict[str, str | None]]:
+    """Return every finding against pushing the tag, and the identities the report names."""
+    findings, sha = verify(root, tag, main_ref, api, repository)
+    names: dict[str, str | None] = {"tagged": sha, "pull request": None, "previous tag": None, "Wiki": None}
+    if sha is None:
+        return findings, names
+    reviewed, names["pull request"] = pull_findings(root, api, repository, sha)
+    findings += reviewed
+    rules = api.get_json(f"/repos/{repository}/rules/branches/main")
+    findings += rule_findings(rules if isinstance(rules, list) else [])
+    version = tag_version(tag)
+    findings += issue_findings(api, repository, version, allowed)
+    findings += alert_findings(api, repository)
+    findings += check_findings(api, repository, sha)
+    authored, names["previous tag"] = author_findings(root, tag, sha)
+    findings += authored
+    wiki_found, names["Wiki"] = wiki_findings(wiki, version)
+    findings += wiki_found
+    return findings, names
+
+
+# --------------------------------------------------------------------------
 # evidence
 
 
@@ -625,6 +930,21 @@ def extra_asset(value: str) -> tuple[str, str]:
     return match.group("name"), match.group("hash").lower()
 
 
+def declared_assets(assets: list[tuple[str, str]], files: list[Path],
+                    evidence_dir: Path | None) -> list[tuple[str, str]]:
+    """Every declared asset: --asset pairs, --asset-file files and an evidence folder."""
+    declared = list(assets)
+    declared += [(path.name, sha256_bytes(path.read_bytes())) for path in files]
+    if evidence_dir is not None:
+        sums = sorted(evidence_dir.glob(f"*-evidence-{SUMS}.txt"))
+        if len(sums) != 1:
+            raise ReleaseError(f"{evidence_dir} holds {len(sums)} evidence checksum files; expected one")
+        text = sums[0].read_text(encoding="utf-8")
+        declared.append((sums[0].name, sha256_bytes(sums[0].read_bytes())))
+        declared += sorted(parse_sums(text).items())
+    return declared
+
+
 def repository_name(value: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", value):
         raise argparse.ArgumentTypeError("repository must have the form owner/name")
@@ -642,6 +962,17 @@ def parser() -> argparse.ArgumentParser:
                        help="owner/name; also check the required check run (reads GITHUB_TOKEN)")
     check.add_argument("--main-ref", default="origin/main",
                        help="the ref the tagged commit must be reachable from (default: origin/main)")
+
+    prepared = commands.add_parser("ready", help="check a local tag before it is pushed")
+    prepared.add_argument("tag")
+    prepared.add_argument("--repository", type=repository_name, required=True,
+                          help="owner/name (reads GITHUB_TOKEN)")
+    prepared.add_argument("--wiki", type=Path, required=True, help="a clean clone of the Wiki")
+    prepared.add_argument("--allow-open", type=int, action="append", default=[], metavar="ISSUE",
+                          help="an issue of the milestone that may stay open, such as one only the "
+                               "published release can close; repeat for each one")
+    prepared.add_argument("--main-ref", default="origin/main",
+                          help="the ref the tagged commit must be reachable from (default: origin/main)")
 
     notes = commands.add_parser("notes", help="print the changelog section of a tag")
     notes.add_argument("tag")
@@ -667,8 +998,13 @@ def parser() -> argparse.ArgumentParser:
                            help="the directory that holds the bundle's SHA256SUMS")
     published.add_argument("--asset", type=extra_asset, action="append", default=[],
                            metavar="NAME=SHA256",
-                           help="an additional expected asset and its SHA-256, such as a "
-                                "workbook; repeat for each one")
+                           help="an additional expected asset and its SHA-256; repeat for each one")
+    published.add_argument("--asset-file", type=Path, action="append", default=[], metavar="PATH",
+                           help="a local file attached to the release, such as a workbook, declared "
+                                "by its name and SHA-256; repeat for each one")
+    published.add_argument("--evidence", type=Path, metavar="DIR",
+                           help="the folder release.py evidence wrote: declares its checksum file and "
+                                "every file it lists")
     published.add_argument("--draft", action="store_true",
                            help="check the draft release for the tag, before it is published")
 
@@ -690,6 +1026,38 @@ def run_evidence(args: argparse.Namespace, root: Path, api: Api) -> int:
         print(f"  - {finding}")
     for path in written:
         print(f"  {path}")
+    print("RESULT: " + ("FAIL" if findings else "PASS"))
+    return 1 if findings else 0
+
+
+def run_ready(args: argparse.Namespace, root: Path, api: Api) -> int:
+    """release.py ready: print the identities and findings, and READY or NOT READY."""
+    found, names = ready(root, args.tag, args.main_ref, api, args.repository, args.wiki,
+                         set(args.allow_open))
+    print(f"Release readiness for {args.tag}")
+    for label, value in names.items():
+        print(f"  {label + ':':<14}{value or '-'}")
+    if args.allow_open:
+        print(f"  {'allowed open:':<14}{', '.join(f'#{n}' for n in sorted(set(args.allow_open)))}")
+    for finding in found:
+        print(f"  - {finding}")
+    print("RESULT: " + ("NOT READY" if found else "READY"))
+    return 1 if found else 0
+
+
+def run_published(args: argparse.Namespace, root: Path, api: Api) -> int:
+    """release.py verify-published: compare the release with the bundle and every declared asset."""
+    extras: dict[str, str] = {}
+    for name, digest in declared_assets(args.asset, args.asset_file, args.evidence):
+        if name in extras:
+            raise ReleaseError(f"asset {name} is declared more than once")
+        extras[name] = digest
+    sums_text = (args.dir / SUMS).read_text(encoding="utf-8")
+    findings = published_findings(api, args.repository, args.tag, tag_notes(root, args.tag), sums_text,
+                                  extras, args.draft)
+    print(f"{'Draft' if args.draft else 'Published'} release check for {args.tag}")
+    for finding in findings:
+        print(f"  - {finding}")
     print("RESULT: " + ("FAIL" if findings else "PASS"))
     return 1 if findings else 0
 
@@ -735,19 +1103,9 @@ def run(args: argparse.Namespace, api: Api | None) -> int:
         raise ReleaseError(f"{args.command} needs --repository")
     if args.command == "evidence":
         return run_evidence(args, root, api)
-    extras: dict[str, str] = {}
-    for name, digest in args.asset:
-        if name in extras:
-            raise ReleaseError(f"--asset {name} is declared more than once")
-        extras[name] = digest
-    sums_text = (args.dir / SUMS).read_text(encoding="utf-8")
-    findings = published_findings(api, args.repository, tag, tag_notes(root, tag), sums_text, extras,
-                                  args.draft)
-    print(f"{'Draft' if args.draft else 'Published'} release check for {tag}")
-    for finding in findings:
-        print(f"  - {finding}")
-    print("RESULT: " + ("FAIL" if findings else "PASS"))
-    return 1 if findings else 0
+    if args.command == "ready":
+        return run_ready(args, root, api)
+    return run_published(args, root, api)
 
 
 def main(argv: list[str] | None = None, api: Api | None = None) -> int:

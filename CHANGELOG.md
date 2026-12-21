@@ -100,7 +100,40 @@ Use only the categories needed by a release.
 
 ## [Unreleased]
 
-No change since v1.2.0.
+### 🔧 Changed
+
+- A release is proved by one sequence of six commands: certify, tag, `ready`,
+  `evidence`, push, `verify-published`
+  ([#328](https://github.com/danielep71/VBA-EXCEL_UI/issues/328)).
+  `tools/release.py ready vX.Y.Z --repository OWNER/NAME --wiki DIR` runs on
+  the local tag before it is pushed. It applies every check of `verify`, then
+  finds the pull request the tagged commit merged and checks:
+  - the tree and the Codex review of its head;
+  - the rules on `main`;
+  - the milestone and P1 issues;
+  - the security alerts;
+  - every check run and the scheduled runs on `main`;
+  - the commit authors since the previous tag;
+  - the Wiki clone.
+
+  It needs no pull request number, certified commit or Wiki commit, and it
+  runs once.
+- `release.py verify-published` takes `--evidence DIR`, which declares the
+  evidence checksum file and every file it lists, and `--asset-file PATH`,
+  which declares a local file such as the workbook by its own SHA-256. No
+  hash is copied onto the command line.
+
+### 🗑️ Removed
+
+- `tools/release_readiness.py`, its tests, the saved readiness snapshot and
+  the `VBA-EXCEL_UI-X.Y.Z-readiness.json` release asset
+  ([#328](https://github.com/danielep71/VBA-EXCEL_UI/issues/328)). Their checks
+  live in `release.py ready`. Two of them moved instead:
+  - the check that only documentation changed after the certified commit
+    stays in `release.py evidence`;
+  - the review-thread check, which needed the GraphQL API, is left to the
+    rule on `main` that requires resolved threads, and `ready` checks that
+    rule.
 
 ---
 
