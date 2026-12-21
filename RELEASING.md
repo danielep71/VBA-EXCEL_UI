@@ -37,7 +37,8 @@ A release is valid only when all of these statements are true:
 6. Every binary artifact is built from that candidate, then tested as packaged.
 7. Hashes and evidence bind artifacts to the candidate and tool environment.
 8. The release pull request merges only after a completed review of its exact
-   final head, with every review thread resolved (section 8).
+   final head, with every review thread resolved (section 8), and
+   `release.py ready` confirms it on the tag (section 9).
 9. The annotated lower-case tag points to the reviewed merge commit, which is
    the certified commit or carries only documentation changes after it.
 10. The GitHub Release uses that tag and the reviewed notes and assets.
@@ -70,6 +71,7 @@ Pushing a `vX.Y.Z` tag starts the **Release** workflow
 | Step | `tools/release.py` | What it does |
 | --- | --- | --- |
 | Verify | `verify vX.Y.Z --repository danielep71/VBA-EXCEL_UI` | Checks that the tag is annotated and equals `v` + `VERSION` at the tagged commit, that `CHANGELOG.md` there has a dated section for the version, that the commit is reachable from `origin/main`, and that the required check **Repository and module checks** concluded success on that exact commit |
+| Ready | `ready vX.Y.Z --repository danielep71/VBA-EXCEL_UI --wiki DIR [--allow-open N]` (local only) | Runs before the tag is pushed: everything `verify` checks, and that the tag names the merge commit of a pull request into `main` with its head's tree and a completed Codex review of that head, that the rules on `main` hold, that the version's milestone and the P1 issues are closed, that no blocking security alert is open, that every check on the tagged commit and the latest scheduled runs on `main` passed, that every commit since the previous tag is mine or a bot's, and that the Wiki clone is clean and tracks the version ([section 9](#release-proof)) |
 | Notes | `notes vX.Y.Z` | Prints that changelog section, which becomes the release body |
 | Classify | `is-prerelease vX.Y.Z` | Prints `true` when the version has a pre-release suffix, such as `1.2.0-rc.1`, and `false` otherwise |
 | Bundle | `bundle vX.Y.Z --out DIR` | Writes `git archive` output of the tag as `VBA-EXCEL_UI-X.Y.Z.zip` and `VBA-EXCEL_UI-X.Y.Z.tar.gz`, plus `SHA256SUMS`, and refuses an archive that still holds `AGENTS.md` or a path under `.github/`, two of the paths `.gitattributes` marks `export-ignore` |
@@ -77,7 +79,7 @@ Pushing a `vX.Y.Z` tag starts the **Release** workflow
 | Attest | (workflow only) | Signs a build provenance attestation for every file of the bundle with `actions/attest-build-provenance`, binding it to the workflow run and the tagged commit |
 | Publish | (workflow only) | Creates a draft GitHub Release from the tag with `gh release create --draft`, using the notes and the bundle, marked as a pre-release when `is-prerelease` prints `true`; checks the draft with `verify-published --draft` and every asset with `gh attestation verify`; only then publishes it and runs `verify-published` again |
 | Evidence | `evidence vX.Y.Z --bundle DIR --repository danielep71/VBA-EXCEL_UI --out DIR` (local only) | Binds the Excel certification bundle to the tag: refuses a lightweight or ambiguous tag, a bundle that fails any check of `tools/check_excel_evidence.py`, an unknown or missing evidence field, a module digest that differs at the tag, a tag whose required check has not passed, and any change after the certified commit other than to a `.md` file or `docs/`; writes the evidence manifest as JSON and text, copies of the runtime evidence and a checksum file |
-| Verify after publication | `verify-published vX.Y.Z --repository danielep71/VBA-EXCEL_UI --dir DIR [--asset NAME=SHA256] [--draft]` | Checks that the release exists and is not a draft (with `--draft`: that exactly one draft names the tag), that its pre-release flag matches the version, that its body equals the notes, and that its assets are exactly the files in `SHA256SUMS`, that file, and each asset declared with `--asset`, all with matching SHA-256 values |
+| Verify after publication | `verify-published vX.Y.Z --repository danielep71/VBA-EXCEL_UI --dir DIR [--evidence DIR] [--asset-file PATH] [--asset NAME=SHA256] [--draft]` | Checks that the release exists and is not a draft (with `--draft`: that exactly one draft names the tag), that its pre-release flag matches the version, that its body equals the notes, and that its assets are exactly the files in `SHA256SUMS`, that file, and each declared asset, all with matching SHA-256 values. `--evidence` declares the evidence checksum file and every file it lists; `--asset-file` declares a local file, such as the workbook, by its own SHA-256 |
 
 The verify and bundle jobs only read the repository. The attest job runs after
 both, only on a tag push, and holds `id-token: write` and `attestations: write`
@@ -99,9 +101,8 @@ These steps stay manual, and each must be complete before the tag is pushed:
   that includes them (section 11);
 - any workbook artifact (section 7), which the workflow neither builds nor
   uploads, and the `verify-published` run that includes it (section 11);
-- the readiness check of the release pull request
-  (`tools/release_readiness.py`) and the merge into `main` (section 8), and
-  creating and verifying the annotated tag (section 9);
+- the merge of the release pull request into `main` (section 8), and creating
+  the annotated tag and checking it with `release.py ready` (section 9);
 - the post-publication checks the workflow cannot run (section 11).
 
 <a id="versioning"></a>
@@ -308,9 +309,9 @@ checks the saved file:
   byte for byte unchanged.
 
 The workbook, `<workbook>.sha256`, `build.json` and `build.log` are written to
-a new folder next to the checkout, and the script prints the `--asset`
-argument for section 11. Record the file name and SHA-256 in the evidence
-record. Publish only a workbook whose build ended with `RESULT: PASS`; on a
+a new folder next to the checkout, and the script prints the workbook's
+SHA-256, which `verify-published --asset-file` recomputes in section 11.
+Record the file name and SHA-256 in the evidence record. Publish only a workbook whose build ended with `RESULT: PASS`; on a
 commit without a `vX.Y.Z` tag the workbook is named after the commit and is
 not a release asset. Never edit or save the workbook after the build: open it
 to look, and close it without saving.
@@ -358,82 +359,20 @@ Where policy requires a pull request, make these items easy to verify:
 - compatibility, migration, and security notes;
 - remaining limitations.
 
-Record in the description of the release pull request the final head SHA, the
-reviewed SHA, the certified SHA and tree, the final Wiki SHA and, after the
-merge, the tag candidate.
-
-### Release readiness
+Record in the description of the release pull request the certified SHA and
+tree and the final Wiki SHA.
 
 The release pull request is the last pull request into `main` before the tag,
-usually the one that records the certification. Merge it only
-when `tools/release_readiness.py` ends with `RESULT: READY` on its final head.
-Run it from a clone that has fetched that head, with a token in `GITHUB_TOKEN`
-(the review threads are read with the GraphQL API, which refuses anonymous
-requests), and save what it read:
-
-```bash
-git fetch --tags origin
-python3 tools/release_readiness.py <pr-number> --repository danielep71/VBA-EXCEL_UI \
-  --certified <certified-sha> --wiki <wiki-clone> --wiki-revision <wiki-sha> \
-  --save-snapshot VBA-EXCEL_UI-X.Y.Z-readiness.json
-```
-
-It prints the head, the reviewed, certified and Wiki commits, and ends with
-`RESULT: NOT READY` and a finding for each of these:
-
-- the latest Codex review state on the pull request has not completed, names a
-  commit other than the head, or reports unresolved findings;
-- a review thread is unresolved, outdated or not;
-- **Repository and module checks** has not concluded success on the head;
-- a path other than documentation changed between the certified commit and
-  the head, or the certified commit is not an ancestor of the head;
-- the Wiki clone is missing, has uncommitted changes, is not at the recorded
-  final Wiki commit, or fails a badge rule of `tools/wiki_badges.py` against
-  `VERSION` at the head;
-- the rules GitHub applies to `main` no longer dismiss stale approvals, require
-  resolved threads, or require **Repository and module checks** as a strict
-  check;
-- no open milestone is titled `vX.Y.Z` (the version at the head), more than one
-  is, or that milestone still holds an open issue or pull request;
-- an issue labelled `P1` is open anywhere in the repository;
-- a security alert is open: code scanning of security severity `high` or
-  `critical` (or, for a rule without one, of severity `error`), Dependabot of
-  severity `high` or `critical`, or any secret scanning alert. A dismissed
-  alert is a recorded decision and does not block. An alert list the token
-  cannot read blocks as well, so run the command with my administrator token
-  (`gh auth token`); secret scanning alerts are visible only to administrators;
-- any other check run on the head is still running or did not conclude
-  `success`, `neutral` or `skipped`;
-- the latest completed run on `main` of CodeQL, External links, Detect
-  issue-label drift, OpenSSF Scorecard or Wiki badges did not conclude
-  `success`. These workflows also, or only, run on a schedule, so they can fail
-  without a pull request; re-run one by hand once its cause is fixed;
-- a commit between the previous `vX.Y.Z` tag and the head, merges excluded, is
-  not authored with my GitHub noreply address or a GitHub bot's, or carries a
-  `Co-Authored-By` trailer whose address is an assistant's (an `anthropic.com`
-  or `openai.com` address, GitHub Copilot's, or any GitHub bot's). The report prints the
-  previous tag it used; fetch the tags first (`git fetch --tags`). A shallow
-  clone is refused, because it hides commits; run
-  `git fetch --unshallow --tags origin`.
-
-An issue that the pull request closes (`Closes #N` in its description) does not
-block. An issue that only the published release can close, such as one whose
-acceptance needs the Release run, is named with `--allow-open <issue>`, once
-per issue; the report lists it under *allowed open*.
-
-A review applies to the commit it read. A new commit of any kind makes the
-review stale, and a commit that changes anything other than documentation also
-makes the certification stale, so run the command again after every push.
-Waiting until no new review comment arrives is not a completed review: the
-review may still be running, may have failed, or may have read an earlier
-head. Only a review state that has completed on the exact head counts.
-
-The saved file records the rules in force on `main` before the merge, together
-with the head, the review state, the threads and the check runs it judged. It
-is attached to the GitHub Release with the evidence files (section 11). The
-rules require no approving review, because I am the only maintainer and no
-reviewer other than the pusher is eligible; the completed Codex review of the
-exact head stands in for that approval.
+usually the one that records the certification. Merge it only once the Codex
+review has completed on its exact final head with no unresolved finding, and
+every review thread is resolved. A review applies to the commit it read: a new
+commit of any kind makes it stale, and a commit that changes anything other
+than documentation also makes the certification stale. Waiting until no new
+review comment arrives is not a completed review; only a review state that has
+completed on the exact head counts. The rules require no approving review,
+because I am the only maintainer and no reviewer other than the pusher is
+eligible; the completed Codex review of the exact head stands in for that
+approval. `release.py ready` checks all of this again on the tag (section 9).
 
 Require configured checks and record the resulting `main` SHA. The `main`
 ruleset requires the pull request to be up to date, so the merge adds no change
@@ -453,45 +392,83 @@ the merge commit as its source identity.
 
 ## 9. Create the annotated tag
 
-Tag the merge commit of the release pull request on `main`. It contains the
-reviewed head and carries exactly its tree, because the ruleset requires the
-pull request to be up to date with `main` before the merge. Check both relations before tagging:
+<a id="release-proof"></a>
+### Release proof sequence
 
-```bash
-git fetch origin main
-python3 tools/release_readiness.py <pr-number> --repository danielep71/VBA-EXCEL_UI \
-  --certified <certified-sha> --wiki <wiki-clone> --wiki-revision <wiki-sha> \
-  --tag-candidate origin/main
+A release is proved by six commands, run in this order. Each must end with
+`PASS` or `READY` before the next one:
+
+```text
+tools\Certify-EXCEL_UI.cmd                                          # section 6
+git tag -a vX.Y.Z -m "VBA Excel UI X.Y.Z"                          # local only
+python3 tools/release.py ready vX.Y.Z --repository danielep71/VBA-EXCEL_UI --wiki <wiki-clone>
+python3 tools/release.py evidence vX.Y.Z --bundle <bundle-folder> --repository danielep71/VBA-EXCEL_UI --out evidence
+git push origin vX.Y.Z                                              # starts the Release workflow
+python3 tools/release.py verify-published vX.Y.Z --repository danielep71/VBA-EXCEL_UI --dir dist --evidence evidence --asset-file <workbook>
 ```
 
-It accepts the merged pull request and adds a finding when the pull request is
-not merged into `main`, when the tag candidate is not the pull request's merge
-commit, and when it does not contain the reviewed head or has a different tree. Record the merge
-commit and the reviewed head in the evidence record.
+The rest of this section and section 11 explain each one.
 
-The tagged commit must be the certified commit, or a later one whose only
-changes since it are documentation (section 6). A pushed `v*` tag cannot be deleted
-or moved, and pushing it starts publication, so create the tag in your clone
-and verify it there first:
+Tag the merge commit of the release pull request on `main`. It contains the
+reviewed head and carries exactly its tree, because the ruleset requires the
+pull request to be up to date with `main` before the merge. A pushed `v*` tag
+cannot be deleted or moved, and pushing it starts publication, so create the
+tag in your clone and check it there first, with a token in `GITHUB_TOKEN`:
 
 ```bash
 git switch main
 git pull --ff-only
-git rev-parse HEAD
+git fetch --tags origin
 git tag -a vX.Y.Z -m "VBA Excel UI X.Y.Z"
-git show --no-patch --decorate vX.Y.Z
-git fetch origin main
-python3 tools/release.py verify vX.Y.Z --repository danielep71/VBA-EXCEL_UI
+GITHUB_TOKEN="$(gh auth token)" python3 tools/release.py ready vX.Y.Z \
+  --repository danielep71/VBA-EXCEL_UI --wiki <wiki-clone>
 ```
 
-`verify` reads the tag from your clone, so it runs before the tag is pushed. It
-checks that the tag is annotated and equals `VERSION` at the tagged commit, that
-`CHANGELOG.md` there has a dated section for the version, and that the commit is
-reachable from `origin/main`, which is why `git fetch origin main` comes first.
-It then asks GitHub for the **Repository and module checks** run on the tagged
-commit's SHA. That commit is already on `main`, and every push to `main` runs
-the check, so wait until that run has concluded. The gate's **branch
-coverage** check keeps `main` in that push trigger.
+`ready` reads the tag from your clone. It prints the tagged commit, the pull
+request and head it merged, the previous release tag and the Wiki commit, and
+ends with `RESULT: NOT READY` and a finding for each of these:
+
+- a check of `verify` fails: the tag is lightweight or differs from `v` +
+  `VERSION` at the tagged commit, `CHANGELOG.md` there has no dated section
+  for the version, the commit is not reachable from `origin/main` (which is
+  why `main` is fetched first), or **Repository and module checks** has not
+  concluded success on it. That commit is already on `main`, and every push to
+  `main` runs the check, so wait until that run has concluded;
+- the tagged commit is not the merge commit of a pull request into `main`, or
+  does not carry the tree of that pull request's head;
+- the latest Codex review state on that pull request has not completed, names
+  a commit other than its head, or reports unresolved findings;
+- the rules GitHub applies to `main` no longer dismiss stale approvals, require
+  resolved threads, or require **Repository and module checks** as a strict
+  check;
+- no open milestone is titled `vX.Y.Z`, more than one is, or that milestone
+  still holds an open issue or pull request;
+- an issue labelled `P1` is open anywhere in the repository;
+- a security alert is open: code scanning of security severity `high` or
+  `critical` (or, for a rule without one, of severity `error`), Dependabot of
+  severity `high` or `critical`, or any secret scanning alert. A dismissed
+  alert is a recorded decision and does not block. An alert list the token
+  cannot read blocks as well, so run the command with my administrator token
+  (`gh auth token`); secret scanning alerts are visible only to administrators;
+- any other check run on the tagged commit is still running or did not
+  conclude `success`, `neutral` or `skipped`;
+- the latest completed run on `main` of CodeQL, External links, Detect
+  issue-label drift, OpenSSF Scorecard or Wiki badges did not conclude
+  `success`. These workflows also, or only, run on a schedule, so they can fail
+  without a pull request; re-run one by hand once its cause is fixed;
+- a commit between the previous `vX.Y.Z` tag and the tagged commit, merges
+  excluded, is not authored with my GitHub noreply address or a GitHub bot's,
+  or carries a `Co-Authored-By` trailer whose address is an assistant's (an
+  `anthropic.com` or `openai.com` address, GitHub Copilot's, or any GitHub
+  bot's). A shallow clone is refused, because it hides commits; run
+  `git fetch --unshallow --tags origin`;
+- the Wiki clone is missing, has uncommitted changes, has no readable commit,
+  or fails a badge rule of `tools/wiki_badges.py` against the version. Pull the
+  Wiki clone first, and record the Wiki commit it prints.
+
+An issue that only the published release can close, such as one whose
+acceptance needs the Release run, is named with `--allow-open <issue>`, once
+per issue; the report lists it under *allowed open*.
 
 Then bind the certification bundle of section 6 to the tag. The command reads
 the tag from your clone and writes into a new folder:
@@ -517,14 +494,15 @@ When it ends with `RESULT: FAIL`, the findings say why. A finding about a path
 changed after the certified commit, or about a module digest, means the tag
 needs a new certification run.
 
-Push the tag only when `verify` and `evidence` both end with `RESULT: PASS`:
+Push the tag only when `ready` ends with `RESULT: READY` and `evidence` with
+`RESULT: PASS`:
 
 ```bash
 git push origin vX.Y.Z
 ```
 
-When it ends with `RESULT: FAIL`, do not push. If the check run on `main` was
-only still in progress, run `verify` again once it has concluded. Otherwise
+Otherwise, do not push. If a check run was only still in progress, run `ready`
+again once it has concluded. For any other finding,
 delete the local tag with `git tag -d vX.Y.Z` and fix the candidate; the new
 `main` commit needs sections 5–8 again before you tag it.
 
@@ -547,8 +525,8 @@ hand. Retain in addition at least:
 - version and tag
 - previous release tag
 - release-preparation pull request
-- the reviewed head, the merge commit and the tag, and the
-  `release_readiness.py` result on each of the two runs of sections 8 and 9
+- the reviewed head, the merge commit, the tag, the Wiki commit and the
+  `release.py ready` result of section 9
 - artifact filenames and sizes
 - validation timestamps
 - known deviations and approving reviewer
@@ -588,46 +566,29 @@ Anyone can check the provenance of a downloaded source archive or
 gh attestation verify VBA-EXCEL_UI-X.Y.Z.zip --repo danielep71/VBA-EXCEL_UI
 ```
 
-The attestation covers the bundle the workflow built. A workbook, the evidence
-files and the readiness file are attached by hand afterwards, so they carry no
-attestation: `verify-published --asset` checks them against the hashes in the
-evidence record instead.
+The attestation covers the bundle the workflow built. The workbook and the
+evidence files are attached by hand afterwards, so they carry no attestation:
+`verify-published` checks them against their own files instead.
 
-After attaching a workbook, run `verify-published` again with the workbook
-declared by the name and SHA-256 in the evidence record. Download the bundle
-artifact of the Release run first, because it holds the `SHA256SUMS` that the
-workflow built; the run keeps it for 30 days:
+Download the bundle artifact of the Release run first, because it holds the
+`SHA256SUMS` that the workflow built; the run keeps it for 30 days. Then attach
+the evidence files of section 9 and the workbook of section 7, and check the
+whole release:
 
 ```bash
 gh run download <run-id> --repo danielep71/VBA-EXCEL_UI \
   --name release-bundle-<run-id> --dir dist
+gh release upload vX.Y.Z evidence/* <workbook> --repo danielep71/VBA-EXCEL_UI
 python3 tools/release.py verify-published vX.Y.Z \
-  --repository danielep71/VBA-EXCEL_UI --dir dist \
-  --asset <workbook>.xlsm=<sha256>
+  --repository danielep71/VBA-EXCEL_UI --dir dist --evidence evidence --asset-file <workbook>
 ```
 
-Repeat `--asset` for each additional asset. The check fails when an asset is
-missing, when a hash differs, or when the release holds an asset that is neither
-in `SHA256SUMS` nor declared.
-
-Attach the evidence files of section 9 and the readiness file of section 8
-the same way, and declare each one from the file itself or from the checksum
-file the evidence command wrote, so no hash is copied by hand:
-
-```bash
-readiness=VBA-EXCEL_UI-X.Y.Z-readiness.json
-gh release upload vX.Y.Z evidence/* "$readiness" --repo danielep71/VBA-EXCEL_UI
-sums=evidence/VBA-EXCEL_UI-X.Y.Z-evidence-SHA256SUMS.txt
-assets=(--asset "$(basename "$sums")=$(sha256sum "$sums" | cut -d ' ' -f 1)")
-assets+=(--asset "$readiness=$(sha256sum "$readiness" | cut -d ' ' -f 1)")
-while read -r hash name; do assets+=(--asset "$name=$hash"); done < "$sums"
-python3 tools/release.py verify-published vX.Y.Z \
-  --repository danielep71/VBA-EXCEL_UI --dir dist "${assets[@]}"
-```
-
-Add `--asset <workbook>.xlsm=<sha256>` to the same command when the release
-also carries a workbook: `verify-published` accepts only the assets it is told
-about.
+`--evidence` declares the evidence checksum file and every file it lists, and
+`--asset-file` declares the workbook by its name and the SHA-256 of the local
+file, which must equal the one `Build-EXCEL_UI-Demo.cmd` printed. Repeat
+`--asset-file` for each other attached file. The check fails when an asset is
+missing, when a hash differs, or when the release holds an asset that is
+neither in `SHA256SUMS` nor declared.
 
 | Check | Result |
 | --- | :---: |
@@ -635,7 +596,7 @@ about.
 | `VERSION` and changelog match the tag (`verify`) | ☐ |
 | Assets download and hashes match (`verify-published`) | ☐ |
 | Each bundle file passes `gh attestation verify <file> --repo danielep71/VBA-EXCEL_UI` | ☐ |
-| Evidence files and the readiness file attached and declared with `--asset` | ☐ |
+| Evidence files and the workbook attached and declared with `--evidence` and `--asset-file` | ☐ |
 | Installation links and examples work | ☐ |
 | Packaged artifact opens and passes its smoke test | ☐ |
 | Source archive contains expected release files (`bundle-diff` read before tagging) | ☐ |
@@ -687,8 +648,8 @@ Do not silently replace assets or move the tag.
 | 5 | Static checks and `check_settings.py --strict` pass | ☐ |
 | 6 | Excel certification passes | ☐ |
 | 7 | Artifacts built and packaged-tested | ☐ |
-| 8 | Hashes and evidence recorded; `release.py evidence` passes on the tag | ☐ |
-| 9 | `release_readiness.py` READY on the final head; release pull request merged | ☐ |
+| 8 | Release pull request merged after a completed Codex review of its exact head | ☐ |
+| 9 | `release.py ready` READY and `release.py evidence` PASS on the local tag | ☐ |
 | 10 | Annotated tag targets the reviewed merge commit, which is the certified `main` SHA or one whose later changes are documentation only | ☐ |
 | 11 | GitHub Release published by the Release workflow | ☐ |
 | 12 | Post-publication checks pass | ☐ |
