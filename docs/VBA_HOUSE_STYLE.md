@@ -27,7 +27,7 @@ Portable text (Markdown, Python, YAML and JSON) uses LF. Exported VBA keeps its 
 
 Every module is written in one form, and the gate holds new code to it. [Formatter verification (#52)](#formatter-verification-52) says how `tools/reformat.py` produces it without changing what the code executes.
 
-**The switch.** `HOUSE_STYLE_ACTIVE` in `tools/house_style.py` is `True`: the modules are in this layout, `tools/reformat.py --check` accepts only it, the *house labels* check accepts its spellings (`ErrorHandler`, `SafeExit`, `CleanExit`, `CleanFail`) and the *house-style rules* check reads the modules. The formatter fixtures (`tools/house_format_fixtures.py`), the rule fixtures and `tests/test_house_style.py` run in either state of the switch.
+**The switch.** `HOUSE_STYLE_ACTIVE` in `tools/house_style.py` is `True`: the modules are in this layout, `tools/reformat.py --check` accepts only it and the *house-style rules* check reads the modules. The formatter fixtures (`tools/house_format_fixtures.py`), the rule fixtures and `tests/test_house_style.py` run in either state of the switch.
 
 ### Files
 
@@ -225,7 +225,7 @@ Two names change, because the style fixes them. The formatter rewrites them in c
 
 | Rule | Where it is settled |
 |---|---|
-| Blank lines, banners and their characters, centred titles, header field order and spacing, `HISTORY`, `UPDATED` as one date, `RETURNS` of a `Sub` that says none, declaration alignment, section titles for the exit and the handler, `INITIALIZE` opened at the handler statement, label column, statement and comment indentation | `tools/reformat.py` rewrites them; `--check` and the *house-style formatter* check report drift |
+| Blank lines, banners and their characters, centred titles, header field order and spacing, `HISTORY`, `UPDATED` as one date, `RETURNS` of a `Sub` that says none, declaration alignment, section titles for the exit and the handler, `INITIALIZE` opened at the handler statement, label column, statement and comment indentation | `tools/reformat.py` rewrites them; `--check` reports drift |
 | The renames above | `tools/reformat.py`, which compares the executable tokens before it writes |
 | The nine fields present and in order, `UPDATED` a date, `RETURNS` of a `Sub` is `Nothing`, the section order, `On Error GoTo` in `INITIALIZE`, an `Exit` in `EXIT PROCEDURE`, `Const PROC_NAME` first in `DECLARE` with `<Module>.<Procedure>` or the deliberate bare name under its comment, `Select Case` without `Case Else`, `InStr` and `StrComp` without a compare mode, one statement per line, `Next` without its counter, an `=` rule outside a component header | the *house-style rules* check (`tools/vba_house_rules.py`), which proves each rule on failing and passing fixtures (`tools/house_rules_fixtures.py`) |
 | Header text, the content of a field, a title that says what the procedure does rather than spelling its identifier, local variable names, `vbNullString`, line length | I write and review them; no check rewrites them |

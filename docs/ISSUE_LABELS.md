@@ -1,8 +1,6 @@
 # 🏷️ Issue labels & automation
 
-![Labels](https://img.shields.io/badge/labels-27-1D76DB)
-
-This repository defines 27 issue labels, each with a name, description, and colour. `.github/labels.json` is authoritative; edit it through a pull request. `prune: true` removes labels outside the catalogue, including their issue associations, so rename a live label on GitHub before renaming it in the catalogue.
+`.github/labels.json` defines every issue label with its name, description, and colour, and is authoritative; edit it through a pull request. `prune: true` removes labels outside the catalogue, including their issue associations, so rename a live label on GitHub before renaming it in the catalogue.
 
 ## ⚙️ Automation
 
@@ -90,40 +88,6 @@ Close an issue as completed only when linked evidence meets its acceptance crite
 - what was not validated, and any accepted limitation.
 
 Close for another reason (duplicate, not planned, or superseded) only with an explicit explanation; the `duplicate`, `invalid`, and `wontfix` rows above say which label applies. Record material scope or policy decisions in the issue, pull request, or commit description.
-
-## 🎨 Catalogue
-
-The table below lists the descriptions defined in `.github/labels.json`, which synchronization uses as its source of truth. `python3 tools/check_repo.py` fails if this table, the label count, or the badge disagree with it.
-
-| Label | Colour | Description |
-| --- | --- | --- |
-| `api` | `#0052CC` | Supported VBA API, signatures, parameters, enums, or compatibility contract |
-| `behavior-change` | `#C24E00` | Intentional externally observable behavior change |
-| `blocked` | `#B60205` | Cannot proceed until a named dependency is complete |
-| `bug` | `#D73A4A` | Confirmed defect in behavior, correctness, error handling, or a documented contract |
-| `ci` | `#24292F` | Automated quality checks, workflow maintenance, or dependency updates |
-| `demo` | `#F9D0C4` | Demo VBA source, demo builder, or distributed demo workbook |
-| `documentation` | `#0075CA` | Documentation for users or for my repository maintenance |
-| `duplicate` | `#CFD3D7` | An existing issue or pull request already covers this work |
-| `enhancement` | `#A2EEEF` | New capability or meaningful improvement to supported behavior |
-| `good first issue` | `#7057FF` | Well-scoped task suitable for a first contribution |
-| `help wanted` | `#008672` | I welcome external investigation, implementation, validation, or review |
-| `invalid` | `#E4E669` | Report is incomplete, unsupported, or not actionable as submitted |
-| `P1` | `#B60205` | Confirmed release-blocking correctness or safety defect (bugs only) |
-| `P2` | `#D93F0B` | Material correctness, robustness, or maintainability defect |
-| `P3` | `#FBCA04` | Non-blocking quality, testing, documentation, setup or technical-debt work |
-| `question` | `#D876E3` | I need further information or need to make a decision |
-| `refactor` | `#6F42C1` | Internal restructuring intended to preserve supported behavior |
-| `release` | `#B60276` | Release preparation, certification, evidence, packaging, or publication |
-| `repository` | `#1D76DB` | Repository structure, governance, metadata, tooling, or maintenance |
-| `ribbon` | `#D4C5F9` | Ribbon visibility, restoration, or Ribbon-specific policy |
-| `runtime` | `#2B7489` | Shared runtime services, diagnostics, result buffers, or host-state management |
-| `sdi` | `#BFD4F2` | Excel SDI multi-window identity, targeting, or active-window behavior |
-| `security` | `#8B0000` | Security boundary, vulnerability handling, supply chain, or hardening |
-| `snapshots` | `#0E8A16` | UI snapshot capture, identity, lifecycle, or restoration |
-| `tests` | `#006B75` | Regression coverage, test harnesses, fixtures, or manual validation |
-| `titlebar` | `#5319E7` | WinAPI title-bar and frame state, ownership, identity, or recovery |
-| `wontfix` | `#6E7781` | I have decided not to implement or continue this work |
 
 ## 🔍 Local issue audit
 

@@ -1,11 +1,11 @@
 """Fenced code blocks inside list items (#150).
 
-The Markdown scanner behind the markdown-links, markdown-escapes and
-changelog checks reads fences inside their list items: a fence may follow a
-list marker, or be indented up to three columns past the item's content
-column. Read at the top level instead, an opener after a marker is missed, its
-closing fence opens a block that hides every heading after it, and a fence
-indented four spaces under an ordered item is read as prose.
+The Markdown scanner behind the markdown-links and changelog checks reads
+fences inside their list items: a fence may follow a list marker, or be
+indented up to three columns past the item's content column. Read at the top
+level instead, an opener after a marker is missed, its closing fence opens a
+block that hides every heading after it, and a fence indented four spaces
+under an ordered item is read as prose.
 """
 
 import unittest
@@ -23,10 +23,6 @@ def kinds(*lines: str) -> list[str]:
 
 def anchors(*lines: str) -> list[str]:
     return check_repo.heading_anchors(doc(*lines))
-
-
-def escapes(*lines: str) -> list[str]:
-    return check_repo.escape_findings("fixture.md", doc(*lines))
 
 
 # The example in #150: a fence indented to its bullet item's content.
@@ -51,17 +47,11 @@ class ListContainedFences(unittest.TestCase):
 
     def test_a_fence_in_an_ordered_item_continuation_is_code(self) -> None:
         self.assertEqual(kinds(*ORDERED_FENCE), ["text", "text", "fence", "code", "fence"])
-        self.assertEqual(escapes(*ORDERED_FENCE), [])
-
-    def test_escapes_in_prose_after_the_list_are_still_reported(self) -> None:
-        self.assertEqual(len(escapes(*ORDERED_FENCE, "", "The M\\_EXCEL\\_UI module.")), 1)
-        self.assertEqual(len(escapes(*LIST_FENCE, "", "The M\\_EXCEL\\_UI module.")), 1)
 
     def test_a_fence_in_a_nested_item_closes_at_its_own_column(self) -> None:
         nested = ("- Outer", "  - Inner", "    ```text", "    ## Hidden", "    C:\\_x", "    ```",
                   "  - Next", "", "## After")
         self.assertEqual(anchors(*nested), ["after"])
-        self.assertEqual(escapes(*nested), [])
         self.assertEqual(kinds(*nested),
                          ["text", "text", "fence", "code", "code", "fence", "text", "text", "text"])
 
@@ -99,7 +89,6 @@ class ListContainedFences(unittest.TestCase):
                          ["text", "text", "fence", "code", "fence", "text", "text"])
         self.assertEqual(anchors("- ", "", "  ```", "## Hidden", "  ```", "## After"), ["after"])
         self.assertEqual(anchors("1.", "", "   ```", "## Hidden", "   ```", "## After"), ["after"])
-        self.assertEqual(escapes("-", "", "  ```text", "C:\\_scratch\\file", "  ```"), [])
 
     def test_an_empty_nested_item_ends_but_its_parent_does_not(self) -> None:
         nested = ("- Outer", "", "  -", "", "    ```", "  ## Hidden", "    ```", "## After")
@@ -133,11 +122,11 @@ class ParagraphTransitions(unittest.TestCase):
     def test_after_a_top_level_setext_heading_an_ordered_list_can_start_at_two(self) -> None:
         lines = ("Para", "===", "2. Step", "", "    ```text", "    C:\\_scratch\\file", "    ```")
         self.assertEqual(kinds(*lines), ["text", "text", "text", "text", "fence", "code", "fence"])
-        self.assertEqual(escapes(*lines), [])
 
     def test_a_lazy_underline_is_paragraph_text(self) -> None:
         # A setext underline cannot be a lazy line, so "===" continues "Item".
-        self.assertEqual(escapes("- Item", "===", "    ```text", "    C:\\_x", "    ```"), [])
+        self.assertEqual(kinds("- Item", "===", "    ```text", "    C:\\_x", "    ```"),
+                         ["text", "text", "fence", "code", "fence"])
 
     def test_other_blocks_end_the_paragraph(self) -> None:
         cases = {
@@ -161,7 +150,6 @@ class TopLevelBlocks(unittest.TestCase):
 
     def test_a_top_level_fence_still_hides_its_content(self) -> None:
         self.assertEqual(anchors("```text", "## Hidden", "C:\\_x", "```", "## After"), ["after"])
-        self.assertEqual(escapes("```text", "C:\\_scratch\\file", "```"), [])
 
     def test_indented_code_is_not_a_fence(self) -> None:
         self.assertEqual(kinds("Text", "", "    ```", "    ## Not a heading", "", "## Install"),
@@ -188,21 +176,6 @@ class MarkdownGateOnListFences(GateTestCase):
     def test_a_heading_inside_a_list_fence_cannot_be_linked(self) -> None:
         self.repo.write(self.DOC, doc("# List fences", *LIST_FENCE, "", "[a](#hidden)"))
         self.assertFails(f"{self.DOC}: broken internal anchor #hidden")
-
-
-class MarkdownEscapeGateOnListFences(GateTestCase):
-    """The markdown-escapes check against the ordered-list example in #103."""
-
-    check = "markdown escapes"
-    DOC = "docs/RIBBON_SDI_BEHAVIOR.md"
-
-    def test_a_path_in_an_ordered_list_fence_passes(self) -> None:
-        self.repo.append(self.DOC, doc("", *ORDERED_FENCE))
-        self.assertPasses()
-
-    def test_an_escape_after_the_list_fails(self) -> None:
-        self.repo.append(self.DOC, doc("", *ORDERED_FENCE, "", "The M\\_EXCEL\\_UI module."))
-        self.assertFails(f"{self.DOC}:", "escaped Markdown outside code: \\_, \\_")
 
 
 if __name__ == "__main__":
