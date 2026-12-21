@@ -89,7 +89,6 @@ REQUIRED_FILES = REQUIRED_MODULES + [
     "tools/demo_cleanup_fixtures.py",
     "tools/reformat_fixtures.py",
     "tools/vba_api.py",
-    "tools/wiki_badges.py",
     "tools/repository_policy.py",
     "tools/public_api_manifest.txt",
     "tools/binary_allowlist.txt",
@@ -874,27 +873,6 @@ def check_release_state_selftest() -> None:
             fail("release-state-selftest",
                  f"{label}: expected {expected} finding(s), got {len(found)}"
                  + (f" | {found}" if found else ""))
-
-
-def check_wiki_badge_selftest() -> None:
-    """Run the wiki badge rules against their own fixtures.
-
-    The wiki itself is not reachable from here — check_repo.py reads the tree
-    and never the network, so a machine without wiki access still gets a
-    meaningful gate. The wiki-badges workflow does the clone. What can be
-    checked offline is that the rules themselves still hold, which stops the
-    badge policy rotting between the independent workflow's runs.
-    """
-    sys.path.insert(0, os.path.join(REPO, "tools"))
-    try:
-        import wiki_badges
-    except Exception as exc:                                  # pragma: no cover
-        fail("wiki-badge-selftest",
-             f"tools/wiki_badges.py could not be imported: {exc}")
-        return
-
-    for finding in wiki_badges.selftest():
-        fail("wiki-badge-selftest", finding.replace("\n", " | "))
 
 
 def check_public_api_selftest() -> None:
@@ -2793,8 +2771,8 @@ def release_link_finding(version: str, older: str | None, url: str) -> str | Non
 def changelog_findings(text: str, version: str | None) -> list[str]:  # noqa: C901
     """Return every structural problem with CHANGELOG.md, and with VERSION against it.
 
-    The changelog and VERSION are the release authority that the wiki badges
-    and release notes derive from, so a misordered heading, an impossible
+    The changelog and VERSION are the release authority that the release
+    notes derive from, so a misordered heading, an impossible
     date, a missing or foreign link, or a VERSION that names no release would
     otherwise pass and propagate. The rules are listed one after another in a
     single pass over the document, which is clearer than splitting them.
@@ -2909,9 +2887,8 @@ def check_release_state() -> None:
     if "_Nothing yet._" in changelog:
         fail("release-state", "CHANGELOG.md contains an unfilled placeholder section")
 
-    # The root VERSION file is the repository's release authority. The wiki
-    # badge check derives its expected value from it, and every module header's
-    # VERSION field must name it (#36). A malformed value must fail here
+    # The root VERSION file is the repository's release authority. Every
+    # module header's VERSION field must name it (#36). A malformed value must fail here
     # explicitly.
     #
     # Read it defensively. required-files already reports a missing VERSION one
@@ -3753,7 +3730,6 @@ CHECKS: list[tuple[str, Callable[[], None]]] = [
     ("workflow controls self-test", check_workflow_controls_selftest),
     ("branch coverage", check_branch_coverage),
     ("branch coverage self-test", check_branch_coverage_selftest),
-    ("wiki badge self-test", check_wiki_badge_selftest),
     ("release state", check_release_state),
     ("release state self-test", check_release_state_selftest),
     ("repository hygiene", check_repository_hygiene),

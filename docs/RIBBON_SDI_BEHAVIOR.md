@@ -250,7 +250,7 @@ in a corrective patch release.
       restore stays the default, and `UI_RibbonLeaveUnchanged` skips the Ribbon.
       The README describes the policies
       ([Ribbon restore policies](../README.md#ribbon-restore-policies)), and the
-      `TitleBarSdiIdentity` certification unit runs their four cases.
+      `TitleBarSdiIdentity` certification unit runs their five cases.
 - [ ] Decide and document whether `UI_SetExcelUI(Ribbon:=…)` should apply to
       every window or only the active one, which is a public-contract question
       the `UIWindowTargetScope` enum already raises for other elements.

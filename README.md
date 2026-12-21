@@ -336,13 +336,6 @@ Snapshot capture/restore retains its established all-managed-windows semantics. 
 ## 🧩 Public API
 
 > [!NOTE]
-> The wiki carries a `wiki_tracks-vX.Y.Z` badge on every page, stating the
-> release it was written against. During a release the wiki is re-badged before
-> the tag is cut, so the badge is a release-candidate claim rather than proof
-> the tag exists; `.github/workflows/wiki-badges.yml` checks that every page
-> agrees with the root `VERSION` file.
-
-> [!NOTE]
 > This section is the supported surface. It is recorded declaration by
 > declaration in the `[supported]` section of `tools/public_api_manifest.txt`
 > and covered by Semantic Versioning, so a changed parameter, default, return
@@ -361,6 +354,13 @@ Public Enum UIVisibility
     UI_Show = 1
 End Enum
 ```
+
+`UI_LeaveUnchanged` neither reads nor writes the element, and an omitted
+argument means `UI_LeaveUnchanged`. The neutral member is negative on purpose:
+an omitted optional `Boolean` would default to `False`, which reads as *hide*.
+Every requested value is validated before use, so a number outside the enum is
+reported as `invalid UIVisibility value: <n>` instead of being treated as a
+hide.
 
 ```vb
 Public Enum UIWindowTargetScope
@@ -433,7 +433,23 @@ Supported values:
 
 `TargetScope` does not apply to the other elements. Status Bar, Scroll Bars and Formula Bar are application-level; the Ribbon and the title bar act on whichever window is active, as the managed UI surface table above shows.
 
-An unsupported target value is handled through the established best-effort diagnostics contract. Valid application-level operations can still proceed, while window-level writes are suppressed when no safe scope can be resolved.
+Passing a `TargetScope` with `Ribbon:=` or `TitleBar:=` does not extend that
+change to other windows. To give several windows the same Ribbon or title-bar
+state, activate each in turn and call `UI_SetExcelUI` for each
+([EXAMPLES.md](docs/EXAMPLES.md#11-working-with-more-than-one-window)).
+
+Pass `TargetScope` by name. In `UI_SetExcelUI_WithResult` it is the eleventh
+parameter, declared after `FailureCount` and `FailureList` so that positional
+callers of `1.0.1` stay valid.
+
+When no safe scope can be resolved, the window-level writes are skipped and one
+failure is recorded; the application-level and title-bar work still proceeds:
+
+| Situation | Failure entry |
+|---|---|
+| `UI_TargetActiveWindow` with no active window | `TargetScope \| active Excel window is unavailable` |
+| `UI_TargetActiveWorkbookWindows` with no active workbook | `TargetScope \| active workbook is unavailable` |
+| A value outside the enum | `TargetScope \| invalid UIWindowTargetScope value: <n>` |
 
 ---
 
@@ -482,9 +498,20 @@ All four modules use `Option Explicit` and `Option Private Module`.
 
 ---
 
+<a id="snapshot-lifecycle-and-identity"></a>
+
 ## 📸 Snapshot lifecycle and identity
 
-The snapshot is stored in module memory and is lost after VBA reset, project unload, or Excel exit.
+The snapshot is stored in module memory and is lost after VBA reset, project unload, the unload of the host workbook or add-in, or Excel exit. Persist your own state if a workflow must survive a restart.
+
+`UI_CaptureExcelUIState` replaces any prior snapshot.
+`UI_HasExcelUIStateSnapshot` reports availability, not completeness: a snapshot
+built from a partially readable UI still returns `True`, and restore leaves the
+unread elements alone. Only an unexpected error discards a partial snapshot, so
+no caller can restore from a half-built baseline. Restoring keeps the snapshot
+so it can be replayed; `UI_ClearExcelUIStateSnapshot` releases the retained
+`Window` references, so call it when you are done, for example in
+`Workbook_BeforeClose` ([EXAMPLES.md](docs/EXAMPLES.md#8-production-workbook-lifecycle)).
 
 For each Excel window, the snapshot engine retains the exact captured `Window` object reference plus a diagnostic label. Restore never selects a target by `Application.Windows` collection index.
 
@@ -566,6 +593,8 @@ Every captured element carries a `Known` flag recording whether its value was ac
 
 ---
 
+<a id="title-bar-ownership"></a>
+
 ## 🪟 Title-bar ownership
 
 The title-bar subsystem owns only these `GWL_STYLE` bits:
@@ -643,7 +672,17 @@ The component deliberately uses best-effort processing:
 2. later unrelated operations are still attempted;
 3. `ScreenUpdating` is restored only where the component **confirmed** it
    changed it;
-4. fire-and-forget APIs do not raise ordinary element-level failures.
+4. public entry points are fail-soft and do not raise to the caller.
+
+A fire-and-forget call logs each failure to the Immediate Window as
+`ProcName failed @ Stage | Detail`. `Stage` names the element or phase, such as
+`Ribbon`, `TitleBar`, `Headings [Book1 :: Book1]`, `TargetScope` or
+`Unexpected`; `Detail` carries the host error text or the validation reason.
+The `WithResult` entry points return the same entries as data, in insertion
+order. Use them when initialization must confirm success, a test needs
+deterministic failure data, or a workflow must show or store diagnostics.
+[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) explains the entries you can
+meet.
 
 On point 3, confirmed means read back. The quiet-update scope reads
 `ScreenUpdating` on entry, writes only when it was enabled, then reads it again
@@ -668,7 +707,7 @@ The `WithResult` APIs return:
 | `True` | No failure was recorded |
 | `False` | One or more failures were recorded |
 | `FailureCount` | Number of failures |
-| `FailureList` | Optional 1-based ordered string array |
+| `FailureList` | Optional 1-based ordered string array, filled only when you pass it |
 
 Output buffers are cleared deterministically on entry.
 
@@ -728,6 +767,13 @@ Test_EXCEL_UI_RunRibbonSdiProbe           ' characterization, asserts nothing, n
 Test_EXCEL_UI_RunCertificationSelfTest    ' an isolated unit of the release gate; a failed certification must re-raise
 Test_EXCEL_UI_RunOwnershipCleanupChecks   ' an isolated unit of the release gate; runner-owned snapshots are always released, and a forced cleanup failure, failed unit and inventory gap each fail certification
 ```
+
+Every destructive runner refuses to start while a snapshot exists, and leaves
+that snapshot in place. Save unsaved work first: the runners create and close
+temporary workbooks and toggle every managed element. While developing, run
+the narrowest runner that covers your change, and run
+`Test_EXCEL_UI_RunTitleBarOnly` first in a fresh Excel session when you
+investigate title-bar behaviour.
 
 Only `Test_EXCEL_UI_RunReleaseCertification` is release certification. The
 interactive runners stay usable for a quicker loop; they record no case
@@ -1026,6 +1072,8 @@ The suite covers:
 
 ---
 
+<a id="demo-and-release-assets"></a>
+
 ## 🖼️ Demo and release assets
 
 Version-controlled demo source:
@@ -1052,6 +1100,12 @@ The demo sheet, `DEMO_UI`, shows each feature of the API on one page:
   snapshot.
 - **LAST RESULT** shows the outcome of the last action. A failure lists each
   entry the API returned, so a partial result never looks like a success.
+
+`Demo_CreateDemoSheet` builds the sheet. It rebuilds `DEMO_UI` destructively
+and clears the selection, so do not store other data there. Opening a saved
+demo workbook runs no macro: `ThisWorkbook` holds no code. The demo is a
+showcase; production code should call the API directly, not the demo
+procedures.
 
 The macro-enabled demo workbook is intentionally **not committed to Git**.
 
@@ -1084,6 +1138,8 @@ Users who want a ready-to-run workbook should obtain it from the repository's **
 
 ---
 
+<a id="emergency-recovery"></a>
+
 ## 🆘 Emergency recovery
 
 Run:
@@ -1092,7 +1148,7 @@ Run:
 UI_ShowExcelUI
 ```
 
-This does not require an existing snapshot and is the preferred recovery command after interrupted development, missing snapshot state, or a VBA reset.
+This does not require an existing snapshot and is the preferred recovery command after interrupted development, missing snapshot state, or a VBA reset. During development, keep a macro that calls it on the Quick Access Toolbar ([EXAMPLES.md](docs/EXAMPLES.md#9-emergency-recovery-macro)).
 
 ---
 
@@ -1124,6 +1180,10 @@ to tagged GitHub Releases.
 | [docs/EXCEL_CHECKS.md](docs/EXCEL_CHECKS.md) | Certification, the regression runners and the demo checks in one command, with a log per runner and a summary |
 | [docs/VBA_CALL_CHECKER.md](docs/VBA_CALL_CHECKER.md) | The advisory check of calls across modules |
 | [docs/RIBBON_SDI_BEHAVIOR.md](docs/RIBBON_SDI_BEHAVIOR.md) | Measured Ribbon behaviour across workbook windows, and the model it commits the component to |
+| [docs/EXAMPLES.md](docs/EXAMPLES.md) | Practical calls of the API, from a lighter shell to a production workbook lifecycle |
+| [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Symptoms, the failure entries behind them, and what to do |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | What each module owns, the call flows, error boundaries and design principles |
+| [docs/TITLE_BAR.md](docs/TITLE_BAR.md) | How the title bar is written through WinAPI: owned bits, the frame registry, recovery and test seams |
 | [Regression tests](test/) | Behavioral verification: the harness and one module per suite |
 | [GitHub Releases](https://github.com/danielep71/VBA-EXCEL_UI/releases) | Release notes and tested demo workbooks; [RELEASING.md](RELEASING.md) lists the assets a release carries |
 

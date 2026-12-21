@@ -94,7 +94,7 @@ class GateEndToEnd(unittest.TestCase):
 
     def test_help_prints_usage_without_running_a_check(self) -> None:
         tools = TESTS_DIR.parent / "tools"
-        for script in ("check_repo.py", "wiki_badges.py"):
+        for script in ("check_repo.py",):
             with self.subTest(script=script):
                 result = subprocess.run([sys.executable, str(tools / script), "--help"],
                                         capture_output=True, text=True)

@@ -30,7 +30,7 @@ against a different commit from the one the tag names:
   release tag with the one REVISION would produce (default HEAD, so it can run
   before tagging): the paths added and removed and the size of each .zip. It
   only reports; read it before tagging.
-- ready TAG --repository OWNER/NAME --wiki DIR [--allow-open N]: run locally
+- ready TAG --repository OWNER/NAME [--allow-open N]: run locally
   before the tag is pushed. Everything verify checks, and: the tagged commit is
   the merge commit of a pull request into main, with the tree of that pull
   request's head; the latest Codex review state on that pull request completed
@@ -40,9 +40,8 @@ against a different commit from the one the tag names:
   issue or pull request other than those allowed with --allow-open, and no P1
   issue is open; no blocking security alert is open and every alert list can
   be read; every check run on the tagged commit passed, and so did the latest
-  run on main of each workflow in MAIN_WORKFLOWS; every commit since the
-  previous release tag is mine or a GitHub bot's; and the Wiki clone in DIR is
-  clean and tracks the version.
+  run on main of each workflow in MAIN_WORKFLOWS; and every commit since the
+  previous release tag is mine or a GitHub bot's.
 - evidence TAG --bundle DIR --repository OWNER/NAME --out DIR: binds the Excel
   certification bundle in DIR to the tag (tools/release_evidence.py). The tag
   must be annotated and name no branch, the bundle must pass every check of
@@ -83,7 +82,6 @@ from typing import Any, Protocol
 
 import check_excel_evidence
 import release_evidence
-import wiki_badges
 from check_repo import RELEASE_HEADING_RE, changelog_section_body, rendered_markdown_lines
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -108,8 +106,7 @@ NOT_FAILED = {"success", "cancelled", "skipped"}
 
 # ready: the workflows whose latest completed run on main counts, because they
 # also, or only, run on a schedule and can fail without a pull request.
-MAIN_WORKFLOWS = ("codeql.yml", "external-links.yml", "labels-drift.yml", "scorecard.yml",
-                  "wiki-badges.yml")
+MAIN_WORKFLOWS = ("codeql.yml", "external-links.yml", "labels-drift.yml", "scorecard.yml")
 PASSING_CONCLUSIONS = {"success", "neutral", "skipped"}
 # The only author address of my commits, and the form of a GitHub bot's.
 OWNER_EMAIL = "104122869+danielep71@users.noreply.github.com"
@@ -815,26 +812,11 @@ def author_findings(root: Path, tag: str, sha: str) -> tuple[list[str], str | No
     return findings, previous
 
 
-def wiki_findings(wiki: Path, version: str) -> tuple[list[str], str | None]:
-    """The Wiki clone must be clean, at a readable commit, and track the version."""
-    if not wiki.is_dir():
-        return [f"the Wiki clone {wiki} does not exist"], None
-    findings = [f"Wiki: {finding.strip()}" for finding in wiki_badges.check_wiki(str(wiki), "v" + version)]
-    revision = wiki_badges.wiki_revision(str(wiki))
-    if revision is None:
-        findings.append(f"the Wiki revision of {wiki} cannot be read; a Wiki result without its commit "
-                        "is not release evidence")
-    status = git(wiki, "status", "--porcelain", "--untracked-files=all")
-    if status.returncode != 0 or status.stdout.strip():
-        findings.append(f"the Wiki clone {wiki} has uncommitted changes")
-    return findings, revision
-
-
-def ready(root: Path, tag: str, main_ref: str, api: Api, repository: str, wiki: Path,
+def ready(root: Path, tag: str, main_ref: str, api: Api, repository: str,
           allowed: set[int]) -> tuple[list[str], dict[str, str | None]]:
     """Return every finding against pushing the tag, and the identities the report names."""
     findings, sha = verify(root, tag, main_ref, api, repository)
-    names: dict[str, str | None] = {"tagged": sha, "pull request": None, "previous tag": None, "Wiki": None}
+    names: dict[str, str | None] = {"tagged": sha, "pull request": None, "previous tag": None}
     if sha is None:
         return findings, names
     reviewed, names["pull request"] = pull_findings(root, api, repository, sha)
@@ -847,8 +829,6 @@ def ready(root: Path, tag: str, main_ref: str, api: Api, repository: str, wiki: 
     findings += check_findings(api, repository, sha)
     authored, names["previous tag"] = author_findings(root, tag, sha)
     findings += authored
-    wiki_found, names["Wiki"] = wiki_findings(wiki, version)
-    findings += wiki_found
     return findings, names
 
 
@@ -967,7 +947,6 @@ def parser() -> argparse.ArgumentParser:
     prepared.add_argument("tag")
     prepared.add_argument("--repository", type=repository_name, required=True,
                           help="owner/name (reads GITHUB_TOKEN)")
-    prepared.add_argument("--wiki", type=Path, required=True, help="a clean clone of the Wiki")
     prepared.add_argument("--allow-open", type=int, action="append", default=[], metavar="ISSUE",
                           help="an issue of the milestone that may stay open, such as one only the "
                                "published release can close; repeat for each one")
@@ -1032,7 +1011,7 @@ def run_evidence(args: argparse.Namespace, root: Path, api: Api) -> int:
 
 def run_ready(args: argparse.Namespace, root: Path, api: Api) -> int:
     """release.py ready: print the identities and findings, and READY or NOT READY."""
-    found, names = ready(root, args.tag, args.main_ref, api, args.repository, args.wiki,
+    found, names = ready(root, args.tag, args.main_ref, api, args.repository,
                          set(args.allow_open))
     print(f"Release readiness for {args.tag}")
     for label, value in names.items():

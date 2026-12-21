@@ -73,7 +73,6 @@ known-first-party = [
     "vba_syntax",
     "vba_syntax_fixtures",
     "verify",
-    "wiki_badges",
     "winapi_capture_fixtures",
 ]
 

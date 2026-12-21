@@ -522,7 +522,6 @@ Other workflows run alongside the gate and are not required checks:
   describes. Run by hand, it verifies an existing tag and publishes nothing.
 - **External links** checks the public URLs in the tracked Markdown weekly and
   on demand.
-- **Wiki badges** checks the Wiki against `VERSION`.
 - **Sync issue labels**, **Detect issue-label drift**, **Issue triage** and
   **Keep milestones issue-only** manage issues and labels, as
   [docs/ISSUE_LABELS.md](docs/ISSUE_LABELS.md) describes.
@@ -552,8 +551,8 @@ before it can merge. Like the gate, the tests use only the standard library,
 except that `tests/test_check_issues.py` also needs Node.js, and
 `tests/test_certify_script.py`, most of `tests/test_check_script.py` and most
 of `tests/test_sync_script.py` need PowerShell 7 (`pwsh`); those tests are skipped where `pwsh` is not installed.
-`tools/check_repo.py`, `tools/reformat.py`, `tools/vba_api.py` and
-`tools/wiki_badges.py` run their self-tests with `--selftest`; the Node.js
+`tools/check_repo.py`, `tools/reformat.py` and `tools/vba_api.py` run their
+self-tests with `--selftest`; the Node.js
 label scripts under `.github/scripts/` use `--self-test`. `test/` is a
 different directory: it holds the VBA regression suite.
 
@@ -759,76 +758,15 @@ refuses automated requests, with a comment saying why.
 
 ---
 
-### The wiki and the VERSION file
+### The VERSION file and the Wiki
 
 The root `VERSION` file is the single release number this repository states.
-Module headers and the wiki track badges both derive from it, and it moves once
-per release rather than in several places independently.
+Every module header's `VERSION` field derives from it, and it moves once per
+release rather than in several places independently.
 
-The wiki is a separate Git-backed repository with no Actions surface of its own,
-so it cannot check itself. `.github/workflows/wiki-badges.yml` clones it
-read-only and runs `tools/wiki_badges.py`, which asserts that every content page
-carries a `wiki_tracks-vX.Y.Z` badge, that every badge agrees, and that they
-agree with `VERSION`. Reserved navigation pages — `_Sidebar.md` and friends —
-are exempt by an explicit list rather than by a leading-underscore pattern,
-which would silently exempt any future page named that way.
-
-Two things about that arrangement are deliberate. The expected version comes
-from this repository and not from the wiki, because deriving it from the first
-page read would make the check circular: fourteen pages agreeing on a stale
-release would pass. The workflow declares scheduled and push triggers because a Wiki edit does
-not touch this repository. Scheduled runs use the workflow as it is on the
-default branch, `main`. Do not treat a declared trigger
-or the historical badge run as a fresh Wiki check. Before the tag is pushed,
-`tools/release.py ready` runs the badge check on a clean Wiki clone against
-the version of the tag and prints the Wiki commit it read (#53, #49).
-
-`tools/check_repo.py` never touches the network. It runs the badge rules against
-their own fixtures so the policy cannot rot, and leaves the clone to the
-workflow.
-
-Every run records what it inspected: the expected track, the wiki commit it read,
-and an ordered inventory naming each page and the badge it carried. A passing run
-that records nothing cannot be tied to anything later, and a wiki of fourteen
-agreeing pages would be indistinguishable from a wiki of one.
-
-The revision is read from an ordinary clone and from a linked Git worktree,
-whose `.git` is a file rather than a directory. A copy with no Git metadata
-still gets a badge verdict, but its revision reads `(not a Git working copy)`.
-The workflow runs the check with `--require-revision`, which turns that case
-into a failure: a result that cannot name the wiki commit it read is not
-release evidence.
-
-#### What the badge means, and when the two legitimately disagree
-
-`wiki_tracks-v1.1.3` means *this page was written against the v1.1.3 contract*.
-It does not mean the tag exists. The badge is a release-candidate claim, and it
-has to be, because the wiki is reviewed before the tag is cut rather than after
-— a badge that could only be written post-tag would make the gate impossible to
-satisfy at the moment it matters.
-
-That produces one deliberate window per release, before the release freeze:
-
-1. Review the governed Wiki pages against the candidate contract, update every
-   badge to `wiki_tracks-v1.1.3`, and record the Wiki SHA first, as required by
-   [#53](https://github.com/danielep71/VBA-EXCEL_UI/issues/53).
-2. Update root `VERSION` and the reviewed module headers together under
-   [#36](https://github.com/danielep71/VBA-EXCEL_UI/issues/36).
-3. Treat the interval between these separate repository updates as transitional;
-   no release evidence is valid during that interval.
-4. Run the badge check against the settled repository and recorded Wiki SHAs.
-   Require a passing result before the exact-head freeze.
-
-Order matters. Wiki edits do not touch this repository, so re-badging cannot
-invalidate a frozen tree — but bumping `VERSION` can, because it is a tracked
-file. Bump `VERSION` and re-badge the wiki *before* the release freeze, never
-during it.
-
-The currently configured required status check does not include the Wiki job.
-`tools/release.py ready` therefore reads the Wiki clone itself: a missing
-clone, a failed badge rule, uncommitted Wiki changes or an unreadable Wiki
-revision each make the tag NOT READY. A historical passing run does not
-satisfy it.
+The Wiki is a single `Home` page that links to README, INSTALLATION and the
+documents in `docs/`. Document behaviour in those files, never only on the
+Wiki; the Wiki carries no version and needs no release step.
 
 ### Markdown is edited as text
 
@@ -953,7 +891,7 @@ Before you request review, check each document your change can affect:
 - `CHANGELOG.md` records material change under `[Unreleased]`.
 - `SECURITY.md` reflects supported versions or trust boundaries.
 - `RELEASING.md` reflects certification, package, provenance, or recovery changes.
-- Source headers, API references, demos, Wiki pages, and counts remain synchronized.
+- Source headers, API references, demos, and counts remain synchronized.
 - Version markers remain unchanged unless this is the deliberate release-stamp change.
 - No documentation change is required — state the reason in the pull request.
 

@@ -21,7 +21,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
 import release  # noqa: E402
-import wiki_badges  # noqa: E402
 
 GIT_ENV = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                GIT_AUTHOR_NAME="Test", GIT_AUTHOR_EMAIL=release.OWNER_EMAIL,
@@ -110,7 +109,7 @@ class FakeApi:
 
 
 class Ready(unittest.TestCase):
-    """A tag on the merge commit of a reviewed pull request, and a Wiki that tracks it."""
+    """A tag on the merge commit of a reviewed pull request."""
 
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
@@ -126,15 +125,10 @@ class Ready(unittest.TestCase):
         git(self.root, "merge", "-q", "--no-ff", "-m", "Merge pull request #12", "work")
         self.merge = git(self.root, "rev-parse", "HEAD")
         git(self.root, "tag", "-a", TAG, "-m", TAG)
-        self.wiki = Path(directory.name) / "wiki"
-        self.wiki.mkdir()
-        git(self.wiki, "init", "-q", "-b", "master")
-        self.commit({"Home.md": wiki_badges._badge(TAG) + "# Home\n", "_Sidebar.md": "- [Home](Home)\n"},
-                    self.wiki)
         self.api = FakeApi(self.merge, self.head)
 
-    def commit(self, files: dict[str, str], root: Path | None = None, message: str = "change") -> str:
-        where = root or self.root
+    def commit(self, files: dict[str, str], message: str = "change") -> str:
+        where = self.root
         for path, text in files.items():
             target = where / path
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -144,16 +138,15 @@ class Ready(unittest.TestCase):
         return git(where, "rev-parse", "HEAD")
 
     def findings(self, allowed: set[int] | None = None) -> list[str]:
-        found, _ = release.ready(self.root, TAG, "main", self.api, REPOSITORY, self.wiki, allowed or set())
+        found, _ = release.ready(self.root, TAG, "main", self.api, REPOSITORY, allowed or set())
         return found
 
     def test_ready_on_the_merge_commit_of_a_reviewed_pull_request(self) -> None:
-        found, names = release.ready(self.root, TAG, "main", self.api, REPOSITORY, self.wiki, set())
+        found, names = release.ready(self.root, TAG, "main", self.api, REPOSITORY, set())
         self.assertEqual(found, [])
         self.assertEqual(names["tagged"], self.merge)
         self.assertEqual(names["pull request"], f"#12 at {self.head}")
         self.assertEqual(names["previous tag"], "v9.9.8")
-        self.assertEqual(names["Wiki"], git(self.wiki, "rev-parse", "HEAD"))
 
     def test_the_tag_must_name_the_merge_commit_with_the_head_tree(self) -> None:
         self.api.pulls = []
@@ -268,26 +261,11 @@ class Ready(unittest.TestCase):
         self.assertIsNone(previous)
         self.assertIn("the clone is shallow", found[0])
 
-    def test_the_wiki_must_be_clean_committed_and_current(self) -> None:
-        (self.wiki / "Draft.md").write_text(wiki_badges._badge(TAG), encoding="utf-8")
-        self.assertIn("uncommitted changes", self.findings()[0])
-        self.commit({"Draft.md": wiki_badges._badge("v9.9.8")}, self.wiki)
-        found = self.findings()
-        self.assertTrue(found and all(finding.startswith("Wiki:") for finding in found), found)
-        copy = self.root.parent / "copy"
-        copy.mkdir()
-        (copy / "Home.md").write_text(wiki_badges._badge(TAG), encoding="utf-8")
-        found, revision = release.wiki_findings(copy, "9.9.9")
-        self.assertIsNone(revision)
-        self.assertTrue(any("cannot be read" in finding for finding in found), found)
-        found, _ = release.wiki_findings(self.root.parent / "absent", "9.9.9")
-        self.assertIn("does not exist", found[0])
-
     def test_command_line(self) -> None:
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             status = release.main(["--root", str(self.root), "ready", TAG, "--repository", REPOSITORY,
-                                   "--wiki", str(self.wiki), "--main-ref", "main", "--allow-open", "42"],
+                                   "--main-ref", "main", "--allow-open", "42"],
                                   api=self.api)
         self.assertEqual(status, 0, out.getvalue())
         self.assertIn("allowed open: #42", out.getvalue())

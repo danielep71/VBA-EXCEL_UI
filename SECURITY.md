@@ -327,7 +327,6 @@ The repository currently contains these workflows:
 .github/workflows/release.yml
 .github/workflows/scorecard.yml
 .github/workflows/static-checks.yml
-.github/workflows/wiki-badges.yml
 ~~~
 
 The static workflow:
@@ -408,13 +407,6 @@ the three badges show no value.
 **External links** requests the public URLs already published in the tracked
 Markdown files, weekly and on demand, with a read-only token and no secrets.
 
-**Wiki badges** checks the separately hosted Wiki against the root `VERSION`
-file and clones the public Wiki without credentials. It declares a weekly
-schedule and relevant-change triggers and cannot write to the Wiki. Its
-scheduled runs use the workflow as it is on the default branch, `main`.
-Before a tag is pushed, `tools/release.py ready` runs the same badge check on
-a clean Wiki clone and prints its commit (#53, #49).
-
 Seven jobs hold a write permission, each confined to that job: **Sync issue
 labels** (`issues: write`, reconciling only from the default branch), **Keep
 milestones issue-only** (`pull-requests: write`), the **Daily traffic export**
@@ -422,7 +414,7 @@ job (`contents: write`, pushing only to `traffic-history`), the two
 **CodeQL** jobs (`security-events: write`), the **OpenSSF Scorecard** job
 (`security-events: write` and `id-token: write`), and the **Release** publish
 job (`contents: write`). Only the Release publish job publishes release
-artifacts, and none of these permissions may be copied into static or Wiki
+artifacts, and none of these permissions may be copied into static
 jobs.
 
 This is intentionally a low-privilege automation surface.
@@ -445,7 +437,6 @@ workflow pin and tag-trigger policy
 tracked-file hygiene
 Markdown links
 Markdown escape and private-review exclusion policy
-Wiki-badge rule fixtures
 house-style formatter state
 ~~~
 
