@@ -75,7 +75,7 @@ bounded: a workbook whose macros do not answer within 60 seconds, or a compile
 command that stays enabled for 30 seconds, fails its step with a message that
 says why. Without the switch the script asks, as described above.
 
-See docs\EXCEL_CHECKS.md.
+See docs\EXCEL.md, section Excel checks.
 
 .PARAMETER BundleDir
 The bundle folder. It must be outside the checkout and new or empty. By

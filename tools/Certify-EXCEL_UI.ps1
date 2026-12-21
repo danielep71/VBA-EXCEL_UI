@@ -53,7 +53,7 @@ registry or a Trusted Location, and host.json records automation_security as
 compile command that stays enabled, fails the step with a message that says
 why.
 
-See docs\EXCEL_CERTIFICATION.md.
+See docs\EXCEL.md, section Certification.
 
 .PARAMETER BundleDir
 The bundle folder. It must be outside the checkout and new or empty. By

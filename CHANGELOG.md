@@ -118,6 +118,11 @@ entries use the first six.
   `docs/TROUBLESHOOTING.md`, `docs/ARCHITECTURE.md` and `docs/TITLE_BAR.md`
   hold what only the Wiki said, and the Wiki is one page of links
   ([#329](https://github.com/danielep71/VBA-EXCEL_UI/issues/329)).
+- The Markdown documentation other than this changelog is cut from about
+  8,100 to under 4,000 lines: CONTRIBUTING, SECURITY and the Code of Conduct
+  are short, the Code of Conduct adopts the Contributor Covenant 2.1 by
+  reference, and one `docs/EXCEL.md` replaces three Excel documents
+  ([#331](https://github.com/danielep71/VBA-EXCEL_UI/issues/331)).
 
 ### 🗑️ Removed
 
@@ -823,7 +828,7 @@ measured against that baseline.
   `GWL_STYLE` untouched
   ([#45](https://github.com/danielep71/VBA-EXCEL_UI/issues/45)), with two new
   cases in the `TitleBarSdiIdentity` unit.
-  [docs/EXCEL_CERTIFICATION.md](docs/EXCEL_CERTIFICATION.md) maps each
+  [docs/EXCEL.md](docs/EXCEL.md#certification) maps each
   scenario to its cases. The restore-time Window/hWnd mismatch has no seam; it
   occurs only when Windows reuses a closed frame's handle.
 - **Certified on Excel 16.0 build 20430, 64-bit (2026-11-14).** The title-bar
@@ -871,7 +876,7 @@ measured against that baseline.
   ([#158](https://github.com/danielep71/VBA-EXCEL_UI/issues/158)), which
   `tools/Certify-EXCEL_UI.ps1` and `tools/check_excel_evidence.py` both read;
   a test fails when they or
-  [docs/EXCEL_CERTIFICATION.md](docs/EXCEL_CERTIFICATION.md) disagree with it.
+  [docs/EXCEL.md](docs/EXCEL.md#certification) disagree with it.
   The bundle format is unchanged.
 - Replaced the separate static-check commands with one entry point,
   **tools/verify.py**

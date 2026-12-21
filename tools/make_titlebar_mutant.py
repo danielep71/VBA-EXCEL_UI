@@ -1,4 +1,4 @@
-"""Write a title-bar negative control into /.mutation-scratch/ (#66, #6).
+r"""Write a title-bar negative control into /.mutation-scratch/ (#66, #6).
 
 Each control is src/M_EXCEL_UI_TITLEBAR.bas with one or more decisions put
 back to an older, weaker form. Nothing else changes: the module keeps its
@@ -39,7 +39,32 @@ expected module, or when the folder holds another file.
 Usage:
     python3 tools/make_titlebar_mutant.py [--variant NAME] [--repo PATH]
 
-CONTRIBUTING.md describes how to run the controls in Excel.
+Never commit a control. To run one in Excel:
+
+1. Build a development workbook and overlay the control:
+
+       $Sync = ".\tools\Sync-EXCEL_UI-VBA.ps1"
+       $Book = ".\.mutation-scratch\EXCEL_UI_TitleBar6.xlsm"
+       powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Sync -WorkbookPath $Book -Mode Development -NewWorkbook
+       powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Sync -WorkbookPath $Book `
+           -SourceDir ".\.mutation-scratch\titlebar-6"
+
+2. Open only that workbook in a dedicated instance (excel.exe /x), compile,
+   and run Test_EXCEL_UI_RunTitleBarOnly.
+3. Record this tool's output, the Excel build and bitness and the Immediate
+   window output on the issue the control belongs to, then close without
+   saving and delete the scratch files.
+
+Expected first failure per variant:
+
+    v112 (default)    CaptionlessBaseline.ShowReportsSuccess expected=True actual=False
+    fallback          BorderOnly.FireAndForget.CaptionVisible expected=True actual=False
+    reader, anybit    BorderOnly.ProductionReader expected=False actual=True
+    readbacks         none expected
+
+A first failure at .Precondition means Windows did not keep the fixture on
+that host. If Excel stops responding, press Ctrl+Break once, record the last
+TRACE line, end that Excel process in Task Manager and report it.
 """
 
 from __future__ import annotations

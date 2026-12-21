@@ -9,7 +9,7 @@ rem to Certify-EXCEL_UI.ps1.
 rem This launcher passes -Unattended itself, so the run needs no key press and
 rem no click and the window closes at the end; the result is in the bundle.
 rem To run attended, start Certify-EXCEL_UI.ps1 from a PowerShell prompt
-rem without -Unattended. See docs\EXCEL_CERTIFICATION.md.
+rem without -Unattended. See docs\EXCEL.md.
 
 set "SCRIPT=%~dp0Certify-EXCEL_UI.ps1"
 

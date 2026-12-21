@@ -3,8 +3,8 @@
 
 tools/Certify-EXCEL_UI.ps1 builds a development workbook from a commit, runs
 the certification runner in Excel and collects the result in a bundle folder
-(docs/EXCEL_CERTIFICATION.md). This check reads that folder and the commit,
-never Excel, and reports one PASS or FAIL line per check:
+(docs/EXCEL.md, section Certification). This check reads that folder and the
+commit, never Excel, and reports one PASS or FAIL line per check:
 
 - every file the bundle needs is present;
 - the session record names the commit, a clean working tree and a run in which

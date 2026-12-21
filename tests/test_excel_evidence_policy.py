@@ -3,9 +3,9 @@
 The policy is the one place that names the bundle files, the steps, the
 certification runner and the configuration. These tests validate the policy
 itself and fail when tools/Certify-EXCEL_UI.ps1, tools/check_excel_evidence.py
-or docs/EXCEL_CERTIFICATION.md disagrees with it: a consumer that restates a
-policy value instead of reading it, or a guide that describes another
-contract.
+or the certification sections of docs/EXCEL.md disagree with it: a consumer
+that restates a policy value instead of reading it, or a guide that describes
+another contract.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ import check_excel_evidence as evidence  # noqa: E402
 POLICY = ROOT / ".github" / "excel-evidence-policy.json"
 SCRIPT = ROOT / "tools" / "Certify-EXCEL_UI.ps1"
 CHECKER = ROOT / "tools" / "check_excel_evidence.py"
-GUIDE = ROOT / "docs" / "EXCEL_CERTIFICATION.md"
+GUIDE = ROOT / "docs" / "EXCEL.md"
 POLICY_PATH_TEXT = ".github/excel-evidence-policy.json"
 
 
@@ -111,14 +111,18 @@ def python_strings(source: str) -> list[str]:
 
 
 def section(markdown: str, heading: str) -> str:
-    """The body of the level-two section whose heading contains ``heading``."""
-    match = re.search(rf"^## [^\n]*{re.escape(heading)}[^\n]*\n(.*?)(?=^## |\Z)", markdown, re.MULTILINE | re.DOTALL)
+    """The body of the first level-two or level-three section whose heading contains ``heading``.
+
+    The body ends at the next level-two or level-three heading.
+    """
+    match = re.search(rf"^###? [^\n]*{re.escape(heading)}[^\n]*\n(.*?)(?=^###? |\Z)", markdown,
+                      re.MULTILINE | re.DOTALL)
     return match.group(1) if match else ""
 
 
 def guide_steps(markdown: str) -> list[str]:
     """The steps the guide's numbered list describes, as step names."""
-    titles = re.findall(r"^\d+\. \*\*([^*]+?)\.\*\*", section(markdown, "What it does"), re.MULTILINE)
+    titles = re.findall(r"^\d+\. \*\*([^*]+?)\.\*\*", section(markdown, "Certification steps"), re.MULTILINE)
     return [title.strip().lower().replace(" ", "-") for title in titles]
 
 
@@ -172,11 +176,11 @@ def script_problems(policy: evidence.Policy, text: str) -> list[str]:
 
 
 def guide_problems(policy: evidence.Policy, markdown: str) -> list[str]:
-    """Ways in which docs/EXCEL_CERTIFICATION.md disagrees with the policy."""
+    """Ways in which the certification sections of docs/EXCEL.md disagree with the policy."""
     problems = []
     if POLICY_PATH_TEXT not in markdown:
         problems.append(f"the guide does not name {POLICY_PATH_TEXT}")
-    rows = re.findall(r"^\| `([^`]+)` \|", section(markdown, "The bundle"), re.MULTILINE)
+    rows = re.findall(r"^\| `([^`]+)` \|", section(markdown, "Certification bundle"), re.MULTILINE)
     for name in policy.required_files:
         if name not in rows:
             problems.append(f"the bundle table has no row for {name}")
