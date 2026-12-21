@@ -2038,7 +2038,7 @@ Public Sub TST_Case_RibbonRestoreRefusesOtherActiveWindow()
 '   Under SDI each window has its own Ribbon and every Ribbon write acts on the
 '   active window. Before #23 a value captured on window A was written to
 '   whichever window was active at restore time and reported as a success,
-'   while A stayed unrestored (ICR-UI-112-P1-01).
+'   while A stayed unrestored.
 '
 '   The second window is hidden before restore, so a wrongful write of A's
 '   captured visible state would be observable on it.

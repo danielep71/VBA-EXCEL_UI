@@ -1003,69 +1003,6 @@ class ReleaseStateSelfTest(GateTestCase):
             self.assertFails("a leading v is rejected")
 
 
-class ReviewFindingCrosswalk(GateTestCase):
-    check = "review finding crosswalk"
-
-    def test_passes_on_the_current_tree(self) -> None:
-        self.assertPasses()
-
-    def test_fails_on_an_unmapped_identifier(self) -> None:
-        self.repo.append("docs/RIBBON_SDI_BEHAVIOR.md", "\nSee ICR-UI-112-P9-99.\n")
-        self.assertFails("ICR-UI-112-P9-99 is cited in docs/RIBBON_SDI_BEHAVIOR.md but has no row")
-
-    def test_fails_on_a_duplicate_row(self) -> None:
-        row = next(line for line in self.repo.read_text("CHANGELOG.md").splitlines()
-                   if line.startswith("| `ICR-UI-P1-01` |"))
-        self.repo.replace("CHANGELOG.md", row + "\n", row + "\n" + row + "\n")
-        self.assertFails("CHANGELOG.md crosswalk: ICR-UI-P1-01 has more than one row")
-
-    def test_fails_when_a_renumbered_identifier_points_nowhere(self) -> None:
-        self.repo.replace("CHANGELOG.md", "| `ICR-UI-112-P3-04` | v1.1.2", "| `ICR-UI-112-P3-44` | v1.1.2")
-        self.assertFails("ICR-UI-111-P3-07 points at ICR-UI-112-P3-04, which has no row")
-
-    def row(self, ident: str) -> str:
-        return next(line for line in self.repo.read_text("CHANGELOG.md").splitlines()
-                    if line.startswith(f"| `{ident}` |"))
-
-    def test_fails_when_a_renumbered_row_names_another_issue(self) -> None:
-        row = self.row("ICR-UI-111-P3-07")
-        self.repo.replace("CHANGELOG.md", row, row.replace("/issues/38) |", "/issues/37) |")
-                          .replace("[#38]", "[#37]"))
-        self.assertFails("ICR-UI-111-P3-07 names #37 but its current identifier "
-                         "ICR-UI-112-P3-04 names #38")
-
-    def test_fails_when_a_renumbered_row_disagrees_on_the_state(self) -> None:
-        row = self.row("ICR-UI-111-P2-04")
-        disposition = row.rstrip().rstrip("|").rsplit("|", 1)[1].strip()
-        state = "Open" if disposition.startswith("Open") else "Closed"
-        other = "Closed" if state == "Open" else "Open"
-        self.repo.replace("CHANGELOG.md", row, row.replace(f"| {disposition} |", f"| {other} |"))
-        self.assertFails(f"ICR-UI-111-P2-04 is {other} but its current identifier "
-                         f"ICR-UI-112-P2-05 is {state}")
-
-    def test_fails_on_a_chained_renumbering(self) -> None:
-        row = self.row("ICR-UI-112-P2-05")
-        self.repo.replace("CHANGELOG.md", row, row.replace("| — |", "| `ICR-UI-112-P3-01` |"))
-        self.assertFails("ICR-UI-111-P2-04 points at ICR-UI-112-P2-05, which points on at "
-                         "ICR-UI-112-P3-01")
-
-    def test_fails_on_a_disposition_without_a_state(self) -> None:
-        row = self.row("ICR-UI-112-P3-11")
-        disposition = row.rstrip().rstrip("|").rsplit("|", 1)[1].strip()
-        self.repo.replace("CHANGELOG.md", row, row.replace(f"| {disposition} |", "| Fixed |"))
-        self.assertFails("the disposition of ICR-UI-112-P3-11 does not start with Open, "
-                         "Reopened, Closed or Not planned")
-
-    def test_fails_when_the_review_disagrees_with_the_identifier(self) -> None:
-        row = self.row("ICR-UI-112-P3-11")
-        self.repo.replace("CHANGELOG.md", row, row.replace("| v1.1.2 |", "| v1.1.1 |"))
-        self.assertFails("ICR-UI-112-P3-11 names review v1.1.1; its identifier belongs to v1.1.2")
-
-    def test_fails_without_the_crosswalk_section(self) -> None:
-        self.repo.replace("CHANGELOG.md", "### 🔎 Review finding crosswalk", "### Review findings")
-        self.assertFails("CHANGELOG.md has no '### 🔎 Review finding crosswalk' section")
-
-
 class RepositoryHygiene(GateTestCase):
     check = "repository hygiene"
 

@@ -207,14 +207,14 @@ Option Private Module
 '   2026-11-06 - Header and comments aligned with the code (#114).
 '   2026-11-03 - Ribbon captured with the Window it was read from; restore
 '                refuses, without activating anything, unless that Window is
-'                still open and active. Fixes ICR-UI-112-P1-01 (#23).
+'                still open and active. Fixes #23.
 '   2026-09-03 - Title-bar pair resolved through UI_TryGetActiveFramePair. A
 '                capture without a live, agreed pair is a failure, and restore
 '                requires the retained Window.hWnd to equal the captured
 '                handle.
 '   2026-08-19 - Title bar captured and restored through its own retained
 '                window identity instead of the host's current active window.
-'                Fixes ICR-UI-P1-01.
+'                Fixes #14.
 '   2026-08-18 - Application-level capture made fail-soft; Known flags added
 '                for Status Bar, Scroll Bars and Formula Bar.
 '

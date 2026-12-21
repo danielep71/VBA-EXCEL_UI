@@ -80,9 +80,9 @@ Option Private Module
 '     another add-in while this component holds the frame hidden also discards
 '     the entry. The baseline is then recaptured from the live bits, which is
 '     the same self-healing rule that already applies while the component
-'     owns nothing. The regression for ICR-UI-112-P2-02 (#32) keeps the
-'     stored handle value unchanged and attributes the entry to another
-'     window generation, with equal-zero and equal-nonzero owned bits.
+'     owns nothing. The regression for #32 keeps the stored
+'     handle value unchanged and attributes the entry to another window
+'     generation, with equal-zero and equal-nonzero owned bits.
 '   - The frame-state registry is bounded by compaction, not by growth alone.
 '     Before each new entry is appended, every entry that fails the ownership
 '     test in UI_FrameStateEntryHolds is reclaimed, which includes every entry
@@ -269,19 +269,18 @@ Option Private Module
 '                WS_CAPTION readback before a show reports success. Added the
 '                UI_InternalInjectFramePairFault and
 '                UI_InternalSimulateFrameHandleReuse seams.
-'                ICR-UI-112-P2-02 (#32) and ICR-UI-112-P2-03 (#6) remain
-'                open.
+'                #32 and #6 remain open.
 '   2026-08-21 - Recorded the owned bits each write leaves behind and made the
 '                registry prove an entry before reusing it, so a reissued
 '                handle that carries different owned bits no longer inherits
 '                the state of the window that used to hold it. Addressed
-'                ICR-UI-111-P2-01; the equal-bits case was reopened as
-'                ICR-UI-112-P2-02 (#32).
+'                #32; the equal-bits case was reopened under the same
+'                issue.
 '   2026-08-19 - Removed the unused per-handle baseline-reset seam.
 '   2026-08-19 - Replaced the singleton frame baseline with a per-handle
 '                registry, added the explicit-target entry points, and made a
 '                failed frame refresh a recorded debt rather than a silent
-'                one. Fixes ICR-UI-P1-01, ICR-UI-P2-04 and ICR-UI-P2-03.
+'                one. Fixes #14, #15 and #16.
 '   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
 ' UPDATED

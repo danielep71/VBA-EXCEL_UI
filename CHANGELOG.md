@@ -37,8 +37,9 @@ Versioning covers the supported `UI_*` API, enums, parameters, result contracts,
   compatibility impact, and migration need.
 - Link the owning issue or pull request when it contains useful engineering
   detail.
-- Keep entries concise; do not duplicate implementation notes already preserved
-  in source, issues, or technical documentation.
+- Write each entry in one or two sentences under Added, Changed, Deprecated,
+  Removed, Fixed or Security, and link its issue. The issue and the release
+  evidence carry the detail; add no crosswalk, erratum or status tables.
 - Keep each version section, Unreleased included, within 100,000 characters:
   the section becomes the GitHub release body, which takes at most 125,000,
   and `python3 tools/check_repo.py` fails above the limit.
@@ -90,7 +91,9 @@ forming. Pre-release status does not excuse undocumented breaking changes.
 | **Compatibility** | Upgrade or migration effects |
 | **Known limitations** | Deliberate, unresolved boundaries |
 
-Use only the categories needed by a release.
+Use only the categories needed by a release. Documentation, Validation,
+Compatibility and Known limitations appear in sections up to 1.2.0; new
+entries use the first six.
 
 </details>
 
@@ -102,38 +105,23 @@ Use only the categories needed by a release.
 
 ### 🔧 Changed
 
-- A release is proved by one sequence of six commands: certify, tag, `ready`,
-  `evidence`, push, `verify-published`
-  ([#328](https://github.com/danielep71/VBA-EXCEL_UI/issues/328)).
-  `tools/release.py ready vX.Y.Z --repository OWNER/NAME --wiki DIR` runs on
-  the local tag before it is pushed. It applies every check of `verify`, then
-  finds the pull request the tagged commit merged and checks:
-  - the tree and the Codex review of its head;
-  - the rules on `main`;
-  - the milestone and P1 issues;
-  - the security alerts;
-  - every check run and the scheduled runs on `main`;
-  - the commit authors since the previous tag;
-  - the Wiki clone.
-
-  It needs no pull request number, certified commit or Wiki commit, and it
-  runs once.
-- `release.py verify-published` takes `--evidence DIR`, which declares the
-  evidence checksum file and every file it lists, and `--asset-file PATH`,
-  which declares a local file such as the workbook by its own SHA-256. No
-  hash is copied onto the command line.
+- A release is proved by six commands: certify, tag, `release.py ready`,
+  `evidence`, push and `verify-published`. `ready` checks the merged pull
+  request, rules, milestone, alerts, checks, authors and Wiki of the local tag
+  before it is pushed ([#328](https://github.com/danielep71/VBA-EXCEL_UI/issues/328)).
+- `release.py verify-published` takes `--evidence DIR` and `--asset-file PATH`,
+  so no hash is copied onto the command line ([#328](https://github.com/danielep71/VBA-EXCEL_UI/issues/328)).
+- Changelog entries are one or two sentences with their issue link, and
+  source comments cite issue numbers instead of review identifiers
+  ([#327](https://github.com/danielep71/VBA-EXCEL_UI/issues/327)).
 
 ### 🗑️ Removed
 
-- `tools/release_readiness.py`, its tests, the saved readiness snapshot and
-  the `VBA-EXCEL_UI-X.Y.Z-readiness.json` release asset
-  ([#328](https://github.com/danielep71/VBA-EXCEL_UI/issues/328)). Their checks
-  live in `release.py ready`. Two of them moved instead:
-  - the check that only documentation changed after the certified commit
-    stays in `release.py evidence`;
-  - the review-thread check, which needed the GraphQL API, is left to the
-    rule on `main` that requires resolved threads, and `ready` checks that
-    rule.
+- `tools/release_readiness.py`, its tests, the readiness snapshot and the
+  `VBA-EXCEL_UI-X.Y.Z-readiness.json` release asset; `release.py ready` and
+  `release.py evidence` hold their checks ([#328](https://github.com/danielep71/VBA-EXCEL_UI/issues/328)).
+- The review finding crosswalk check in `tools/check_repo.py`. The crosswalk
+  under [1.1.3] stays as published ([#327](https://github.com/danielep71/VBA-EXCEL_UI/issues/327)).
 
 ---
 

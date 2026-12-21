@@ -2,7 +2,7 @@
 
 > **Status:** measured on two hosts. Model determined: **active-window only.**
 > **Characterization:** [#21](https://github.com/danielep71/VBA-EXCEL_UI/issues/21)
-> (`ICR-UI-P2-01`) is complete.
+> is complete.
 > **Corrective work:** fail-closed restore ships in v1.1.3
 > ([#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23), closed);
 > opt-in activation, `UI_RibbonActivateCapturedWindow`, is
@@ -35,7 +35,7 @@ The old documented scope was therefore an **assumption**. This document replaced
 it with a measurement and remains the evidence behind the current contract.
 
 The same problem shape was already found for the title bar
-(`ICR-UI-P1-01`, #14): one Boolean describing a per-window resource, restored
+(#14): one Boolean describing a per-window resource, restored
 through whichever window happened to be active. That correction moved title-bar
 restore to a retained `Window`; v1.1.3 pairs that Window with the native hWnd
 read from the same object. Whether the Ribbon shared the active-window defect, was genuinely
@@ -173,7 +173,7 @@ A              still hidden, never restored
 result         success
 ```
 
-That is the same defect as `ICR-UI-P1-01`, in the same snapshot, on a different
+That is the same defect as #14, in the same snapshot, on a different
 element. It was invisible before this probe because no test ever activated a
 second window across a Ribbon capture and restore.
 

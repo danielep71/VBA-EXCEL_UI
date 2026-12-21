@@ -198,7 +198,7 @@ Option Private Module
 '                UI_InternalInjectQuietUpdateFault seam.
 '   2026-08-19 - Failure accumulation made non-raising, so a diagnostic failure
 '                can no longer replace the failure being diagnosed. Fixes
-'                ICR-UI-P2-02.
+'                #17.
 '   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
 ' UPDATED

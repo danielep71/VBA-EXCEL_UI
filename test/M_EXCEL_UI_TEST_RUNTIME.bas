@@ -2202,7 +2202,7 @@ Public Sub TST_Case_FailureAccumulatorDegradesSafely()
 '   raising, and that the authoritative status outputs survive intact.
 '
 ' WHY THIS EXISTS
-'   This is the regression for ICR-UI-P2-02. The accumulator is reached FROM
+'   This is the regression for #17. The accumulator is reached FROM
 '   error handlers, so an allocation failure inside it used to replace the very
 '   failure it was invoked to record, and could abort a pass designed to
 '   continue.
