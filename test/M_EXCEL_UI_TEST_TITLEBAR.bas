@@ -251,7 +251,7 @@ Public Sub Test_EXCEL_UI_RunTitleBarSdiIdentity()
 '   to the captured frame" from "wrote to the active frame", because the two are
 '   the same window. Only a second window makes the difference observable.
 '
-'   The two cases below are the ones that would have caught ICR-UI-P1-01 before
+'   The two cases below are the ones that would have caught #14 before
 '   release.
 '
 ' INPUTS
@@ -1813,7 +1813,7 @@ Public Sub TST_Case_TitleBarSameHwndGenerationReuse()
 '   style bits.
 '
 ' WHY THIS EXISTS
-'   This is the regression for ICR-UI-112-P2-02 (#32). Windows reissues a
+'   This is the regression for #32. Windows reissues a
 '   closed window's handle, so a registry slot can name, by its numeric hWnd,
 '   a window it was never written for. When that window carries the owned
 '   bits the slot last wrote, the v1.1.2 owned-bit proof accepts the slot,
@@ -3000,7 +3000,7 @@ Public Sub TST_Case_TitleBarSdiRestoreTargetsCapturedFrame()
 '   window it was captured from, and leaves a different active window alone.
 '
 ' WHY THIS EXISTS
-'   This is the direct regression for ICR-UI-P1-01. Before the fix the snapshot
+'   This is the direct regression for #14. Before the fix the snapshot
 '   stored a Boolean with no record of its window and re-resolved
 '   Application.Hwnd on restore, so this sequence applied the anchor window's
 '   captured frame to the second window and reported success for it.
@@ -3366,7 +3366,7 @@ Public Sub TST_Case_TitleBarCapturedFrameClosedIsReported()
 '   closed reports a TitleBar failure and writes nothing.
 '
 ' WHY THIS EXISTS
-'   Reporting the miss is the other half of ICR-UI-P1-01. A closed captured
+'   Reporting the miss is the other half of #14. A closed captured
 '   frame must not silently fall back to whatever window is active: that is the
 '   same misdirection, reached by a different route.
 '
@@ -4314,7 +4314,7 @@ Public Sub TST_Case_TitleBarFrameRefreshDebtRetried()
 '   retried on the next call, instead of being short-circuited as a no-op.
 '
 ' WHY THIS EXISTS
-'   This is the regression for ICR-UI-P2-03. After a failed refresh the style
+'   This is the regression for #16. After a failed refresh the style
 '   already matches the request, so the no-op test would otherwise fire and
 '   report success over a frame Windows never re-measured. That false success is
 '   invisible from the outside, which is why the module exposes a debt-query
@@ -4547,8 +4547,8 @@ Public Sub TST_Case_TitleBarStaleFrameEntryNotReused()
 '   longer prove describes the window its handle names.
 '
 ' WHY THIS EXISTS
-'   This guards the different-owned-bits form of ICR-UI-111-P2-01. The
-'   equal-bits form, ICR-UI-112-P2-02 (#32), is exercised by
+'   This guards the different-owned-bits form of #32. The
+'   equal-bits form is exercised by
 '   TST_Case_TitleBarSameHwndGenerationReuse. Windows reissues a window
 '   handle once the window holding it has closed, and IsWindow answers for
 '   whichever window holds the handle now, so a handle match was accepted as
@@ -5016,8 +5016,8 @@ Public Sub TST_Case_TitleBarApiErrorCapture()
 ' WHY THIS EXISTS
 '   GetWindowLong[Ptr] and SetWindowLong[Ptr] return zero both for a valid
 '   zero and for a failure. Only Err.LastDllError, cleared before the call and
-'   captured immediately after it, tells the two apart (ICR-UI-112-P3-05,
-'   #27). Windows produces none of the three branches on demand, so they are
+'   captured immediately after it, tells the two apart (#27).
+'   Windows produces none of the three branches on demand, so they are
 '   reached through UI_InternalInjectWindowStyleFault.
 '
 ' INPUTS

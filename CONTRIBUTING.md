@@ -726,6 +726,8 @@ Installation or packaging changes must keep [INSTALLATION.md](INSTALLATION.md) c
 
 Update the README, API and architecture material, recovery instructions, demo guidance, and the `[Unreleased]` section of `CHANGELOG.md` when behavior changes.
 
+Write each `[Unreleased]` entry in one or two sentences under Added, Changed, Deprecated, Removed, Fixed or Security, with its issue link.
+
 Documentation must say:
 
 - what users can rely on;
@@ -879,20 +881,11 @@ the `v1.1.1` and `v1.1.2` tags and remain reachable there and in this branch's
 history. Rewriting that would invalidate published tag SHAs, including the exact
 tree hashes the reviews themselves cite as what they reviewed.
 
-Cite a finding by its identifier — `ICR-UI-*` for the v1.1.0 review,
-`ICR-UI-111-*` for v1.1.1, `ICR-UI-112-*` for v1.1.2. Never quote or attach the
-document. Issue bodies must be self-contained, because from v1.1.3 the
-identifier is the only public handle a reader has. Those identifiers resolve
-against the review finding crosswalk in `CHANGELOG.md` (under
-`[1.1.3]`, tracked in
-[#48](https://github.com/danielep71/VBA-EXCEL_UI/issues/48)). When you cite an
-identifier that is not in the table yet, add its row in the same pull request:
-`check_repo.py` fails on a cited identifier without exactly one row. When an
-issue in the table changes state, update its rows in the same pull request.
-Start each disposition with the issue's state (*Open*, *Reopened*, *Closed* or
-*Not planned*), and give a renumbered v1.1.1 row the same issue and state as
-the v1.1.2 row it points at; the gate checks both. It cannot read the live
-issue, so keeping the state word true is up to you.
+Cite a finding by the issue that records it, never by a review identifier, and
+never quote or attach the review document: the issue body must be
+self-contained. Released changelog sections still cite `ICR-UI-*` identifiers;
+the review finding crosswalk under `[1.1.3]` in `CHANGELOG.md` maps each one to
+its issue and stays as published.
 
 <a id="pull-requests"></a>
 

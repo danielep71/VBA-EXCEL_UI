@@ -139,8 +139,8 @@ A header may add sections of its own after the standard fields, in UPPERCASE.
 Two have a fixed place in this repository. `CALLED FROM` follows `NOTES`. The
 dated lines that used to fill `UPDATED` (`2026-11-15 - Added for #187.`) move,
 unchanged, to a `HISTORY` section placed after every other section and before
-`UPDATED`, which is always last. The citations in them (`ICR-UI-*`, issue
-numbers) stay where the review-crosswalk check counts them.
+`UPDATED`, which is always last. Cite the issue number in them, never a review
+identifier.
 
 When I change behaviour I set `UPDATED` to the day of the change; reformatting
 alone keeps the date. I do not write a field from what the code seems to do:
