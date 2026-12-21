@@ -41,7 +41,6 @@ import reformat as reformat  # noqa: E402
 import vba_api as vba_api  # noqa: E402
 import vba_house as vba_house  # noqa: E402
 import vba_house_rules as vba_house_rules  # noqa: E402
-import wiki_badges as wiki_badges  # noqa: E402
 from vba_lex import LexicalError as LexicalError  # noqa: E402
 from vba_lex import executable_signature as executable_signature  # noqa: E402
 

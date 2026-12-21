@@ -9,7 +9,6 @@ breaking the rule their fixtures exercise and expecting the self-test to say so.
 
 import hashlib
 import json
-import os
 import re
 import unittest
 from collections.abc import Callable
@@ -28,7 +27,6 @@ from gate_fixture import (
     reformat,
     vba_api,
     vba_house_rules,
-    wiki_badges,
 )
 
 RUNTIME = "src/M_EXCEL_UI_RUNTIME.bas"
@@ -921,26 +919,6 @@ class BranchCoverageSelfTest(GateTestCase):
     def test_fails_when_codeql_requires_no_branch(self) -> None:
         with patch.object(check_repo, "CODEQL_BRANCHES", {}):
             self.assertFails("a missing pull-request trigger is rejected")
-
-
-class WikiBadgeSelfTest(GateTestCase):
-    check = "wiki badge self-test"
-
-    def test_passes_on_the_current_tree(self) -> None:
-        self.assertPasses()
-
-    def test_fails_when_navigation_pages_need_a_badge(self) -> None:
-        with patch.object(wiki_badges, "NAVIGATION_PAGES", ()):
-            self.assertFails("a navigation page needs no badge")
-
-    def test_fails_when_a_linked_worktree_has_no_revision(self) -> None:
-        def clone_only(path: str) -> str | None:
-            if not os.path.isdir(os.path.join(path, ".git")):
-                return None
-            return wiki_badges._git(path, "rev-parse", "HEAD")
-
-        with patch.object(wiki_badges, "wiki_revision", clone_only):
-            self.assertFails("wiki_revision() must read HEAD from a linked worktree")
 
 
 class ReleaseState(GateTestCase):

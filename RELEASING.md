@@ -71,7 +71,7 @@ Pushing a `vX.Y.Z` tag starts the **Release** workflow
 | Step | `tools/release.py` | What it does |
 | --- | --- | --- |
 | Verify | `verify vX.Y.Z --repository danielep71/VBA-EXCEL_UI` | Checks that the tag is annotated and equals `v` + `VERSION` at the tagged commit, that `CHANGELOG.md` there has a dated section for the version, that the commit is reachable from `origin/main`, and that the required check **Repository and module checks** concluded success on that exact commit |
-| Ready | `ready vX.Y.Z --repository danielep71/VBA-EXCEL_UI --wiki DIR [--allow-open N]` (local only) | Runs before the tag is pushed: everything `verify` checks, and that the tag names the merge commit of a pull request into `main` with its head's tree and a completed Codex review of that head, that the rules on `main` hold, that the version's milestone and the P1 issues are closed, that no blocking security alert is open, that every check on the tagged commit and the latest scheduled runs on `main` passed, that every commit since the previous tag is mine or a bot's, and that the Wiki clone is clean and tracks the version ([section 9](#release-proof)) |
+| Ready | `ready vX.Y.Z --repository danielep71/VBA-EXCEL_UI [--allow-open N]` (local only) | Runs before the tag is pushed: everything `verify` checks, and that the tag names the merge commit of a pull request into `main` with its head's tree and a completed Codex review of that head, that the rules on `main` hold, that the version's milestone and the P1 issues are closed, that no blocking security alert is open, that every check on the tagged commit and the latest scheduled runs on `main` passed, and that every commit since the previous tag is mine or a bot's ([section 9](#release-proof)) |
 | Notes | `notes vX.Y.Z` | Prints that changelog section, which becomes the release body |
 | Classify | `is-prerelease vX.Y.Z` | Prints `true` when the version has a pre-release suffix, such as `1.2.0-rc.1`, and `false` otherwise |
 | Bundle | `bundle vX.Y.Z --out DIR` | Writes `git archive` output of the tag as `VBA-EXCEL_UI-X.Y.Z.zip` and `VBA-EXCEL_UI-X.Y.Z.tar.gz`, plus `SHA256SUMS`, and refuses an archive that still holds `AGENTS.md` or a path under `.github/`, two of the paths `.gitattributes` marks `export-ignore` |
@@ -205,13 +205,13 @@ module that now states it, or `NOT APPLICABLE` with the reason; an empty cell
 blocks the release.
 
 ```text
-| Change (changelog entry, issue) | README.md | INSTALLATION.md | Wiki page | Module header | CHANGELOG.md |
+| Change (changelog entry, issue) | README.md | INSTALLATION.md | docs/ | Module header | CHANGELOG.md |
 |---|---|---|---|---|---|
 ```
 
-The Wiki column names the page and the Wiki revision that carries the change,
-so the README, INSTALLATION and the Wiki state the same limitations and
-recovery behavior.
+The docs/ column names the document that carries the change, so the README,
+INSTALLATION and `docs/` state the same limitations and recovery behavior.
+The Wiki only links to these documents and needs no release step.
 
 ## 5. Run static gates
 
@@ -360,7 +360,7 @@ Where policy requires a pull request, make these items easy to verify:
 - remaining limitations.
 
 Record in the description of the release pull request the certified SHA and
-tree and the final Wiki SHA.
+tree.
 
 The release pull request is the last pull request into `main` before the tag,
 usually the one that records the certification. Merge it only once the Codex
@@ -401,7 +401,7 @@ A release is proved by six commands, run in this order. Each must end with
 ```text
 tools\Certify-EXCEL_UI.cmd                                          # section 6
 git tag -a vX.Y.Z -m "VBA Excel UI X.Y.Z"                          # local only
-python3 tools/release.py ready vX.Y.Z --repository danielep71/VBA-EXCEL_UI --wiki <wiki-clone>
+python3 tools/release.py ready vX.Y.Z --repository danielep71/VBA-EXCEL_UI
 python3 tools/release.py evidence vX.Y.Z --bundle <bundle-folder> --repository danielep71/VBA-EXCEL_UI --out evidence
 git push origin vX.Y.Z                                              # starts the Release workflow
 python3 tools/release.py verify-published vX.Y.Z --repository danielep71/VBA-EXCEL_UI --dir dist --evidence evidence --asset-file <workbook>
@@ -421,11 +421,11 @@ git pull --ff-only
 git fetch --tags origin
 git tag -a vX.Y.Z -m "VBA Excel UI X.Y.Z"
 GITHUB_TOKEN="$(gh auth token)" python3 tools/release.py ready vX.Y.Z \
-  --repository danielep71/VBA-EXCEL_UI --wiki <wiki-clone>
+  --repository danielep71/VBA-EXCEL_UI
 ```
 
 `ready` reads the tag from your clone. It prints the tagged commit, the pull
-request and head it merged, the previous release tag and the Wiki commit, and
+request and head it merged and the previous release tag, and
 ends with `RESULT: NOT READY` and a finding for each of these:
 
 - a check of `verify` fails: the tag is lightweight or differs from `v` +
@@ -453,7 +453,7 @@ ends with `RESULT: NOT READY` and a finding for each of these:
 - any other check run on the tagged commit is still running or did not
   conclude `success`, `neutral` or `skipped`;
 - the latest completed run on `main` of CodeQL, External links, Detect
-  issue-label drift, OpenSSF Scorecard or Wiki badges did not conclude
+  issue-label drift or OpenSSF Scorecard did not conclude
   `success`. These workflows also, or only, run on a schedule, so they can fail
   without a pull request; re-run one by hand once its cause is fixed;
 - a commit between the previous `vX.Y.Z` tag and the tagged commit, merges
@@ -461,10 +461,7 @@ ends with `RESULT: NOT READY` and a finding for each of these:
   or carries a `Co-Authored-By` trailer whose address is an assistant's (an
   `anthropic.com` or `openai.com` address, GitHub Copilot's, or any GitHub
   bot's). A shallow clone is refused, because it hides commits; run
-  `git fetch --unshallow --tags origin`;
-- the Wiki clone is missing, has uncommitted changes, has no readable commit,
-  or fails a badge rule of `tools/wiki_badges.py` against the version. Pull the
-  Wiki clone first, and record the Wiki commit it prints.
+  `git fetch --unshallow --tags origin`.
 
 An issue that only the published release can close, such as one whose
 acceptance needs the Release run, is named with `--allow-open <issue>`, once
@@ -525,7 +522,7 @@ hand. Retain in addition at least:
 - version and tag
 - previous release tag
 - release-preparation pull request
-- the reviewed head, the merge commit, the tag, the Wiki commit and the
+- the reviewed head, the merge commit, the tag and the
   `release.py ready` result of section 9
 - artifact filenames and sizes
 - validation timestamps
