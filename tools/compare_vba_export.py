@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare the VBA exported from a workbook with the source of one commit.
 
-The second half of the source round trip (docs/WORKBOOK_SYNC.md): a workbook
+The second half of the source round trip (docs/EXCEL.md): a workbook
 synchronized from one commit with tools/Sync-EXCEL_UI-VBA.ps1, then exported
 with tools/Export-EXCEL_UI-VBA.ps1, must hold exactly the modules that
 tools/vba-projects.json lists for its configuration, each with the same code

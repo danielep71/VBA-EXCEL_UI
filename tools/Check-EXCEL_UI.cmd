@@ -8,7 +8,7 @@ rem command prompt; arguments are passed on to Check-EXCEL_UI.ps1.
 rem This launcher passes -Unattended itself, so the run needs no key press and
 rem no click and the window closes at the end; the summary is in the bundle.
 rem To run attended, start Check-EXCEL_UI.ps1 from a PowerShell prompt without
-rem -Unattended. See docs\EXCEL_CHECKS.md.
+rem -Unattended. See docs\EXCEL.md.
 
 set "SCRIPT=%~dp0Check-EXCEL_UI.ps1"
 

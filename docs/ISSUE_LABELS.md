@@ -20,7 +20,7 @@ My GitHub account, `danielep71`, is the assignee in the four issue forms (`assig
 
 ## 🧭 Using the labels
 
-Every issue has exactly one priority, the type labels that fit the work, and the area labels it touches. Pull requests carry the labels of the work they deliver; milestones belong to issues only, and *Keep milestones issue-only* removes any milestone set on a pull request.
+Every issue has exactly one priority, the type labels that fit the work, and the area labels it touches. Pull requests carry the labels of the work they deliver; milestones belong to issues only.
 
 ### Priorities
 

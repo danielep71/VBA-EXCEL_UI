@@ -1118,7 +1118,7 @@ class DocumentedCommands(GateTestCase):
 
     def test_fails_on_a_parameter_the_script_no_longer_declares(self) -> None:
         self.repo.replace("tools/Sync-EXCEL_UI-VBA.ps1", "[switch]$NewWorkbook", "[switch]$CreateWorkbook")
-        self.assertFails("docs/WORKBOOK_SYNC.md:", "declares no parameter -NewWorkbook")
+        self.assertFails("docs/EXCEL.md:", "declares no parameter -NewWorkbook")
 
     def test_fails_on_a_parameter_given_through_a_cmd_launcher(self) -> None:
         self.repo.append(self.DOC, "\nRun `tools\\Certify-EXCEL_UI.cmd -AllowDirty -Bundle x`.\n")
