@@ -114,6 +114,10 @@ entries use the first six.
 - Changelog entries are one or two sentences with their issue link, and
   source comments cite issue numbers instead of review identifiers
   ([#327](https://github.com/danielep71/VBA-EXCEL_UI/issues/327)).
+- The documentation lives in the repository: `docs/EXAMPLES.md`,
+  `docs/TROUBLESHOOTING.md`, `docs/ARCHITECTURE.md` and `docs/TITLE_BAR.md`
+  hold what only the Wiki said, and the Wiki is one page of links
+  ([#329](https://github.com/danielep71/VBA-EXCEL_UI/issues/329)).
 
 ### 🗑️ Removed
 
@@ -122,6 +126,9 @@ entries use the first six.
   `release.py evidence` hold their checks ([#328](https://github.com/danielep71/VBA-EXCEL_UI/issues/328)).
 - The review finding crosswalk check in `tools/check_repo.py`. The crosswalk
   under [1.1.3] stays as published ([#327](https://github.com/danielep71/VBA-EXCEL_UI/issues/327)).
+- `tools/wiki_badges.py`, the *Wiki badges* workflow and the Wiki check of
+  `release.py ready`, which no longer takes `--wiki`; no release step reads
+  the Wiki ([#329](https://github.com/danielep71/VBA-EXCEL_UI/issues/329)).
 
 ---
 

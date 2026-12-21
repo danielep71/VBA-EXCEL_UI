@@ -61,7 +61,7 @@ certified on Excel 16.0 build 20527 (64-bit) on 2026-12-16
 
 | Area | v1.1.2 boundary | v1.1.3 state |
 |---|---|---|
-| Ribbon restore | A changed active window can make restore target the wrong window instead of failing closed. | Fail-closed restore merged and certified on Excel 16.0 build 20430 (64-bit); README and Wiki describe it from v1.1.3; closed: [#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23) |
+| Ribbon restore | A changed active window can make restore target the wrong window instead of failing closed. | Fail-closed restore merged and certified on Excel 16.0 build 20430 (64-bit); README describes it from v1.1.3; closed: [#23](https://github.com/danielep71/VBA-EXCEL_UI/issues/23) |
 | Title-bar identity | The retained Window and native handle were proved independently, without proving that they still form the captured pair. | Pairing correction merged and certified on Excel 16.0 build 20430 (64-bit), including untouched-frame evidence on every public refusal; closed: [#45](https://github.com/danielep71/VBA-EXCEL_UI/issues/45). |
 | Recycled hWnd | Equal owned style bits could let a recycled numeric handle retrieve stale registry state. | Retained-Window identity merged. The regression keeps the stored numeric handle and changes only the window generation, with equal-zero and equal-nonzero owned bits; certified on Excel 16.0 build 20430 (64-bit) on 2026-11-17; closed: [#32](https://github.com/danielep71/VBA-EXCEL_UI/issues/32). |
 | Captionless baseline | A non-zero captionless baseline could bypass the all-zero recovery fallback. | A visible baseline requires the complete `WS_CAPTION` mask (`WS_BORDER` and `WS_DLGFRAME`), not merely a non-zero owned-bit value or either one of the two bits. The show fallback, both show readbacks and the visibility readers test `(style And WS_CAPTION) = WS_CAPTION`. Certified on Excel on a candidate head (2026-11-27). The bounded negative control for the v1.1.2 condition passed ([#66](https://github.com/danielep71/VBA-EXCEL_UI/issues/66)); closed: [#6](https://github.com/danielep71/VBA-EXCEL_UI/issues/6). |
@@ -137,7 +137,8 @@ continues the production import order:
 2. Remove or replace any older complete production set; do not layer new modules over a mixed installation.
 3. Import all four production modules in dependency-first order.
 4. Compile the complete VBA project.
-5. Run `UI_HideExcelUI` followed by `UI_ShowExcelUI`.
+5. Run `UI_HideExcelUI` followed by `UI_ShowExcelUI`. In the Immediate Window,
+   `Debug.Print UI_HasExcelUIStateSnapshot` prints `False` on a fresh install.
 6. Capture, change, and restore a baseline with the public snapshot API.
 
 ### VBE import procedure
@@ -293,6 +294,9 @@ must therefore coordinate ownership explicitly.
 | Excel left altered after failure | Run the documented recovery/cleanup path; do not blindly force global state. |
 | Security warning | Verify source origin, signature/hash where provided, trusted location policy, and macro settings. |
 
+[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) explains each failure entry
+and what to do about it.
+
 If recovery is uncertain, save user data separately, close Excel, reopen a clean
 session, and reproduce with a minimal sanitized workbook before changing code.
 
@@ -334,6 +338,8 @@ if you no longer need them.
 - [README.md](README.md) — capabilities, requirements, and public API
 - [CHANGELOG.md](CHANGELOG.md) — version history and compatibility
 - [CONTRIBUTING.md](CONTRIBUTING.md) — contribution and validation standards
+- [docs/EXAMPLES.md](docs/EXAMPLES.md) — practical calls of the API
+- [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — symptoms and fixes
 - [docs/VBA_HOUSE_STYLE.md](docs/VBA_HOUSE_STYLE.md) — source standards
 - [RELEASING.md](RELEASING.md) — release and provenance procedure
 - [SECURITY.md](SECURITY.md) — private vulnerability reporting
