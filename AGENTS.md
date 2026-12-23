@@ -41,6 +41,17 @@ Every other issue you open meets the same rules, including the `## Planning` sec
 
 Describe the finding with its file and line, the evidence, why it matters, and the proposed fix, so the issue can be resolved without the review that found it.
 
+Close an issue only as the *Closing issues* section of `docs/ISSUE_LABELS.md` describes, and update any issue it blocks in the same pass.
+
+## Proactive suggestions
+
+Make these suggestions without waiting for me to ask.
+
+- **Merging.** Tell me when a pull request is ready to merge, with a one-line reason. It is ready when CI is green on its final head, the Codex review state of that head is `completed` with no unresolved finding, every review thread is resolved, and the CHANGELOG has the entry the change needs. The release pull request also needs every issue of its milestone closed, the CHANGELOG section dated, and the certification of its head (`RELEASING.md`). If something is missing, say what. Never merge without my explicit go-ahead.
+- **Compacting.** Tell me when it is a good moment for `/compact`: after a merge, at the end of an issue, before a change of topic, or when the context is nearly full. Each time, give the whole command, ready to paste, as `/compact Keep: <facts to keep> Drop: <details to drop>`. Keep the repository state (branch, open issues and pull requests, version), the decisions taken, the conventions to follow and the next step. Drop drafts, resolved conflicts, command output and finished explorations. Write it from the current session.
+- **Model for an issue.** Before implementing an issue, analyse it and suggest Sonnet, Opus or Fable, with a one-line reason.
+- **Session and sub-agent models.** Choose each sub-agent's model yourself, without asking. If another model would suit the main session better, ask me in one short question that names the model and the reason; I switch it with `/model`.
+
 ## Validation
 
 Before pushing, run `python3 tools/verify.py --ci` and fix every finding. It runs every static check in one declared order (`--list` shows them) and needs Node.js, plus Ruff and mypy installed from `tools/requirements-quality-ci.txt`. Fix formatting drift with `python3 tools/reformat.py --write src/*.bas test/*.bas demo/*.bas`.

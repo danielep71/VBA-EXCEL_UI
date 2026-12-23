@@ -81,13 +81,21 @@ A *Dependencies* section is optional: name there any issue or condition that mus
 
 ## ✅ Closing issues
 
-Close an issue as completed only when linked evidence meets its acceptance criteria, and check an acceptance box only when that evidence demonstrates it. When the issue is closed, add a **Resolution** section to its body with:
+Close an issue only when its body records what was done. Before you close one, or when you find a closed issue without this record:
 
-- links to the change (pull request and commit);
-- the checks actually run, with their results;
-- what was not validated, and any accepted limitation.
+1. **Acceptance criteria.** Check each criterion against the merged result: the merge commit, CI on that commit, and the Codex review of the final head. Tick it only if it holds. If it does not hold, leave it unticked and say why, or keep the issue open.
+2. **Resolution.** Right after the criteria, add a **Resolution** paragraph:
+   `Done in #PR, merged into main as <short SHA> on YYYY-MM-DD; <checks that passed>; CI green on <short SHA>; Codex review of head <short SHA>: <no findings | findings fixed, answered and resolved>.`
+   When several pull requests did the work, list each with its merge commit. Say what was not validated, and any accepted limitation.
+3. **Scope.** Say in one sentence what the result does beyond or short of the written scope. If a later issue changed or replaced the work, say so and link it.
+4. **Stale notes.** Remove or update every sentence that is no longer true, such as "still to do", with the date and the evidence of when it changed.
+5. **Metadata.** Labels, assignee and milestone match the work done. The `## Planning` dates stay as planned; the Resolution gives the actual ones.
+6. **Public text.** The title, body and comments name no other project, employer, client, machine, user path or personal data.
+7. **Close reason.** `completed` when the work merged. Otherwise `not planned`, with a one-line reason and the `duplicate`, `invalid` or `wontfix` label that applies.
 
-Close for another reason (duplicate, not planned, or superseded) only with an explicit explanation; the `duplicate`, `invalid`, and `wontfix` rows above say which label applies. Record material scope or policy decisions in the issue, pull request, or commit description.
+When the issue is a prerequisite of another, such as a release issue, update that issue in the same pass: tick its prerequisite line, and remove `blocked` once every prerequisite is closed.
+
+Record material scope or policy decisions in the issue, pull request, or commit description.
 
 ## 🔍 Local issue audit
 
