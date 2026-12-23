@@ -907,6 +907,13 @@ class Analyzer:
 
     @staticmethod
     def is_this_workbook_name(tokens: list[Tok]) -> bool:
+        """``ThisWorkbook.Name``, or ``[VBA.]Replace(ThisWorkbook.Name, "'", "''")``, which quotes it."""
+        if tokens and tokens[0].is_kw("vba") and len(tokens) > 2 and tokens[1].is_op("."):
+            tokens = tokens[2:]
+        if (len(tokens) == 10 and tokens[0].is_kw("replace") and tokens[1].is_op("(")
+                and tokens[5].is_op(",") and tokens[6].text == '"\'"' and tokens[7].is_op(",")
+                and tokens[8].text == '"\'\'"' and tokens[9].is_op(")")):
+            tokens = tokens[2:5]
         return (len(tokens) == 3 and tokens[0].is_kw("thisworkbook") and tokens[1].is_op(".")
                 and tokens[2].is_kw("name"))
 

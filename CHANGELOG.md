@@ -127,6 +127,11 @@ entries use the first six.
   out `DEMO_UI`, and the three demo modules are about half the size of `src/`
   ([#330](https://github.com/danielep71/VBA-EXCEL_UI/issues/330)).
 
+### 🐛 Fixed
+
+- A demo workbook saved under a name with an apostrophe keeps its buttons
+  bound to their macros ([#346](https://github.com/danielep71/VBA-EXCEL_UI/issues/346)).
+
 ### 🗑️ Removed
 
 - `tools/release_readiness.py`, its tests, the readiness snapshot and the
