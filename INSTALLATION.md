@@ -41,8 +41,9 @@ release; read [CHANGELOG.md](CHANGELOG.md) and the release notes first.
 
 v1.3.0 changes no production behaviour of v1.2.0, whose head `e63635f` was
 certified on Excel 16.0 build 20527 (64-bit) on 2026-12-20, with all 69 cases
-of the version 4 manifest. The final v1.3.0 head is certified on Excel before
-the tag ([#385](https://github.com/danielep71/VBA-EXCEL_UI/issues/385)). The
+of the version 4 manifest. The final v1.3.0 head `ca31694` was certified on
+Excel 16.0 build 20625 (64-bit) on 2026-12-23, with all 69 cases of the same
+manifest ([#385](https://github.com/danielep71/VBA-EXCEL_UI/issues/385)). The
 release holds the behaviour below; [CHANGELOG.md](CHANGELOG.md) records when each was introduced.
 
 | Area | Current behaviour |
