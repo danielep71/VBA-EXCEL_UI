@@ -102,7 +102,7 @@ Option Private Module
 '   Daniele Penza
 '
 ' VERSION
-'   1.2.0
+'   1.3.0
 '
 ' HISTORY
 '   2026-12-13 - Module header reviewed against the v1.1.3 behavior: the

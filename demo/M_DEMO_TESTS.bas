@@ -78,7 +78,7 @@ Option Explicit
 '   Daniele Penza
 '
 ' VERSION
-'   1.2.0
+'   1.3.0
 '
 ' HISTORY
 '   2026-12-23 - Replaces M_DEMO_CLEANUP_TESTS: keeps the selector checks and
