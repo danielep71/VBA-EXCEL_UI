@@ -11,6 +11,8 @@ unless -Mode gives the answer:
 - Development: the production modules and the modules of test\,
   for a workbook that runs the regression suite and release certification.
 - Demo: the production modules and the modules of demo\.
+- AddIn: the production modules and the module of addin\. The workbook is
+  an .xlsm; tools\Build-EXCEL_UI-AddIn.ps1 saves it as the add-in.
 
 Every module the configuration lists is replaced from the source. Modules
 the configuration does not list stay in the workbook: a synchronization
@@ -19,7 +21,7 @@ The script does not write cells, formulas, names, formatting, worksheets or
 workbook structure, and it checks that the sheet names and code names are
 unchanged before it saves.
 
-Every .bas file in src\, test\ and demo\ must be listed in at least one
+Every .bas file in src\, test\, demo\ and addin\ must be listed in at least one
 configuration of the manifest; an unlisted module stops the script before
 Excel starts.
 
@@ -77,7 +79,7 @@ param(
     [string]$WorkbookPath,
 
     [Parameter(Mandatory = $false)]
-    [ValidateSet("Production", "Development", "Demo")]
+    [ValidateSet("Production", "Development", "Demo", "AddIn")]
     [string]$Mode,
 
     [Parameter(Mandatory = $false)]
@@ -105,8 +107,8 @@ $msoAutomationSecurityForceDisable = 3
 $xlOpenXMLWorkbookMacroEnabled = 52
 
 $ManifestRelativePath = "tools/vba-projects.json"
-$SourceDirectories = @("src", "test", "demo")
-$Modes = @("Production", "Development", "Demo")
+$SourceDirectories = @("src", "test", "demo", "addin")
+$Modes = @("Production", "Development", "Demo", "AddIn")
 
 function Resolve-FullPath {
     param([Parameter(Mandatory = $true)][string]$PathValue)
@@ -162,13 +164,14 @@ function Copy-WithCrlf {
 
 function ConvertTo-SyncMode {
     # The answer to the configuration question: Production, Development,
-    # Demo, or $null for anything else.
+    # Demo, AddIn, or $null for anything else.
     param([AllowNull()][AllowEmptyString()][string]$Answer)
 
     switch -Regex (([string]$Answer).Trim()) {
         '^(?i)(1|p|prod|production)$' { return "Production" }
         '^(?i)(2|d|dev|development)$' { return "Development" }
         '^(?i)(3|demo)$' { return "Demo" }
+        '^(?i)(4|a|addin|add-in)$' { return "AddIn" }
     }
     return $null
 }
@@ -198,7 +201,7 @@ function Get-ManifestSources {
     # manifest's order. Every listed file must exist and be a standard module.
     param(
         [Parameter(Mandatory = $true)][string]$RepoPath,
-        [Parameter(Mandatory = $true)][ValidateSet("Production", "Development", "Demo")][string]$Mode
+        [Parameter(Mandatory = $true)][ValidateSet("Production", "Development", "Demo", "AddIn")][string]$Mode
     )
 
     $manifest = Read-VbaProjectManifest -RepoPath $RepoPath
@@ -225,7 +228,7 @@ function Get-ManifestSources {
 }
 
 function Get-RepositorySources {
-    # Every .bas file under src/, test/ and demo/, sorted by path.
+    # Every .bas file under src/, test/, demo/ and addin/, sorted by path.
     param([Parameter(Mandatory = $true)][string]$RepoPath)
 
     $files = @(
@@ -278,7 +281,7 @@ function Get-UnlistedSources {
 }
 
 function Assert-ManifestComplete {
-    # Stops when a module of src/, test/ or demo/ is in no configuration, so
+    # Stops when a module of src/, test/, demo/ or addin/ is in no configuration, so
     # that a new module is never left out of every workbook unnoticed.
     param(
         [Parameter(Mandatory = $true)][string]$RepoPath,
@@ -593,7 +596,7 @@ try {
     $manifest = Read-VbaProjectManifest -RepoPath $repoFullPath
     $repositorySources = @(Get-RepositorySources -RepoPath $repoFullPath)
     if ($repositorySources.Count -eq 0) {
-        throw "No VBA modules found in src, test or demo of $repoFullPath"
+        throw "No VBA modules found in src, test, demo or addin of $repoFullPath"
     }
     $repositoryNames = Get-RepositoryNames -SourceFiles $repositorySources
     Assert-ManifestComplete -RepoPath $repoFullPath -SourceFiles $repositorySources
@@ -608,7 +611,8 @@ try {
             Write-Host "  1 = Production:  the modules of src"
             Write-Host "  2 = Development: src and the modules of test"
             Write-Host "  3 = Demo:        src and the modules of demo"
-            $syncMode = ConvertTo-SyncMode -Answer (Read-Host "Production, development or demo? [1/2/3]")
+            Write-Host "  4 = AddIn:       src and the module of addin"
+            $syncMode = ConvertTo-SyncMode -Answer (Read-Host "Production, development, demo or add-in? [1/2/3/4]")
             if ($null -eq $syncMode) {
                 Write-Host "Cancelled: the workbook was not changed."
                 exit 2

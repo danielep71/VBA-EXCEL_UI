@@ -64,10 +64,10 @@ class DiscoverModules(unittest.TestCase):
 
     def test_sorts_tracked_modules_by_directory(self) -> None:
         found, misplaced = check_repo.discover_modules([
-            "src/B.bas", "src/A.cls", "test/T.frm", "demo/D.BAS", "README.md", "src/notes.txt",
+            "src/B.bas", "src/A.cls", "test/T.frm", "demo/D.BAS", "addin/X.bas", "README.md", "src/notes.txt",
         ])
         self.assertEqual(found, {"src": ["src/A.cls", "src/B.bas"], "test": ["test/T.frm"],
-                                 "demo": ["demo/D.BAS"]})
+                                 "demo": ["demo/D.BAS"], "addin": ["addin/X.bas"]})
         self.assertEqual(misplaced, [])
 
     def test_reports_modules_elsewhere_or_nested(self) -> None:

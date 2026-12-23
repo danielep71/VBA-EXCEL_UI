@@ -40,13 +40,14 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # A hard-coded list let a new module, or a test module split out of the suite,
 # skip every module check while the gate still reported PASS. The lists below
 # are filled by load_modules() from `git ls-files`, before any check runs.
-MODULE_DIRECTORIES = ("src", "test", "demo")
+MODULE_DIRECTORIES = ("src", "test", "demo", "addin")
 
 VBA_EXTENSIONS = (".bas", ".cls", ".frm")
 
 PRODUCTION_MODULES: list[str] = []
 TEST_MODULES: list[str] = []
 DEMO_MODULES: list[str] = []
+ADDIN_MODULES: list[str] = []
 ALL_MODULES: list[str] = []
 
 # Modules that other checks read by name: the title-bar and WinAPI
@@ -272,7 +273,7 @@ def discover_modules(tracked: Iterable[str]) -> tuple[dict[str, list[str]], list
     """Sort tracked VBA modules by directory.
 
     Returns ({directory: [modules]}, misplaced). A module counts only when it
-    sits directly in src/, test/ or demo/; anywhere else, including a nested
+    sits directly in src/, test/, demo/ or addin/; anywhere else, including a nested
     directory, it would be imported by nobody and checked by nothing, so it is
     returned as misplaced.
     """
@@ -301,7 +302,8 @@ def load_modules() -> list[str]:
     PRODUCTION_MODULES[:] = found["src"]
     TEST_MODULES[:] = found["test"]
     DEMO_MODULES[:] = found["demo"]
-    ALL_MODULES[:] = PRODUCTION_MODULES + TEST_MODULES + DEMO_MODULES
+    ADDIN_MODULES[:] = found["addin"]
+    ALL_MODULES[:] = PRODUCTION_MODULES + TEST_MODULES + DEMO_MODULES + ADDIN_MODULES
     return misplaced
 
 
@@ -334,7 +336,7 @@ def check_module_inventory() -> None:
 
     Discover the modules every other module check iterates, and audit them.
 
-    Four things fail here: a VBA module tracked outside src/, test/ or demo/;
+    Four things fail here: a VBA module tracked outside src/, test/, demo/ or addin/;
     a src/ set that disagrees with the production configuration of
     tools/vba-projects.json; an INSTALLATION.md import order that is not the
     order of that configuration; and a production module that tools/vba_api.py
@@ -344,7 +346,7 @@ def check_module_inventory() -> None:
     check = "module-inventory"
     for rel in load_modules():
         fail(check,
-             f"{rel}: VBA module tracked outside src/, test/ or demo/; it "
+             f"{rel}: VBA module tracked outside src/, test/, demo/ or addin/; it "
              f"would escape every module check")
 
     discovered = set(PRODUCTION_MODULES)
@@ -384,15 +386,16 @@ VBA_PROJECT_MANIFEST = "tools/vba-projects.json"
 def expected_configurations() -> dict[str, set[str]]:
     """The standard modules each configuration of the manifest must list.
 
-    production is src/; development adds test/; demo adds demo/. A workbook
-    tool imports exactly what a configuration lists, so a module the manifest
-    forgets is missing from every workbook built from it.
+    production is src/; development adds test/; demo adds demo/; addin adds
+    addin/. A workbook tool imports exactly what a configuration lists, so a
+    module the manifest forgets is missing from every workbook built from it.
     """
     production = {rel for rel in PRODUCTION_MODULES if is_standard_module(rel)}
     return {
         "production": production,
         "development": production | {rel for rel in TEST_MODULES if is_standard_module(rel)},
         "demo": production | {rel for rel in DEMO_MODULES if is_standard_module(rel)},
+        "addin": production | {rel for rel in ADDIN_MODULES if is_standard_module(rel)},
     }
 
 
@@ -432,8 +435,8 @@ def check_vba_project_manifest() -> None:
 
     The workbook synchronizer, the export comparison and the call checker all
     read their module sets from this manifest. It must parse; each tracked
-    standard module of src/, test/ and demo/ must be in a configuration; each
-    listed path must be tracked; the three configurations must hold exactly
+    standard module of src/, test/, demo/ and addin/ must be in a configuration; each
+    listed path must be tracked; the four configurations must hold exactly
     the sets of expected_configurations(), each path once; it must list no
     document modules, since this repository has none; and module_descriptions
     must give every listed module a one-line description, which

@@ -629,7 +629,7 @@ class RepositoryTests(unittest.TestCase):
                 self.assertTrue(result["complete"])
                 self.assertEqual([f for f in result["findings"] if f["severity"] in {"failure", "warning"}], [])
                 self.assertGreater(result["stats"].get("resolved-calls", 0), 0)
-        self.assertEqual(set(report["configurations"]), {"production", "development", "demo"})
+        self.assertEqual(set(report["configurations"]), {"production", "development", "demo", "addin"})
 
     # Every button of the demo sheet: one through DEMO_Btn_Add, thirteen through the
     # DEMO_Btn_Macro names of the DEMO_Btn_AddGrid specifications (#227, #22).

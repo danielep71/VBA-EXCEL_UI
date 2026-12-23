@@ -45,7 +45,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Sync-EXCEL_UI-VB
 | Parameter | Meaning |
 | --- | --- |
 | `-WorkbookPath` | The `.xlsm` workbook. Required. |
-| `-Mode` | `Production` (the four `src/` modules), `Development` (`src/` and `test/`) or `Demo` (`src/` and `demo/`). Asked when omitted: answer `1`, `P` or `production`, `2`, `D` or `development`, `3` or `demo`. |
+| `-Mode` | `Production` (the four `src/` modules), `Development` (`src/` and `test/`), `Demo` (`src/` and `demo/`) or `AddIn` (`src/` and `addin/`). Asked when omitted: answer `1`, `P` or `production`, `2`, `D` or `development`, `3` or `demo`, `4`, `A` or `addin`. |
 | `-NewWorkbook` | Create a blank `.xlsm` at `-WorkbookPath` first, replacing a file of that name. |
 | `-SourceDir` | Import the modules found in this folder instead. Not with `-Mode` or `-NewWorkbook`. |
 | `-Force` | With `-SourceDir`, import without asking. |
@@ -56,7 +56,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Sync-EXCEL_UI-VB
   modules stay (repository modules among them get a warning), and an old
   `M_EXCEL_UI_REGRESSION_TESTS` stops the test modules from compiling: remove
   it in the VBE, or use `-NewWorkbook` for exactly one configuration.
-- Every `.bas` file in `src/`, `test/` and `demo/` must be in a configuration,
+- Every `.bas` file in `src/`, `test/`, `demo/` and `addin/` must be in a configuration,
   or the script stops and `python3 tools/check_repo.py` fails. After changing
   the manifest, run `python3 tools/render_docs.py --write`. Only standard
   modules are imported; `document_modules` stays empty.
@@ -418,7 +418,8 @@ a zero handle); and state the component does not manage, such as `Calculation`,
 
 `tools\Check-EXCEL_UI.cmd` runs, in one bundle: the certification script
 unchanged, each regression runner with its own log, the demo checks, two timed
-demo builds, the default printer and the demo's title-bar check box. The
+demo builds, the default printer, the demo's title-bar check box, and the
+add-in build with the actions of its Ribbon tab. The
 requirements are those of [certification](#certification). Do not use Excel
 during the run.
 
@@ -433,7 +434,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Check-EXCEL_UI.p
 | `-IncludeRibbonProbe` | Also run `Test_EXCEL_UI_RunRibbonSdiProbe` (`INFO`). |
 | `-SlowBuildSeconds <seconds>` | A slower demo build is a `WARN`. Default `10`; not with `-Smoke`. |
 | `-Smoke` | Build, compile and run `Test_EXCEL_UI_RunCore` (or `-Runners`) only. |
-| `-Python <exe>`, `-Unattended` | Passed to the certification script. |
+| `-Python <exe>`, `-Unattended` | Passed to the certification script; `-Python` also to the add-in build. |
 | `-RepoRoot <folder>` | The repository. Default: the parent of `tools`. |
 
 The default runners are `Test_EXCEL_UI_RunAll`, `Test_EXCEL_UI_RunCore`,
@@ -457,19 +458,22 @@ A step whose dependency failed is a `FAIL` that names it; the others still run.
 | `certification` | Runs the certification script into `certification/`; passes on exit code `0`. |
 | `open-development` | Opens that workbook in an Excel instance of its own. |
 | one step per runner | Waits up to 10 seconds for `Application.ActiveWindow.Hwnd` to equal `Application.Hwnd`, then runs the runner through `TST_RunRunnerWithLog` into `runner-<name>.log`. |
-| `close-development`, `close-demo` | Close the workbook without saving and quit Excel. |
+| `close-development`, `close-demo`, `close-addin` | Close the workbook or the add-in without saving and quit Excel. |
 | `demo-build`, `demo-open`, `demo-compile` | Build, open and compile `EXCEL_UI-demo.xlsm`. |
 | `demo-create-sheet-1`, `demo-create-sheet-2` | Time `Demo_CreateDemoSheet`. |
 | `demo-selector-checks` | Runs `Demo_Test_RunSelectorChecks` on the demo actions and puts every window back. |
 | `default-printer` | Records the default printer (`INFO`). |
 | `demo-titlebar` | Hides and shows the title bar with `chkTitleBar`; passes when `UI_TryGetTitleBarVisible` reads `HIDDEN`, then `VISIBLE`. |
+| `addin-build` | Runs `tools\Build-EXCEL_UI-AddIn.ps1` into `addin-build/`; passes when it builds and checks one `.xlam`. |
+| `addin-actions` | Opens that add-in with a blank workbook and runs, through `Application.Run`, what the tab's buttons run: `AddIn_SetElement` hides and then shows each element and `AddIn_ReadElement` reads it back, then `AddIn_RunAction` captures, restores after a change, clears and shows all. Each call is a line of `addin-actions.log`. Ctrl+Shift+U is not checked: `Application.OnKey` cannot be read back. |
 
 ### Check bundle and summary
 
 The bundle holds `summary.txt`, `session.json` (mode, commit, times, host,
 `automation_security`, every step and the result), `session.log`, the
 `certification/` bundle, a `runner-<name>.log` per runner, a log per demo step,
-`EXCEL_UI-demo.xlsm`, and, for a smoke run, `development-build.log` and
+`EXCEL_UI-demo.xlsm`, the `addin-build/` folder with the add-in and
+`addin-actions.log`, and, for a smoke run, `development-build.log` and
 `EXCEL_UI-development.xlsm`. Only `certification/` is release evidence. The
 files can hold local paths and a printer server name; review them before you
 publish them. Each line of `summary.txt` gives a status, the step, the detail

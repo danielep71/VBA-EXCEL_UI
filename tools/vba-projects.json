@@ -6,7 +6,8 @@
     "^UI_",
     "^TST_",
     "^Test_EXCEL_UI_",
-    "^Demo_"
+    "^Demo_",
+    "^AddIn_"
   ],
   "macro_name_functions": [
   "DEMO_Btn_Macro"
@@ -25,7 +26,8 @@
     "test/M_EXCEL_UI_TEST_CERTIFICATION.bas": "Release certification, the combined regression pack, and the certification cases",
     "demo/M_EXCEL_UI_DEMO.bas": "Demonstration actions",
     "demo/M_DEMO_BUILDER.bas": "Demo worksheet construction",
-    "demo/M_DEMO_TESTS.bas": "Demo smoke test and the entry points the Excel scripts run"
+    "demo/M_DEMO_TESTS.bas": "Demo smoke test and the entry points the Excel scripts run",
+    "addin/M_EXCEL_UI_ADDIN.bas": "Ribbon callbacks and the Ctrl+Shift+U shortcut of the add-in"
   },
   "configurations": {
     "production": {
@@ -65,6 +67,17 @@
         "demo/M_EXCEL_UI_DEMO.bas",
         "demo/M_DEMO_BUILDER.bas",
         "demo/M_DEMO_TESTS.bas"
+      ]
+    },
+    "addin": {
+      "description": "The Excel add-in: the production modules and the Ribbon callbacks of the Excel UI tab.",
+      "gating": true,
+      "modules": [
+        "src/M_EXCEL_UI_RUNTIME.bas",
+        "src/M_EXCEL_UI_TITLEBAR.bas",
+        "src/M_EXCEL_UI_SNAPSHOT.bas",
+        "src/M_EXCEL_UI.bas",
+        "addin/M_EXCEL_UI_ADDIN.bas"
       ]
     }
   }

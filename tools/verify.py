@@ -6,7 +6,7 @@ push, and the static-checks workflow runs it in each of its jobs, so a check
 added here runs everywhere at once:
 
 1. check-repo: the static gate, tools/check_repo.py;
-2. reformat: house-style normal form of src/, test/ and demo/ *.bas;
+2. reformat: house-style normal form of src/, test/, demo/ and addin/ *.bas;
 3. render-docs: the generated tables of the documentation against
    tools/vba-projects.json, tools/render_docs.py --check;
 4. labels: the self-tests of the two Node.js label scripts;
@@ -57,7 +57,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # The VBA modules that reformat.py checks, expanded here rather than by a
 # shell, so the command behaves the same on every platform.
-BAS_GLOBS = ("src/*.bas", "test/*.bas", "demo/*.bas")
+BAS_GLOBS = ("src/*.bas", "test/*.bas", "demo/*.bas", "addin/*.bas")
 
 Runner = Callable[[Sequence[str], Path, Path | None], int]
 TreeState = Callable[[Path, Path | None], str | None]
@@ -100,7 +100,7 @@ def declared_checks(root: Path, python: str = sys.executable) -> list[Check]:
             ((python, "tools/reformat.py", "--check", *bas_files(root)),),
             hint=(
                 "Formatting drift is mechanical. Run:",
-                "  python3 tools/reformat.py --write src/*.bas test/*.bas demo/*.bas",
+                "  python3 tools/reformat.py --write src/*.bas test/*.bas demo/*.bas addin/*.bas",
                 "then re-import the affected modules into the VBE before committing.",
             ),
         ),

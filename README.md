@@ -616,6 +616,15 @@ Each release also carries the source archives `VBA-EXCEL_UI-X.Y.Z.zip` and
 `VBA-EXCEL_UI-X.Y.Z.tar.gz` and their `SHA256SUMS`;
 [RELEASING.md](RELEASING.md) lists every asset.
 
+From v1.4.0 on, a release also carries the Excel add-in
+`EXCEL_UI_v<major>.<minor>.<patch>.xlam`. It adds an **Excel UI** tab to the
+Ribbon that shows or hides each element of the active window, captures,
+restores and clears the snapshot, and shows every element again; Ctrl+Shift+U
+does the same when the Ribbon is hidden. No VBA is needed to use it.
+[INSTALLATION.md](INSTALLATION.md#excel-add-in) explains how to load, update
+and remove it; `tools\Build-EXCEL_UI-AddIn.cmd` builds it from a clean
+checkout.
+
 <a id="emergency-recovery"></a>
 
 ## 🆘 Emergency recovery
@@ -674,7 +683,7 @@ Excel for macOS, Excel for the web and non-Excel VBA hosts are not supported.
 | [docs/VBA_CALL_CHECKER.md](docs/VBA_CALL_CHECKER.md) | The advisory check of calls across modules |
 | [docs/REPOSITORY_STRUCTURE.md](docs/REPOSITORY_STRUCTURE.md) | The file tree and what each directory holds |
 | [Regression tests](test/) | Behavioral verification: the harness and one module per suite |
-| [GitHub Releases](https://github.com/danielep71/VBA-EXCEL_UI/releases) | Release notes, source archives and tested demo workbooks |
+| [GitHub Releases](https://github.com/danielep71/VBA-EXCEL_UI/releases) | Release notes, source archives, tested demo workbooks and add-ins |
 
 <a id="status"></a>
 

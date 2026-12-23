@@ -103,6 +103,10 @@ entries use the first six.
 
 ## [Unreleased]
 
+### Added
+
+- An Excel add-in, `EXCEL_UI_vX.Y.Z.xlam`, with an **Excel UI** Ribbon tab that shows or hides each element of the active window, drives the snapshot and shows all UI, and Ctrl+Shift+U to show all UI when the Ribbon is hidden. `tools\Build-EXCEL_UI-AddIn.cmd` builds and checks it, and `tools\Check-EXCEL_UI.cmd` drives its actions in Excel ([#388](https://github.com/danielep71/VBA-EXCEL_UI/issues/388)).
+
 ---
 
 <a id="v130"></a>

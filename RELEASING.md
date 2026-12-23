@@ -190,6 +190,22 @@ It needs no key press and no click. It names the workbook `EXCEL_UI_DEMO_vX.Y.Z.
 
 The workbook, `<workbook>.sha256`, `build.json` and `build.log` are written to a new folder next to the checkout, and the script prints the workbook's SHA-256, which `verify-published --asset-file` recomputes in section 11. Publish only a workbook whose build ended with `RESULT: PASS`; on a commit without a `vX.Y.Z` tag the workbook is named after the commit and is not a release asset. Never edit or save the workbook after the build: open it to look, and close it without saving.
 
+### Excel add-in
+
+Build the add-in the same way, from the same clean checkout of the tag:
+
+```powershell
+.\tools\Build-EXCEL_UI-AddIn.cmd
+```
+
+It needs no key press and no click. It names the add-in `EXCEL_UI_vX.Y.Z.xlam`, builds it with `Sync-EXCEL_UI-VBA.ps1 -Mode AddIn -NewWorkbook`, compiles it and saves it as an add-in. Then it checks the saved file:
+
+- every callback of `addin/customUI14.xml` is a public `Sub` of `addin/M_EXCEL_UI_ADDIN.bas` with the signature Excel passes, and no module holds a procedure that Excel runs when the add-in opens; only then is the Ribbon written into the add-in (`addin_ribbon.py add`);
+- the exported VBA matches the source of the tag, and every document module holds nothing but `Option Explicit` (`compare_vba_export.py --mode addin`);
+- the add-in loads with a blank workbook, reads that workbook and runs its REFRESH action, and the load leaves the file byte for byte unchanged.
+
+The add-in, `<add-in>.sha256`, `build.json` and `build.log` are written to a new folder next to the checkout, and the script prints the SHA-256. Publish only an add-in whose build ended with `RESULT: PASS`, and never open it in Excel's VBA editor and save it after the build.
+
 ### Other artifacts
 
 Publish only artifacts promised by the installation guide. Build any other workbook by hand: start from a clean build location, use only candidate-controlled inputs, preserve required form and resource companions, compile before saving, exclude developer-only tests unless the artifact promises them, reopen and run the packaged smoke or regression test, and record filename, size, and SHA-256. Never edit an artifact after hashing.
@@ -313,17 +329,18 @@ The publish job runs `verify-published` on the draft and again on the published 
 gh attestation verify VBA-EXCEL_UI-X.Y.Z.zip --repo danielep71/VBA-EXCEL_UI
 ```
 
-The workbook and the evidence files are attached by hand afterwards, so they carry no attestation: `verify-published` checks them against their own files instead. Download the bundle artifact of the Release run first, because it holds the `SHA256SUMS` that the workflow built; the run keeps it for 30 days. Then attach the evidence files of section 9 and the workbook of section 7, and check the whole release:
+The workbook, the add-in and the evidence files are attached by hand afterwards, so they carry no attestation: `verify-published` checks them against their own files instead. Download the bundle artifact of the Release run first, because it holds the `SHA256SUMS` that the workflow built; the run keeps it for 30 days. Then attach the evidence files of section 9 and the workbook and the add-in of section 7, and check the whole release:
 
 ```bash
 gh run download <run-id> --repo danielep71/VBA-EXCEL_UI \
   --name release-bundle-<run-id> --dir dist
-gh release upload vX.Y.Z evidence/* <workbook> --repo danielep71/VBA-EXCEL_UI
+gh release upload vX.Y.Z evidence/* <workbook> <add-in> --repo danielep71/VBA-EXCEL_UI
 python3 tools/release.py verify-published vX.Y.Z \
-  --repository danielep71/VBA-EXCEL_UI --dir dist --evidence evidence --asset-file <workbook>
+  --repository danielep71/VBA-EXCEL_UI --dir dist --evidence evidence \
+  --asset-file <workbook> --asset-file <add-in>
 ```
 
-The workbook's SHA-256 must equal the one `Build-EXCEL_UI-Demo.cmd` printed. Repeat `--asset-file` for each other attached file. The check fails when an asset is missing, when a hash differs, or when the release holds an asset that is neither in `SHA256SUMS` nor declared.
+The workbook's SHA-256 must equal the one `Build-EXCEL_UI-Demo.cmd` printed, and the add-in's the one `Build-EXCEL_UI-AddIn.cmd` printed. Repeat `--asset-file` for each other attached file. The check fails when an asset is missing, when a hash differs, or when the release holds an asset that is neither in `SHA256SUMS` nor declared.
 
 | Check | Result |
 | --- | :---: |
@@ -331,7 +348,7 @@ The workbook's SHA-256 must equal the one `Build-EXCEL_UI-Demo.cmd` printed. Rep
 | `VERSION` and changelog match the tag (`verify`) | ☐ |
 | Assets download and hashes match (`verify-published`) | ☐ |
 | Each bundle file passes `gh attestation verify <file> --repo danielep71/VBA-EXCEL_UI` | ☐ |
-| Evidence files and the workbook attached and declared with `--evidence` and `--asset-file` | ☐ |
+| Evidence files, the workbook and the add-in attached and declared with `--evidence` and `--asset-file` | ☐ |
 | Installation links and examples work | ☐ |
 | Packaged artifact opens and passes its smoke test | ☐ |
 | Source archive contains expected release files (`bundle-diff` read before tagging) | ☐ |

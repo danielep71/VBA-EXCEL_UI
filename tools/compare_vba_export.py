@@ -56,7 +56,7 @@ from typing import Any
 import vba_api
 
 MANIFEST = "tools/vba-projects.json"
-MODES = ("production", "development", "demo")
+MODES = ("production", "development", "demo", "addin")
 EXPORT_MANIFEST = "export-manifest.json"
 EXPORT_FORMAT = "excel-ui-vba-export-1"
 VBA_PROJECT_PART = "xl/vbaProject.bin"

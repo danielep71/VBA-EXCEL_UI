@@ -9,6 +9,9 @@ where each kind of file belongs.
 ```text
 VBA-EXCEL_UI/
 ├─ .github/
+├─ addin/
+│  ├─ M_EXCEL_UI_ADDIN.bas
+│  └─ customUI14.xml
 ├─ demo/
 │  ├─ M_DEMO_BUILDER.bas
 │  ├─ M_DEMO_TESTS.bas
@@ -57,11 +60,12 @@ VBA-EXCEL_UI/
 ```
 
 `tools/` holds the Python static gate and its helpers, the release tool, and
-the Windows workbook tools (synchronization, export, certification and the
-scripted Excel checks), `tests/` the unit tests for
+the Windows workbook tools (synchronization, export, certification, the demo
+and add-in builds and the scripted Excel checks), `tests/` the unit tests for
 those tools, and `images/` the documentation images.
 
-The source repository intentionally contains no versioned demo `.xlsm`. Release
+The source repository intentionally contains no versioned demo `.xlsm` or
+add-in `.xlam`. Release
 binaries are attached to tagged GitHub Releases.
 
 ## Directories
@@ -70,6 +74,7 @@ binaries are attached to tagged GitHub Releases.
 |---|---|
 | `src/` | Authoritative production modules for UI, runtime, snapshots, and title-bar control |
 | `test/` | Regression and release-certification source |
+| `addin/` | The Ribbon module and the Ribbon XML of the Excel add-in |
 | `demo/` | Demo and reproducible host setup |
 | `tools/` | Static validation, documentation rendering, the release tool (`release.py`), and the Windows workbook scripts for synchronization, export, certification and the scripted Excel checks |
 | `tests/` | Unit tests for the tools in `tools/` |
