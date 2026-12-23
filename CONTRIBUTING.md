@@ -72,8 +72,9 @@ Fix the findings in the code, not by silencing them:
 - Public API: keep `tools/public_api_manifest.txt` in sync with every `Public`
   declaration under `src/` by running `python3 tools/vba_api.py --write`. A
   change in the `[supported]` section is a Semantic Versioning event: declare
-  it in the pull request and in the Supported API contract row of
-  `CHANGELOG.md`, or the gate fails.
+  it in the pull request and in a `| Supported API contract | Minor: … |` row
+  under **Unreleased** in `CHANGELOG.md` that names patch, minor or major, or
+  the gate fails. A row in an older release section does not count.
 - Module tables in `INSTALLATION.md`: edit `tools/vba-projects.json`, then run
   `python3 tools/render_docs.py --write`.
 - Documented commands: when you rename a tool, an option or a parameter,

@@ -121,6 +121,7 @@ Move relevant entries from **Unreleased** into a dated `[MAJOR.MINOR.PATCH] - YY
 - Link issues or pull requests when they improve traceability, and add the comparison link for the new version.
 - Do not claim an artifact, platform, or guarantee that was not certified.
 - Do not call a P1 or P2 issue fixed until its acceptance criteria, its regressions, the review of the exact head and the Excel certification are all complete; until then, say what is implemented and what remains.
+- If the `[supported]` facade of `tools/public_api_manifest.txt` differs from its `[baseline]`, the section has a `| Supported API contract | … |` row that names patch, minor or major; the gate fails without it.
 - The section is the release body (section 10), so include the user-facing summary, upgrade or migration notes, the supported platform statement, known limitations, and the installation, comparison and security-reporting links.
 
 ## 4. Verify documentation and installation
@@ -355,7 +356,9 @@ The workbook's SHA-256 must equal the one `Build-EXCEL_UI-Demo.cmd` printed, and
 | Wiki pages reviewed for vX.Y.Z and their *Applies to* line updated | ☐ |
 | Packaged artifact opens and passes its smoke test | ☐ |
 | Source archive contains expected release files (`bundle-diff` read before tagging) | ☐ |
-| Default branch is ready for the next Unreleased cycle | ☐ |
+| Default branch is ready for the next Unreleased cycle, with the API baseline rebased to vX.Y.Z | ☐ |
+
+Then open the next cycle on `main` in one pull request: freeze the released facade as the API baseline with `python3 tools/vba_api.py --rebase-baseline vX.Y.Z`, so that the next change to the facade has to be declared again.
 
 Do not announce broad availability until these checks pass.
 

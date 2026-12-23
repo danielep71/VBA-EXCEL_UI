@@ -803,7 +803,10 @@ def check_supported_api_declaration() -> None:
     matters because CI clones one commit and has no history to compare against.
 
     When the two differ, CHANGELOG.md has to say so in words a reader sees,
-    not only in a manifest a reader has to diff.
+    not only in a manifest a reader has to diff. The statement belongs above
+    the section of the baseline release, in [Unreleased] or in the version
+    being released: a row further down describes an older release. Rebase the
+    baseline after each release (tools/vba_api.py --rebase-baseline vX.Y.Z).
     """
     vba_api = import_vba_api()
     if vba_api is None:
@@ -823,12 +826,17 @@ def check_supported_api_declaration() -> None:
     changed = baseline != supported
 
     changelog = read("CHANGELOG.md").decode("utf-8")
-    match = SEMVER_ROW_RE.search(changelog)
+    released = baseline_version.lstrip("v")
+    match = SEMVER_ROW_RE.search(changelog_text_above(changelog, released))
 
     if match is None:
-        fail("supported-api-declaration",
-             "CHANGELOG.md has no '| Supported API contract | ... |' row; the "
-             "facade cannot be silently unchanged, it has to be stated")
+        if changed:
+            fail("supported-api-declaration",
+                 f"[supported] differs from [baseline {baseline_version}], but "
+                 f"no CHANGELOG.md section above [{released}] has a "
+                 f"'| Supported API contract | ... |' row naming the release "
+                 f"type (patch, minor or major)")
+            note_facade_changes(baseline, supported, baseline_version)
         return
 
     stated = match.group(1).strip()
@@ -849,12 +857,32 @@ def check_supported_api_declaration() -> None:
              f"CHANGELOG.md claims {stated!r}")
 
     if changed:
-        for gone in sorted(baseline - supported):
-            note("supported-api-declaration",
-                 f"no longer in the facade since {baseline_version}: {gone}")
-        for added in sorted(supported - baseline):
-            note("supported-api-declaration",
-                 f"new in the facade since {baseline_version}: {added}")
+        note_facade_changes(baseline, supported, baseline_version)
+
+
+def changelog_text_above(changelog: str, version: str) -> str:
+    """Return the CHANGELOG.md text above the section of ``version``.
+
+    That text holds what changed since the release: [Unreleased] between
+    releases, and also the new version's section in its release pull request.
+    Rows further down describe older releases and say nothing about the tree.
+    """
+    for n, line in rendered_markdown_lines(changelog):
+        heading = RELEASE_HEADING_RE.match(line)
+        if heading and heading.group("version") == version:
+            return "\n".join(changelog.split("\n")[:n - 1])
+    return changelog
+
+
+def note_facade_changes(baseline: set[str], supported: set[str],
+                        baseline_version: str) -> None:
+    """List each facade line added or removed since the baseline release."""
+    for gone in sorted(baseline - supported):
+        note("supported-api-declaration",
+             f"no longer in the facade since {baseline_version}: {gone}")
+    for added in sorted(supported - baseline):
+        note("supported-api-declaration",
+             f"new in the facade since {baseline_version}: {added}")
 
 
 def check_release_state_selftest() -> None:
