@@ -432,7 +432,8 @@ Public Sub AddIn_ShowAllUI()
 '                          SHOW EVERY MANAGED ELEMENT
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Show every managed element in every window
+'   Show the Ribbon and title bar of the active window and every other
+'   managed element in every window
 '
 ' WHY THIS EXISTS
 '   The macro of Ctrl+Shift+U. Hiding the Ribbon hides the add-in's tab too,
@@ -700,8 +701,9 @@ Public Function AddIn_RunAction(ByVal ControlId As String) As String
 '   - btnRestore restores the snapshot with the default Ribbon policy, which
 '     refuses to write the Ribbon while another window is active
 '   - btnClear discards the snapshot
-'   - btnShowAll shows the eight elements in every window, as UI_ShowExcelUI
-'     does, but returns the failures
+'   - btnShowAll shows the eight elements, as UI_ShowExcelUI does: the Ribbon
+'     and title bar of the active window, the rest in every window; it also
+'     returns the failures
 '   - btnRefresh changes nothing; the caller reads the elements again
 '
 ' ERROR POLICY

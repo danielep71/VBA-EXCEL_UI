@@ -31,7 +31,7 @@
         </group>
         <group id="grpRecovery" label="Recovery">
           <button id="btnShowAll" label="Show all UI" imageMso="WindowsArrangeAll" size="large" onAction="AddIn_OnAction"
-            screentip="Show all UI (Ctrl+Shift+U)" supertip="Show every element in every window. Ctrl+Shift+U does the same when the Ribbon is hidden."/>
+            screentip="Show all UI (Ctrl+Shift+U)" supertip="Show the Ribbon and title bar of the active window, the headings, sheet tabs and gridlines of every window, and the status bar, formula bar and scroll bars. Ctrl+Shift+U does the same when the Ribbon is hidden."/>
           <button id="btnRefresh" label="Refresh" imageMso="Refresh" size="large" onAction="AddIn_OnAction"
             screentip="Refresh" supertip="Read every element again after you switch windows, so the buttons show the active window."/>
         </group>
