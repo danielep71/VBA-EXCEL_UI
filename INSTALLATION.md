@@ -89,8 +89,10 @@ exports, or copied workbooks.
 <!-- /generated:modules:production -->
 
 The development configuration adds the test modules to the production package,
-and the demo configuration adds the demo modules; their Order continues the
-production import order. Neither is part of the normal runtime.
+the demo configuration adds the demo modules, and the addin configuration adds
+the Ribbon module of the [Excel add-in](#excel-add-in); their Order continues
+the production import order. None of them is needed to call the API from your
+own workbook.
 
 <!-- generated:modules:development -->
 
@@ -115,6 +117,14 @@ production import order. Neither is part of the normal runtime.
 
 <!-- /generated:modules:demo -->
 
+<!-- generated:modules:addin -->
+
+| Order | Repository source | VBE component | Responsibility |
+|---:|---|---|---|
+| 5 | `addin/M_EXCEL_UI_ADDIN.bas` | `M_EXCEL_UI_ADDIN` | Ribbon callbacks and the Ctrl+Shift+U shortcut of the add-in |
+
+<!-- /generated:modules:addin -->
+
 ## 🚀 Fresh installation
 
 1. Back up the macro-enabled host and make sure the Excel UI is currently
@@ -133,10 +143,74 @@ production import order. Neither is part of the normal runtime.
 7. Capture, change, and restore a baseline with the public snapshot API.
 
 From a clone of the repository on Windows, `tools\Sync-EXCEL_UI-VBA.cmd`
-imports the modules of one configuration (production, development or demo)
+imports the modules of one configuration (production, development, demo or add-in)
 into a closed `.xlsm` instead of step 3, and keeps a backup until it has
 saved. Compile afterwards as in step 4. See
 [docs/EXCEL.md](docs/EXCEL.md#workbook-sync).
+
+<a id="excel-add-in"></a>
+
+## 🧩 Excel add-in
+
+Each release from v1.4.0 on also carries `EXCEL_UI_vX.Y.Z.xlam`, an add-in for
+people who do not write VBA. It holds the four production modules and
+`addin/M_EXCEL_UI_ADDIN.bas`, and adds an **Excel UI** tab to the Ribbon:
+
+| Group | Buttons |
+|---|---|
+| Elements (active window) | One toggle button per managed element: Ribbon, Status bar, Scroll bars, Formula bar, Headings, Sheet tabs, Gridlines, Title bar. A pressed button means the element is visible. |
+| Snapshot | **Capture**, **Restore** and **Clear** the snapshot of every element. |
+| Recovery | **Show all UI** shows every element in every window; **Refresh** reads the elements again. |
+
+The buttons act on the active window. Excel has one Ribbon, status bar,
+formula bar and scroll-bar setting for all its windows, so those four change
+everywhere. The tab reads the elements after each of its actions; after you
+switch windows, press **Refresh**. **Restore** follows the default Ribbon
+policy: it restores the Ribbon only while the window that was active at the
+capture is active again.
+
+**Ctrl+Shift+U** runs **Show all UI**, also when the Ribbon, and with it the
+tab, is hidden. While the add-in is loaded, the shortcut replaces Excel's own
+Ctrl+Shift+U, which expands the formula bar; the add-in gives it back to Excel
+when you unload it or close Excel.
+
+The add-in keeps its own snapshot. A workbook that imports the modules itself
+has a separate VBA project, and so a separate snapshot.
+
+### Load the add-in
+
+1. Download `EXCEL_UI_vX.Y.Z.xlam` from the release and compare its SHA-256
+   with the one the release lists:
+
+   ```powershell
+   Get-FileHash -Algorithm SHA256 .\EXCEL_UI_vX.Y.Z.xlam
+   ```
+
+2. Right-click the file, choose **Properties**, tick **Unblock** and click
+   **OK**. Excel blocks the macros of a downloaded file until you do.
+3. Move the file to a folder you keep, for example
+   `%APPDATA%\Microsoft\AddIns`.
+4. In Excel, open **File → Options → Add-ins**, choose **Excel Add-ins** in
+   **Manage**, click **Go…**, then **Browse…**, select the file and make sure
+   its box is ticked.
+
+The add-in is not signed. Excel applies your macro settings to it: with
+**Disable VBA macros with notification**, Excel shows a security notice the
+first time it loads the add-in, and the tab works only after you enable its
+macros. If your organization allows it, put the file in a trusted location
+instead. Do not lower your macro settings for it.
+
+From a clone of the repository on Windows, `tools\Build-EXCEL_UI-AddIn.cmd`
+builds the add-in from the checked-out commit, as
+[RELEASING.md](RELEASING.md#excel-add-in) describes.
+
+### Update or remove the add-in
+
+1. Press **Show all UI**, so no element stays hidden.
+2. In **File → Options → Add-ins → Excel Add-ins → Go…**, clear the box of the
+   add-in, then close Excel and delete the file.
+3. To update, load the new file as above. Each version has its own file name,
+   so clear the old one first; otherwise both tabs appear.
 
 <a id="validation"></a>
 
@@ -230,7 +304,8 @@ and reproduce with a minimal sanitized workbook before you change code.
 ## 🗑️ Removal
 
 1. Call `UI_ShowExcelUI` and clear any retained snapshot.
-2. Remove all four production modules and any demo or test modules.
+2. Remove all four production modules and any demo or test modules. To remove
+   the add-in, follow [Update or remove the add-in](#update-or-remove-the-add-in).
 3. Compile the remaining project and reopen Excel to confirm the normal shell is visible.
 
 The production modules write no files, registry settings or workbook content.

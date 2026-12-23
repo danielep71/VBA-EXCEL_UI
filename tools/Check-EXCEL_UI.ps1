@@ -32,7 +32,15 @@ For the commit checked out in this repository:
 11. demo-titlebar: selects only chkTitleBar on the demo sheet, runs the HIDE
     and SHOW actions, and reads the title bar back after each;
 12. close-demo: closes the demo workbook without saving and quits that Excel
-    instance.
+    instance;
+13. addin-build: builds the add-in with tools\Build-EXCEL_UI-AddIn.ps1 in the
+    addin-build folder of the bundle;
+14. addin-actions: opens that add-in in another Excel instance of its own with
+    a blank workbook, and drives what the Ribbon buttons run through
+    Application.Run: it hides and shows each of the eight elements and reads
+    it back after each, then captures, changes, restores and clears the
+    snapshot and runs SHOW ALL UI;
+15. close-addin: closes the add-in and that Excel instance without saving.
 
 Smoke: with -Smoke the script checks only that the commit builds, compiles and
 passes a quick regression, for use while a change is in progress. After the
@@ -40,8 +48,8 @@ preflight it builds the development workbook with
 tools\Sync-EXCEL_UI-VBA.ps1 -Mode Development -NewWorkbook (build-development),
 opens it (open-development), runs Debug > Compile VBAProject
 (compile-development), runs Test_EXCEL_UI_RunCore, or the runners -Runners
-names, and closes it (close-development). Certification and every demo step
-do not run: session.json records "mode": "smoke" and those steps under
+names, and closes it (close-development). Certification, every demo step and
+every add-in step do not run: session.json records "mode": "smoke" and those steps under
 not_run, summary.txt names them, and the RESULT line ends in "| SMOKE". A smoke
 bundle has no certification folder, so it is never certification evidence.
 
@@ -163,6 +171,17 @@ $TitleBarCheckBox = 'chkTitleBar'
 $XlOn = 1
 
 $DemoWorkbookFileName = 'EXCEL_UI-demo.xlsm'
+
+# The add-in: its build script, the folder it builds into, and the public
+# functions of addin/M_EXCEL_UI_ADDIN.bas that the Ribbon buttons run.
+$AddInBuildScriptName = 'Build-EXCEL_UI-AddIn.ps1'
+$AddInBuildFolder = 'addin-build'
+$AddInSetMacro = 'AddIn_SetElement'
+$AddInReadMacro = 'AddIn_ReadElement'
+$AddInActionMacro = 'AddIn_RunAction'
+# The toggle buttons of addin/customUI14.xml, one per element.
+$AddInElements = @('tglRibbon', 'tglStatusBar', 'tglScrollBars', 'tglFormulaBar', 'tglHeadings', 'tglWorkbookTabs',
+                   'tglGridlines', 'tglTitleBar')
 # -Smoke builds the development workbook itself and runs this runner by default.
 $DevelopmentWorkbookFileName = 'EXCEL_UI-development.xlsm'
 $SmokeRunner = 'Test_EXCEL_UI_RunCore'
@@ -849,7 +868,10 @@ $fullSteps = @(
     (New-CheckStep 'demo-selector-checks' 'demo-selector-checks.log'),
     (New-CheckStep 'default-printer' ''),
     (New-CheckStep 'demo-titlebar' $titleBarLog),
-    (New-CheckStep 'close-demo' '')
+    (New-CheckStep 'close-demo' ''),
+    (New-CheckStep 'addin-build' ('{0}/build.log' -f $AddInBuildFolder)),
+    (New-CheckStep 'addin-actions' 'addin-actions.log'),
+    (New-CheckStep 'close-addin' '')
 )
 if ($Smoke) {
     $script:Steps = @(
@@ -904,6 +926,7 @@ if ($Smoke) {
 # ---------------------------------------------------------------------------
 $devState = New-ExcelState 'development'
 $demoState = New-ExcelState 'demo'
+$addinState = New-ExcelState 'addin'
 $cancelled = $false
 
 try {
@@ -1190,6 +1213,91 @@ try {
 
             Complete-CloseStep 'close-demo' $demoState
             Skip-CheckStep @('close-demo') 'no Excel instance was started'
+
+            # --- add-in ---------------------------------------------------------
+            $addinFolder = Join-Path $script:BundleDir $AddInBuildFolder
+            try {
+                Set-CheckStep 'addin-build' 'RUNNING' "tools\$AddInBuildScriptName"
+                $buildArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+                                    (Join-Path $PSScriptRoot $AddInBuildScriptName), '-OutDir', $addinFolder)
+                if (-not [string]::IsNullOrWhiteSpace($Python)) {
+                    $buildArguments += @('-Python', $Python)
+                }
+                $buildCode = Invoke-Interactive 'powershell.exe' $buildArguments
+                $built = @(Get-ChildItem -LiteralPath $addinFolder -Filter '*.xlam' -File -ErrorAction SilentlyContinue)
+                if ($buildCode -ne 0 -or $built.Count -ne 1) {
+                    throw "tools\$AddInBuildScriptName exited with code $buildCode; see $AddInBuildFolder\build.log."
+                }
+                $addinPath = $built[0].FullName
+                Set-CheckStep 'addin-build' 'PASS' ('{0} built and checked' -f $built[0].Name)
+            }
+            catch {
+                Register-StepError 'addin-build' $_
+            }
+
+            if ((Get-CheckStepStatus 'addin-build') -eq 'PASS') {
+                try {
+                    Set-CheckStep 'addin-actions' 'RUNNING' 'Each element hidden and shown; snapshot; SHOW ALL UI'
+                    $logPath = Join-Path $script:BundleDir 'addin-actions.log'
+                    Open-ExcelWorkbook $addinState $addinPath
+                    Wait-WorkbookMacros $addinState
+                    $blank = Invoke-Excel { $addinState.Excel.Workbooks.Add() }
+                    $unsettled = Wait-ActiveFrame @{ ProcessId = $addinState.ProcessId; Workbook = $blank
+                                                     Excel = $addinState.Excel }
+                    if ($unsettled) {
+                        Add-LogLine $logPath ('NOTE the active frame did not settle: ' + $unsettled)
+                    }
+                    $failed = @()
+                    # Application.Run takes the arguments one by one; the calls pass one or two.
+                    $run = { param([string]$Macro, [object[]]$Arguments)
+                        $name = $addinState.Qualified + $Macro
+                        if ($Arguments.Count -eq 1) {
+                            return [string](Invoke-Excel { $addinState.Excel.Run($name, $Arguments[0]) })
+                        }
+                        return [string](Invoke-Excel { $addinState.Excel.Run($name, $Arguments[0], $Arguments[1]) }) }
+                    foreach ($element in $AddInElements) {
+                        foreach ($visible in @($false, $true)) {
+                            $wanted = $(if ($visible) { 'VISIBLE' } else { 'HIDDEN' })
+                            $result = & $run $AddInSetMacro @($element, $visible)
+                            $read = & $run $AddInReadMacro @($element)
+                            $ok = ($result -eq '' -and $read -eq $wanted)
+                            Add-LogLine $logPath ('CHECK {0} {1}: {2}; read {3}{4}' -f $element, $wanted,
+                                $(if ($result) { $result } else { 'OK' }), $read, $(if ($ok) { '' } else { ' | FAIL' }))
+                            if (-not $ok) { $failed += "$element $wanted" }
+                        }
+                    }
+                    $snapshot = @(
+                        @($AddInActionMacro, @('btnCapture'), ''),
+                        @($AddInSetMacro, @('tglGridlines', $false), ''),
+                        @($AddInActionMacro, @('btnRestore'), ''),
+                        @($AddInReadMacro, @('tglGridlines'), 'VISIBLE'),
+                        @($AddInActionMacro, @('btnClear'), ''),
+                        @($AddInActionMacro, @('btnShowAll'), '')
+                    )
+                    foreach ($call in $snapshot) {
+                        $result = & $run $call[0] $call[1]
+                        $ok = ($result -eq $call[2])
+                        Add-LogLine $logPath ('CHECK {0} {1}: {2}{3}' -f $call[0], ($call[1] -join ' '),
+                            $(if ($result) { $result } else { 'OK' }), $(if ($ok) { '' } else { ' | FAIL' }))
+                        if (-not $ok) { $failed += ('{0} {1}' -f $call[0], ($call[1] -join ' ')) }
+                    }
+                    Release-Com $blank
+                    $actionsDetail = $(if ($failed.Count -eq 0) {
+                            '8 elements hidden, shown and read back; capture, restore, clear and SHOW ALL UI'
+                        } else { 'failed: ' + ($failed -join '; ') })
+                    $actionsStatus = $(if ($failed.Count -eq 0) { 'PASS' } else { 'FAIL' })
+                    Add-LogLine $logPath "RESULT: $actionsStatus | $actionsDetail"
+                    Set-CheckStep 'addin-actions' $actionsStatus $actionsDetail
+                }
+                catch {
+                    Register-StepError 'addin-actions' $_
+                }
+            }
+            else {
+                Skip-CheckStep @('addin-actions') 'the add-in was not built'
+            }
+            Complete-CloseStep 'close-addin' $addinState
+            Skip-CheckStep @('close-addin') 'no Excel instance was started'
         }
     }
 }
@@ -1216,6 +1324,7 @@ finally {
     # Never leave an Excel instance this script started running or modal.
     Complete-CloseStep 'close-development' $devState
     Complete-CloseStep 'close-demo' $demoState
+    Complete-CloseStep 'close-addin' $addinState
 }
 
 # ---------------------------------------------------------------------------

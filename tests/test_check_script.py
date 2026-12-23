@@ -159,6 +159,15 @@ class ContractTests(unittest.TestCase):
                 self.assertIn(f'"{caption}", DEMO_Btn_Macro("{script_value(variable)}"))', flat)
         self.assertIn("TitleBarVis = Demo_CheckBoxToUIVisibility(WS, CB_TITLEBAR,", demo)
 
+    def test_the_add_in_names_are_those_of_the_module_and_the_ribbon(self) -> None:
+        module = read(ROOT / "addin" / "M_EXCEL_UI_ADDIN.bas")
+        for name in ("AddInSetMacro", "AddInReadMacro", "AddInActionMacro"):
+            with self.subTest(name):
+                self.assertIn(f"Public Function {script_value(name)}(", module)
+        ribbon = (ROOT / "addin" / "customUI14.xml").read_text(encoding="utf-8")
+        self.assertEqual(script_list("AddInElements"), re.findall(r'<toggleButton id="(\w+)"', ribbon))
+        self.assertTrue((ROOT / "tools" / script_value("AddInBuildScriptName")).is_file())
+
     def test_every_shared_name_is_defined_by_the_certification_script(self) -> None:
         certify = read(CERTIFY)
         for name in script_list("SharedFunctions"):
@@ -596,7 +605,8 @@ class ScriptRunTests(unittest.TestCase):
             "FAIL Test_EXCEL_UI_RunAll", "FAIL Test_EXCEL_UI_RunRibbonSdiProbe", "FAIL close-development",
             "FAIL demo-build", "FAIL demo-open", "FAIL demo-compile",
             "FAIL demo-create-sheet-1", "FAIL demo-create-sheet-2", "FAIL demo-selector-checks",
-            "FAIL default-printer", "FAIL demo-titlebar", "FAIL close-demo"])
+            "FAIL default-printer", "FAIL demo-titlebar", "FAIL close-demo",
+            "FAIL addin-build", "FAIL addin-actions", "FAIL close-addin"])
         self.assertTrue(all(line.endswith("not run: the preflight failed") for line in summary[2:-1]))
         self.assertNotIn("[", "".join(summary[1:-1]))
         self.assertIn("RESULT: FAIL", completed.stdout)
@@ -632,7 +642,7 @@ class ScriptRunTests(unittest.TestCase):
                 self.assertIn("RESULT: FAIL | SMOKE", completed.stdout)
                 not_run = ["certification", "demo-build", "demo-open", "demo-compile",
                            "demo-create-sheet-1", "demo-create-sheet-2", "demo-selector-checks", "default-printer",
-                           "demo-titlebar", "close-demo"]
+                           "demo-titlebar", "close-demo", "addin-build", "addin-actions", "close-addin"]
                 self.assertEqual(summary[1], "Mode: smoke; not run: " + ", ".join(not_run))
                 steps = [line.split(":", 1)[0] for line in summary[2:-1]]
                 self.assertEqual(steps, [

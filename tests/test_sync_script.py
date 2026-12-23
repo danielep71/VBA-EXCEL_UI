@@ -71,7 +71,7 @@ class SyncScriptTests(unittest.TestCase):
                         documents: tuple[str, ...] = ()) -> Path:
         """A repository with the modules the configurations list, and ``extra`` unlisted ones."""
         repo = self.root / "repo"
-        for directory in ("src", "test", "demo", "tools"):
+        for directory in ("src", "test", "demo", "addin", "tools"):
             (repo / directory).mkdir(parents=True, exist_ok=True)
         for path in {p for paths in configurations.values() for p in paths} | set(extra):
             (repo / path).parent.mkdir(parents=True, exist_ok=True)
@@ -86,7 +86,8 @@ class SyncScriptTests(unittest.TestCase):
         production = ["src/M_A.bas", "src/M_B.bas"]
         return self.fake_repository({"production": production,
                                      "development": [*production, "test/M_T.bas"],
-                                     "demo": [*production, "demo/M_D.bas"]}, extra)
+                                     "demo": [*production, "demo/M_D.bas"],
+                                     "addin": [*production, "addin/M_X.bas"]}, extra)
 
     # Sheet snapshot -----------------------------------------------------------
 
@@ -108,7 +109,8 @@ class SyncScriptTests(unittest.TestCase):
         for answer, expected in (("1", "Production"), ("p", "Production"), (" PROD ", "Production"),
                                  ("production", "Production"), ("2", "Development"), ("D", "Development"),
                                  ("dev", "Development"), ("Development", "Development"), ("3", "Demo"),
-                                 ("DEMO", "Demo"), ("", None), ("y", None), ("4", None), ("pd", None),
+                                 ("DEMO", "Demo"), ("4", "AddIn"), ("a", "AddIn"), ("Add-In", "AddIn"),
+                                 ("", None), ("y", None), ("5", None), ("pd", None),
                                  ("demo x", None), ("m", None)):
             with self.subTest(answer=answer):
                 self.assertEqual(self.mode(answer), expected)
@@ -126,12 +128,15 @@ class SyncScriptTests(unittest.TestCase):
         production = self.manifest_sources(ROOT, "Production")
         development = self.manifest_sources(ROOT, "Development")
         demo = self.manifest_sources(ROOT, "Demo")
+        addin = self.manifest_sources(ROOT, "AddIn")
         self.assertEqual(set(production), tracked("src"))
         self.assertEqual(set(development), tracked("src") | tracked("test"))
         self.assertEqual(set(demo), tracked("src") | tracked("demo"))
+        self.assertEqual(set(addin), tracked("src") | tracked("addin"))
         # In the manifest's order, each module once.
         manifest = json.loads((TOOLS / "vba-projects.json").read_text(encoding="utf-8"))
-        for mode, files in (("production", production), ("development", development), ("demo", demo)):
+        for mode, files in (("production", production), ("development", development), ("demo", demo),
+                            ("addin", addin)):
             self.assertEqual(files, manifest["configurations"][mode]["modules"])
             self.assertEqual(len(files), len(set(files)))
 
