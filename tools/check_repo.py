@@ -622,10 +622,11 @@ BREAK_STATEMENT_RE = re.compile(r"(?:^(?:\d+\s+)?|\b(?:Then|Else)\s+)(Stop|Debug
 def check_break_statements() -> None:
     """Certification: a Stop or Debug.Assert halts the unattended run (#364).
 
-    Refuse Stop and Debug.Assert in the production modules (src/).
+    Refuse Stop and Debug.Assert in the production modules (src/) and in the
+    add-in (addin/), which runs unattended in its build and in the Excel checks.
     """
     from vba_analyze import logical_lines, statements
-    for rel in PRODUCTION_MODULES:
+    for rel in PRODUCTION_MODULES + ADDIN_MODULES:
         for n, raw in logical_lines(read(rel).decode('ascii')):
             for statement in statements(raw):
                 match = BREAK_STATEMENT_RE.search(code_only(statement).strip())

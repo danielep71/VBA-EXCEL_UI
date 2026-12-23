@@ -459,47 +459,50 @@ class VerifyPublished(ReleaseRepository):
         self.assertIn("asset VBA-EXCEL_UI-1.2.0.zip is missing", out)
         self.assertIn("asset extra.xlsm is neither listed in SHA256SUMS", out)
 
-    def add_workbook(self, data: bytes = b"workbook") -> str:
-        """Attach a workbook asset and return the SHA-256 of what was attached."""
-        url = "https://api.invalid/assets/VBA-EXCEL_UI-Demo-v1.2.0.xlsm"
+    WORKBOOK = "EXCEL_UI_DEMO_v1.2.0.xlsm"
+
+    def add_workbook(self, data: bytes = b"workbook") -> None:
+        """Attach a workbook asset to the release."""
+        url = f"https://api.invalid/assets/{self.WORKBOOK}"
         self.files[url] = data
-        self.release["assets"].append({"name": "VBA-EXCEL_UI-Demo-v1.2.0.xlsm",
-                                       "state": "uploaded", "url": url})
-        return hashlib.sha256(data).hexdigest()
+        self.release["assets"].append({"name": self.WORKBOOK, "state": "uploaded", "url": url})
+
+    def local_file(self, name: str, data: bytes = b"workbook") -> str:
+        """Write a local file to declare with --asset-file and return its path."""
+        path = Path(self.directory.name) / "local" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(data)
+        return str(path)
 
     def test_declared_matching_workbook_passes(self) -> None:
-        digest = self.add_workbook()
-        status, out = self.check("--asset", f"VBA-EXCEL_UI-Demo-v1.2.0.xlsm={digest.upper()}")
+        self.add_workbook()
+        status, out = self.check("--asset-file", self.local_file(self.WORKBOOK))
         self.assertEqual((status, out.splitlines()[-1]), (0, "RESULT: PASS"))
 
     def test_declared_workbook_with_wrong_hash_is_rejected(self) -> None:
         self.add_workbook()
-        status, out = self.check("--asset", f"VBA-EXCEL_UI-Demo-v1.2.0.xlsm={'0' * 64}")
+        local = self.local_file(self.WORKBOOK, b"another build")
+        status, out = self.check("--asset-file", local)
         self.assertEqual(status, 1)
-        self.assertIn("--asset expects " + "0" * 64, out)
+        self.assertIn("the declared file expects " + hashlib.sha256(b"another build").hexdigest(), out)
 
     def test_declared_workbook_missing_is_rejected(self) -> None:
-        status, out = self.check("--asset", f"VBA-EXCEL_UI-Demo-v1.2.0.xlsm={'0' * 64}")
+        status, out = self.check("--asset-file", self.local_file(self.WORKBOOK))
         self.assertEqual(status, 1)
-        self.assertIn("asset VBA-EXCEL_UI-Demo-v1.2.0.xlsm is missing", out)
+        self.assertIn(f"asset {self.WORKBOOK} is missing", out)
 
     def test_undeclared_workbook_is_rejected(self) -> None:
         self.add_workbook()
         status, out = self.check()
         self.assertEqual(status, 1)
-        self.assertIn("VBA-EXCEL_UI-Demo-v1.2.0.xlsm is neither listed in SHA256SUMS nor declared", out)
+        self.assertIn(f"{self.WORKBOOK} is neither listed in SHA256SUMS nor declared", out)
 
-    def test_malformed_or_clashing_declarations_are_usage_errors(self) -> None:
-        digest = "0" * 64
-        for args in (["--asset", "workbook.xlsm"], ["--asset", f"dir/workbook.xlsm={digest}"],
-                     ["--asset", f"SHA256SUMS={digest}"],
-                     ["--asset", f"VBA-EXCEL_UI-1.2.0.zip={digest}"],
-                     ["--asset", f"a.xlsm={digest}", "--asset", f"a.xlsm={digest}"]):
+    def test_clashing_declarations_are_usage_errors(self) -> None:
+        for args in (["--asset-file", self.local_file("SHA256SUMS")],
+                     ["--asset-file", self.local_file("VBA-EXCEL_UI-1.2.0.zip")],
+                     ["--asset-file", self.local_file("a.xlsm"), "--asset-file", self.local_file("a.xlsm")]):
             with self.subTest(args=args):
-                try:
-                    status, _ = self.check(*args)
-                except SystemExit as stop:  # argparse rejects a malformed value
-                    status = int(str(stop.code))
+                status, _ = self.check(*args)
                 self.assertEqual(status, 2)
 
     def check_draft(self, listed: list[dict[str, Any]]) -> tuple[int, str]:

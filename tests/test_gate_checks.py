@@ -245,6 +245,11 @@ class BreakStatements(GateTestCase):
         self.assertFails(f"{RUNTIME}:", "Stop halts Excel in break mode",
                          "Debug.Assert halts Excel in break mode")
 
+    def test_fails_on_stop_in_the_add_in(self) -> None:
+        addin = "addin/M_EXCEL_UI_ADDIN.bas"
+        self.repo.replace(addin, "\r\nEnd Sub\r\n", "\r\n        Stop\r\nEnd Sub\r\n", count=1)
+        self.assertFails(f"{addin}:", "Stop halts Excel in break mode")
+
     def test_fails_after_a_line_number(self) -> None:
         self.repo.replace(RUNTIME, "\r\nEnd Sub\r\n",
                           "\r\n10 Stop\r\n20 Debug.Assert False\r\nEnd Sub\r\n", count=1)

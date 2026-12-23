@@ -7,8 +7,8 @@ it, and write its SHA-256.
 For the commit checked out in this repository, without any prompt:
 
 1. preflight: reads the commit SHA and refuses a working tree with changes;
-   names the workbook EXCEL_UI_DEMO_vX.Y.Z.xlsm when a vX.Y.Z tag points at
-   the commit, otherwise EXCEL_UI_DEMO_<SHA12>.xlsm, which is not a release
+   names the workbook EXCEL_UI_DEMO_vX.Y.Z.xlsm when a vX.Y.Z tag, or a
+   pre-release tag such as vX.Y.Z-rc.1, points at the commit, otherwise EXCEL_UI_DEMO_<SHA12>.xlsm, which is not a release
    build; creates a new output folder next to the checkout; and stops when
    "Trust access to the VBA project object model" is off;
 2. sync: creates the workbook with tools\Sync-EXCEL_UI-VBA.ps1 -Mode Demo
@@ -82,7 +82,7 @@ $DemoLoggedMacro = 'Demo_Test_RunLogged'
 $DemoBuildMacro = 'Demo_CreateDemoSheet'
 $MsoFormControl = 8
 $XlCheckBox = 1
-$ReleaseTagPattern = '^v\d+\.\d+\.\d+$'
+$ReleaseTagPattern = '^v\d+\.\d+\.\d+(-[0-9A-Za-z.\-]+)?(\+[0-9A-Za-z.\-]+)?$'
 
 # What this script takes from tools\Certify-EXCEL_UI.ps1 and
 # tools\Check-EXCEL_UI.ps1, so that all three open, run and close Excel the
@@ -403,7 +403,7 @@ Write-Host "Workbook: $workbookName"
 Write-Host "SHA-256:  $($script:Record.sha256)"
 if ($tag) {
     Write-Host 'Declare it when you check the release (RELEASING.md):'
-    Write-Host ('  --asset {0}={1}' -f $workbookName, $script:Record.sha256)
+    Write-Host ('  --asset-file "{0}"' -f $workbookPath)
 }
 else {
     Write-Host 'No vX.Y.Z tag points at this commit, so this workbook is not a release asset.'

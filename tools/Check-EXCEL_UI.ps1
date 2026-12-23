@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-Run certification, the regression runners and the demo checks in Excel with
-one command, and write one result bundle with a summary.
+Run certification, the regression runners, the demo checks and the add-in
+checks in Excel with one command, and write one result bundle with a summary.
 
 .DESCRIPTION
 For the commit checked out in this repository:
@@ -98,7 +98,7 @@ WARN, not a FAIL. Default 10. It times demo steps only, so -Smoke refuses it.
 .PARAMETER Smoke
 Run the smoke check described above instead of the full run: build, compile
 and Test_EXCEL_UI_RunCore (or the runners -Runners names), without
-certification or the demo checks.
+certification, the demo checks or the add-in checks.
 
 .PARAMETER Python
 The Python 3.11+ executable that tools\Certify-EXCEL_UI.ps1 validates its
@@ -1219,7 +1219,8 @@ try {
             try {
                 Set-CheckStep 'addin-build' 'RUNNING' "tools\$AddInBuildScriptName"
                 $buildArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
-                                    (Join-Path $PSScriptRoot $AddInBuildScriptName), '-OutDir', $addinFolder)
+                                    (Join-Path $PSScriptRoot $AddInBuildScriptName), '-OutDir', $addinFolder,
+                                    '-RepoRoot', $script:RepoRoot)
                 if (-not [string]::IsNullOrWhiteSpace($Python)) {
                     $buildArguments += @('-Python', $Python)
                 }

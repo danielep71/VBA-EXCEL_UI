@@ -168,6 +168,12 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(script_list("AddInElements"), re.findall(r'<toggleButton id="(\w+)"', ribbon))
         self.assertTrue((ROOT / "tools" / script_value("AddInBuildScriptName")).is_file())
 
+    def test_the_add_in_is_built_from_the_checked_tree(self) -> None:
+        # Certification and the demo build use -RepoRoot; the add-in build must too.
+        script = SCRIPT.read_text(encoding="utf-8")
+        start = script.index("Set-CheckStep 'addin-build'")
+        self.assertIn("'-RepoRoot', $script:RepoRoot", script[start:script.index("Invoke-Interactive", start)])
+
     def test_every_shared_name_is_defined_by_the_certification_script(self) -> None:
         certify = read(CERTIFY)
         for name in script_list("SharedFunctions"):

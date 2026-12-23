@@ -40,6 +40,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree
 
+from vba_lex import LexicalError, split_code_comment
+
 ROOT = Path(__file__).resolve().parents[1]
 RIBBON = ROOT / "addin" / "customUI14.xml"
 MODULE = ROOT / "addin" / "M_EXCEL_UI_ADDIN.bas"
@@ -118,10 +120,22 @@ def parse_ribbon(xml: bytes) -> ElementTree.Element:
     return root
 
 
+def without_comments(source: str) -> str:
+    """The module source with its comments removed, string literals kept."""
+    kept = []
+    for line in source.splitlines():
+        try:
+            kept.append(split_code_comment(line)[0])
+        except LexicalError:
+            kept.append(line)
+    return "\n".join(kept)
+
+
 def check(xml: bytes, source: str) -> list[str]:
     """The problems of the Ribbon against the module source; empty when there is none."""
     root = parse_ribbon(xml)
     declared = procedures(source)
+    code = without_comments(source)
     problems: list[str] = []
     seen_ids: set[str] = set()
     for element in root.iter():
@@ -146,7 +160,7 @@ def check(xml: bytes, source: str) -> list[str]:
             elif procedure.parameters != expected:
                 wanted = ", ".join(f"{p} {t}" for p, t in expected)
                 problems.append(f"{where}: {procedure.name} must take ({wanted})")
-        if callbacks and control_id is not None and f'"{control_id}"' not in source:
+        if callbacks and control_id is not None and f'"{control_id}"' not in code:
             problems.append(f"<{tag} id={control_id}>: the module never names this id")
     for key in sorted(OPEN_HANDLERS & set(declared)):
         problems.append(f"the module declares {declared[key].name}, which Excel runs when the add-in opens")
