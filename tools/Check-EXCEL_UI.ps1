@@ -48,17 +48,14 @@ bundle has no certification folder, so it is never certification evidence.
 A step that fails does not stop the steps that do not depend on it. The
 script writes summary.txt, with one line per step and a final RESULT line,
 and session.json, and prints the summary at the end. RESULT is PASS when every
-step passed, warned or was recorded as INFO; FAIL when a step failed; and
-INCOMPLETE when no step failed but a step is SKIP, so that part of what it
-checks did not run.
+step passed, warned or was recorded as INFO, and FAIL otherwise.
 
 Functions and settings it shares with tools\Certify-EXCEL_UI.ps1 are read
 from that script's syntax tree, without running its body, so both scripts
 open, run and close Excel the same way.
 
 Exit codes: 0 every step passed, warned or was recorded as INFO; 1 a step
-failed or the run stopped on an error; 2 the operator cancelled it; 3 no step
-failed but a step was SKIP (RESULT: INCOMPLETE).
+failed or the run stopped on an error; 2 the operator cancelled it.
 
 Unattended: with -Unattended the whole run needs no key press and no click,
 from the start to the final RESULT line. The switch goes to
@@ -400,8 +397,7 @@ function Format-Seconds([double]$Seconds) {
 
 function Get-RunResult {
     # PASS when every step passed, warned or was recorded as INFO. A step
-    # still NOT_RUN counts as a failure unless the run was cancelled. A step
-    # that is SKIP is not a pass: with no failure, the run is INCOMPLETE.
+    # still NOT_RUN counts as a failure unless the run was cancelled.
     param(
         [Parameter(Mandatory = $true)]$Steps,
         [bool]$Cancelled
@@ -409,13 +405,9 @@ function Get-RunResult {
     if ($Cancelled) {
         return [pscustomobject]@{ Result = 'FAIL'; ExitCode = 2 }
     }
-    $failed = @($Steps | Where-Object { @('PASS', 'WARN', 'INFO', 'SKIP') -notcontains $_.status })
+    $failed = @($Steps | Where-Object { @('PASS', 'WARN', 'INFO') -notcontains $_.status })
     if ($failed.Count -gt 0) {
         return [pscustomobject]@{ Result = 'FAIL'; ExitCode = 1 }
-    }
-    $skipped = @($Steps | Where-Object { $_.status -eq 'SKIP' })
-    if ($skipped.Count -gt 0) {
-        return [pscustomobject]@{ Result = 'INCOMPLETE'; ExitCode = 3 }
     }
     return [pscustomobject]@{ Result = 'PASS'; ExitCode = 0 }
 }

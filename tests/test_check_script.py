@@ -515,27 +515,6 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(result["incomplete"], {"status": "FAIL", "passed": False})
         self.assertEqual(result["verdicts"], [True, True, False, False, False])
 
-    def test_a_skipped_step_makes_the_run_incomplete_not_passed(self) -> None:
-        result = self.run_body(
-            "function S([string]$n, [string]$s, [string]$d = '', [string]$l = '') { "
-            "[ordered]@{ name = $n; status = $s; detail = $d; log = $l } }\n"
-            "$ok = @((S 'a' 'PASS'), (S 'b' 'WARN'), (S 'c' 'INFO'))\n"
-            "$skipped = $ok + @(S 'demo-selector-checks' 'SKIP' 'not run: the demo workbook did not compile' "
-            "'demo-selector-checks.log')\n"
-            "$summary = Format-Summary -Commit ('0' * 40) -HostLine '' -Steps $skipped "
-            "-Result (Get-RunResult -Steps $skipped -Cancelled $false).Result\n"
-            "@{ skipped = (Get-RunResult -Steps $skipped -Cancelled $false); "
-            "failed = (Get-RunResult -Steps ($skipped + @(S 'd' 'FAIL')) -Cancelled $false); "
-            "notRun = (Get-RunResult -Steps ($skipped + @(S 'e' 'NOT_RUN')) -Cancelled $false); "
-            "cancelled = (Get-RunResult -Steps $skipped -Cancelled $true); summary = @($summary) }" + WRITE)
-        self.assertEqual(result["skipped"], {"Result": "INCOMPLETE", "ExitCode": 3})
-        self.assertEqual(result["failed"], {"Result": "FAIL", "ExitCode": 1})
-        self.assertEqual(result["notRun"], {"Result": "FAIL", "ExitCode": 1})
-        self.assertEqual(result["cancelled"], {"Result": "FAIL", "ExitCode": 2})
-        self.assertEqual(result["summary"][-2:], [
-            "SKIP demo-selector-checks: not run: the demo workbook did not compile [demo-selector-checks.log]",
-            "RESULT: INCOMPLETE"])
-
     def test_results_timings_and_the_summary(self) -> None:
         result = self.run_body(
             "function S([string]$n, [string]$s, [string]$d = '', [string]$l = '') { "

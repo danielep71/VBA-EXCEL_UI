@@ -142,8 +142,9 @@ entries use the first six.
   the label catalogue table, and the formatter check and its self-test. Every
   remaining check names its reason ([#333](https://github.com/danielep71/VBA-EXCEL_UI/issues/333)).
 - The demo cleanup harness `M_DEMO_CLEANUP_TESTS`, its source fixtures
-  `tools/demo_cleanup_fixtures.py` and the `demo-cleanup-checks` step of
-  `tools/Check-EXCEL_UI.ps1`. `M_DEMO_TESTS` keeps the selector checks and the
+  `tools/demo_cleanup_fixtures.py`, the `demo-cleanup-checks` step of
+  `tools/Check-EXCEL_UI.ps1` and its `INCOMPLETE` result (exit code 3).
+  `M_DEMO_TESTS` keeps the selector checks and the
   scripted entry points ([#330](https://github.com/danielep71/VBA-EXCEL_UI/issues/330)).
 
 ---
