@@ -170,7 +170,7 @@ try {
     Write-Host "Workbook: $workbookFullPath"
     Write-Host "SHA-256:  $workbookHash"
     Write-Host "Exported: $count component(s) to $outFullPath, with $ExportManifestName"
-    Write-Host "Next:     python tools/compare_vba_export.py --export `"$outFullPath`" --mode production|development|demo --workbook `"$workbookFullPath`""
+    Write-Host "Next:     python tools/compare_vba_export.py --export `"$outFullPath`" --mode production|development|demo|addin --workbook `"$workbookFullPath`""
 }
 catch {
     Write-Error $_ -ErrorAction Continue
