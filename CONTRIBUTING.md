@@ -159,7 +159,8 @@ rulesets and the repository settings.
 ## Documentation and the changelog
 
 - Document behaviour in `README.md`, `INSTALLATION.md` or `docs/`, never only
-  on the Wiki. The Wiki is one `Home` page that links to those files.
+  on the Wiki. The Wiki is a user guide that links to those files, and I
+  review it for each release ([RELEASING.md](RELEASING.md)).
 - Add an entry under `[Unreleased]` in `CHANGELOG.md` for every material
   change: one or two sentences under Added, Changed, Deprecated, Removed, Fixed
   or Security, with the issue link.
