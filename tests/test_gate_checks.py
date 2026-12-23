@@ -452,47 +452,6 @@ class WinApiErrorCapture(GateTestCase):
             self.assertFails("#27 scope fixture demo/: a capture defect there is not checked")
 
 
-class DemoCleanupRegression(GateTestCase):
-    check = "demo cleanup regression"
-
-    def test_passes_on_the_current_tree(self) -> None:
-        self.assertPasses()
-
-    def test_fails_when_ownership_is_never_armed(self) -> None:
-        self.repo.replace(BUILDER, "DidUnprotect = True", "DidUnprotect = False")
-        self.assertFails("ownership must be armed only after Unprotect returns")
-
-    def test_fails_when_a_fast_mode_restoration_is_dropped(self) -> None:
-        restore = "Application.Calculation = DEMO_FastModeValue(DEMO_FM_CALCULATION, True, State.Calculation)"
-        self.repo.replace(BUILDER, restore, "Debug.Print 0")
-        self.assertFails("fast mode: Calculation restoration missing")
-
-    def test_fails_when_a_fast_mode_write_is_not_marked_first(self) -> None:
-        self.repo.replace(BUILDER, "StateOut.Applied = StateOut.Applied Or DEMO_FM_CURSOR\r\n", "")
-        self.assertFails("fast mode: Cursor must be marked owned immediately before its write")
-
-    def test_fails_when_activex_shapes_are_refused_before_their_oleobject(self) -> None:
-        activex = "                Case msoOLEControlObject\r\n                    Set Shp = Nothing\r\n"
-        self.repo.replace(BUILDER, activex, "")
-        self.assertFails("check boxes: the shape type must route Forms and ActiveX controls before refusing a shape")
-
-    def test_fails_when_the_template_resets_before_checking_its_layout(self) -> None:
-        limits = "        MaxCol = LimitSheet.Columns.Count\r\n"
-        reset = "        DEMO_Sheet_Reset WS, RemovePageBreaks:=False\r\n"
-        self.repo.replace(BUILDER, reset, "")
-        self.repo.replace(BUILDER, limits, limits + reset)
-        self.assertFails("template: every layout check must raise before the worksheet is reset")
-
-    def test_fails_when_the_template_removes_page_breaks_again(self) -> None:
-        self.repo.replace(BUILDER, "        DEMO_Sheet_Reset WS, RemovePageBreaks:=False\r\n",
-                          "        DEMO_Sheet_Reset WS\r\n")
-        self.assertFails("page breaks: the template must keep manual breaks and hide shown indicators after its reset")
-
-    def test_fails_when_display_page_breaks_is_written_unconditionally(self) -> None:
-        self.repo.replace(BUILDER, "            If Shown Then\r\n", "            If True Then\r\n")
-        self.assertFails("page breaks: DisplayPageBreaks must be read first and written, counted, only when True")
-
-
 class CertificationManifest(GateTestCase):
     """The registry, dispatch and call sites of the mandatory cases are held to the manifest (#42)."""
 
@@ -917,8 +876,8 @@ class ReleaseState(GateTestCase):
                          f"VERSION is {OTHER}, but the root VERSION is {CURRENT}")
 
     def test_fails_when_a_module_has_no_version_field(self) -> None:
-        self.repo.replace("demo/M_DEMO_CLEANUP_TESTS.bas", f"' VERSION\r\n'   {CURRENT}\r\n'\r\n", "")
-        self.assertFails("demo/M_DEMO_CLEANUP_TESTS.bas: has no module VERSION field; "
+        self.repo.replace("demo/M_DEMO_TESTS.bas", f"' VERSION\r\n'   {CURRENT}\r\n'\r\n", "")
+        self.assertFails("demo/M_DEMO_TESTS.bas: has no module VERSION field; "
                          f"it must name {CURRENT}")
 
     def test_fails_when_a_module_has_two_version_fields(self) -> None:

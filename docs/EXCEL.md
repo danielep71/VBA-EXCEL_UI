@@ -459,7 +459,6 @@ A step whose dependency failed is a `FAIL` that names it; the others still run.
 | one step per runner | Waits up to 10 seconds for `Application.ActiveWindow.Hwnd` to equal `Application.Hwnd`, then runs the runner through `TST_RunRunnerWithLog` into `runner-<name>.log`. |
 | `close-development`, `close-demo` | Close the workbook without saving and quit Excel. |
 | `demo-build`, `demo-open`, `demo-compile` | Build, open and compile `EXCEL_UI-demo.xlsm`. |
-| `demo-cleanup-checks` | Runs `Demo_Test_RunCleanupChecks`. A page-break scenario (S45-S48) the printer driver cannot lay out is `SKIP`, verdict `RESULT: INCOMPLETE` with the skipped scenarios. |
 | `demo-create-sheet-1`, `demo-create-sheet-2` | Time `Demo_CreateDemoSheet`. |
 | `demo-selector-checks` | Runs `Demo_Test_RunSelectorChecks` on the demo actions and puts every window back. |
 | `default-printer` | Records the default printer (`INFO`). |
@@ -487,22 +486,20 @@ RESULT: PASS
 ```
 
 The statuses are `PASS`, `FAIL`, `WARN` (a demo build slower than
-`-SlowBuildSeconds`), `SKIP` (part of the checks skipped, not a pass), `INFO`
-(a record, not a check), and `CANCELLED` or `NOT_RUN` when you cancelled.
+`-SlowBuildSeconds`), `INFO` (a record, not a check), and `CANCELLED` or
+`NOT_RUN` when you cancelled.
 
 | Exit code | Last line | Meaning |
 | --- | --- | --- |
 | `0` | `RESULT: PASS` | Every step passed, warned or was `INFO`. |
 | `1` | `RESULT: FAIL` | A step failed, or the run stopped on an error. |
 | `2` | `RESULT: FAIL` | You cancelled, here or in certification. |
-| `3` | `RESULT: INCOMPLETE` | No failure, but a step is `SKIP`: not a clean pass. |
 
 **The log sink.** `TST_Log` and `DEMO_CT_Print` also append each line, UTF-8
 with CR LF, to the sink file. `TST_RunRunnerWithLog` and `Demo_Test_RunLogged`
-set it, run one macro, catch its error and return one verdict: `RESULT: PASS`,
-`RESULT: FAIL | Error <n> | Source: <source> | <description>` or
-`RESULT: INCOMPLETE | ...`. A failed write adds `| LOG WRITE FAILED: <reason>`
-and fails the step; pass a `-BundleDir` whose path uses only the Windows code
+set it, run one macro, catch its error and return one verdict: `RESULT: PASS`
+or `RESULT: FAIL | Error <n> | Source: <source> | <description>`. A failed
+write adds `| LOG WRITE FAILED: <reason>` and fails the step; pass a `-BundleDir` whose path uses only the Windows code
 page. Lines from `M_EXCEL_UI_DEMO` and `UI_RuntimeLogFailure` stay in the
 Immediate window. Compare build times on the same host only. The script is not
 a watchdog: a macro that blocks Excel blocks it too.

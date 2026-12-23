@@ -23,7 +23,7 @@ LAUNCHER = ROOT / "tools" / "Build-EXCEL_UI-Demo.cmd"
 CERTIFY = ROOT / "tools" / "Certify-EXCEL_UI.ps1"
 CHECK = ROOT / "tools" / "Check-EXCEL_UI.ps1"
 DEMO = ROOT / "demo" / "M_EXCEL_UI_DEMO.bas"
-DEMO_TESTS = ROOT / "demo" / "M_DEMO_CLEANUP_TESTS.bas"
+DEMO_TESTS = ROOT / "demo" / "M_DEMO_TESTS.bas"
 PWSH = shutil.which("pwsh")
 
 

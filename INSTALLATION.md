@@ -109,7 +109,7 @@ production import order. Neither is part of the normal runtime.
 |---:|---|---|---|
 | 5 | `demo/M_EXCEL_UI_DEMO.bas` | `M_EXCEL_UI_DEMO` | Demonstration actions |
 | 6 | `demo/M_DEMO_BUILDER.bas` | `M_DEMO_BUILDER` | Demo worksheet construction |
-| 7 | `demo/M_DEMO_CLEANUP_TESTS.bas` | `M_DEMO_CLEANUP_TESTS` | Excel harness for demo sheet reset and template cleanup |
+| 7 | `demo/M_DEMO_TESTS.bas` | `M_DEMO_TESTS` | Demo smoke test and the entry points the Excel scripts run |
 
 <!-- /generated:modules:demo -->
 

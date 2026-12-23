@@ -89,8 +89,7 @@ class DiscoverModules(unittest.TestCase):
                               "test/M_EXCEL_UI_TEST_HARNESS.bas", "test/M_EXCEL_UI_TEST_RUNTIME.bas",
                               "test/M_EXCEL_UI_TEST_SNAPSHOT.bas", "test/M_EXCEL_UI_TEST_TITLEBAR.bas"])
             self.assertEqual(check_repo.DEMO_MODULES,
-                             ["demo/M_DEMO_BUILDER.bas", "demo/M_DEMO_CLEANUP_TESTS.bas",
-                              "demo/M_EXCEL_UI_DEMO.bas"])
+                             ["demo/M_DEMO_BUILDER.bas", "demo/M_DEMO_TESTS.bas", "demo/M_EXCEL_UI_DEMO.bas"])
 
 
 class ExtraModuleReachesEveryModuleCheck(unittest.TestCase):

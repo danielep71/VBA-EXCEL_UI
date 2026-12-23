@@ -1010,7 +1010,7 @@ Public Function UI_TryGetTitleBarVisible( _
 '
 ' CALLED FROM
 '   M_EXCEL_UI_TEST_TITLEBAR.TST_Case_TitleBarVisibilityRequiresCompleteCaption
-'   and M_DEMO_CLEANUP_TESTS.Demo_Test_TitleBarState. No production procedure
+'   and M_DEMO_TESTS.Demo_Test_TitleBarState. No production procedure
 '   calls it.
 '
 ' UPDATED

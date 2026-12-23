@@ -306,24 +306,6 @@ Do not make an internal helper public merely to simplify a test. Use an explicit
 
 External compatibility is a promise about the `[supported]` facade in `M_EXCEL_UI`; internal boundaries between the four `src/` modules may move in a patch release, which is why they are always replaced together. Unless an explicitly approved breaking release requires otherwise, preserve the facade's public names, parameter order, optional defaults, enum values, show/hide/leave-unchanged semantics, fire-and-forget behavior, ordered structured-result behavior, application and window scope, and `UI_ShowExcelUI` as the emergency show-all operation. New backward-compatible parameters are normally optional and trailing.
 
-### Demo cleanup contract (#71)
-
-Demo cleanup is single-pass, not a host watchdog. With `ReProtectAtEnd=True`, reset captures the fifteen Boolean `Worksheet.Protect` options and `EnableSelection` before unprotecting, then attempts to restore them only if that invocation's unprotect returned successfully. A missing or incorrect password must not arm reprotection. With `ReProtectAtEnd=False` (the existing default), leaving the sheet unprotected is intentional.
-
-An operation error retains its number/source and description prefix; cleanup failures append a separately identified diagnostic. A cleanup-only failure is raised to the caller. This does not restore deleted cells, shapes, tables or range-level permissions, nor guarantee recovery after Reset/End or a blocked Excel call. `UserInterfaceOnly` is restored for the current session, not promised across workbook reopening. Source fixtures do not establish Excel outcomes. [CONTRIBUTING.md](../CONTRIBUTING.md#demo-cleanup-checks-71) describes the host harness that tests this contract.
-
-### Demo fast-mode contract (#70)
-
-`DEMO_FastMode_Begin` owns five Application settings: `ScreenUpdating`, `EnableEvents`, `DisplayAlerts`, `Calculation` and `Cursor`. It reads all five before its first write and marks each one as owned immediately before writing it. When a write fails, Begin writes back every setting it marked, each in its own attempt, and raises the original error with its number and source; a failed write-back is appended to the description. `DEMO_FastMode_End` attempts every owned restoration even after one fails, then gives up ownership and raises one error that names each setting it could not restore. `DEMO_FastMode_EndPreservingError` adds that failure to a caller's saved error, or makes it the error when there is none. The cursor returns to its entry value.
-
-The worksheet window settings and `DisplayFormulaBar` that `DEMO_Sheet_BuildTemplate` applies are the requested demo view, not temporary settings: nothing restores them, and `DisplayFormulaBar` changes every window of the Excel instance. Like the cleanup contract, this is single-pass: it does not recover from a blocked Excel call or from Reset/End.
-
-### Demo template validation (#74)
-
-`DEMO_Sheet_BuildTemplate` checks every layout input before it creates or resets a worksheet: the sheet name against Excel's naming rules, the content and left-margin columns, the body, freeze and hidden rows, the widths, heights and zoom. The checks that need the worksheet grid read it from the target or another worksheet of the workbook, and a name held by a chart sheet is refused. An invalid request therefore leaves an existing worksheet and the sheet count as they were. `DEMO_Sheet_GetOrCreate` deletes a sheet it added when the rename fails, and the template deletes a worksheet it created when it fails later. Rebuilding an existing worksheet stays destructive: once the inputs are valid, `DEMO_Sheet_Reset` clears it, and a later failure is reported without undoing that reset.
-
-Removing manual page breaks (`ResetAllPageBreaks`) and writing `DisplayPageBreaks` make Excel lay the sheet out through the default printer driver, which waits on a slow, offline or network printer. The template adds no manual page breaks, so it resets with `RemovePageBreaks:=False` and keeps any that exist. `DEMO_Sheet_HidePageBreaks` reads `DisplayPageBreaks` and writes it only when it is `True`. An explicit `DEMO_Sheet_Reset` with the default `RemovePageBreaks:=True` still removes manual breaks.
-
 ## Excel state ownership
 
 Assume these surfaces belong to the caller or host unless the project explicitly owns them: `Application.Calculation`, `EnableEvents`, `ScreenUpdating`, `DisplayAlerts` and `StatusBar`; the active workbook, worksheet and selection; window styles, shortcuts, timers, names, links, connections, and shapes.

@@ -11,7 +11,7 @@ VBA-EXCEL_UI/
 ├─ .github/
 ├─ demo/
 │  ├─ M_DEMO_BUILDER.bas
-│  ├─ M_DEMO_CLEANUP_TESTS.bas
+│  ├─ M_DEMO_TESTS.bas
 │  └─ M_EXCEL_UI_DEMO.bas
 ├─ docs/
 │  ├─ ARCHITECTURE.md

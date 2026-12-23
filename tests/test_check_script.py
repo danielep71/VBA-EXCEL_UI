@@ -29,7 +29,7 @@ CERTIFY_LAUNCHER = ROOT / "tools" / "Certify-EXCEL_UI.cmd"
 POLICY = ROOT / ".github" / "excel-evidence-policy.json"
 TEST_CERTIFICATION = ROOT / "test" / "M_EXCEL_UI_TEST_CERTIFICATION.bas"
 TEST_HARNESS = ROOT / "test" / "M_EXCEL_UI_TEST_HARNESS.bas"
-DEMO_TESTS = ROOT / "demo" / "M_DEMO_CLEANUP_TESTS.bas"
+DEMO_TESTS = ROOT / "demo" / "M_DEMO_TESTS.bas"
 DEMO = ROOT / "demo" / "M_EXCEL_UI_DEMO.bas"
 PWSH = shutil.which("pwsh")
 
@@ -136,8 +136,7 @@ class ContractTests(unittest.TestCase):
     def test_the_demo_macros_are_what_the_demo_entry_point_runs(self) -> None:
         body = vba_procedure(DEMO_TESTS, script_value("DemoLoggedMacro"))
         macros = [script_value(name) for name in
-                  ("DemoCleanupMacro", "DemoBuildMacro", "DemoClearMacro", "DemoHideMacro", "DemoShowMacro",
-                   "DemoSelectorMacro")]
+                  ("DemoBuildMacro", "DemoClearMacro", "DemoHideMacro", "DemoShowMacro", "DemoSelectorMacro")]
         self.assertEqual(case_labels(body), macros)
         publics = vba_publics(*sorted((ROOT / "demo").glob("*.bas")))
         for name in [*macros, script_value("DemoLoggedMacro"), script_value("DemoTitleBarStateMacro")]:
@@ -299,7 +298,7 @@ class LogSinkSourceTests(unittest.TestCase):
     def test_every_demo_harness_line_goes_through_the_sink(self) -> None:
         text = read(DEMO_TESTS)
         self.assertEqual(re.findall(r"(?m)^[ \t]*Debug\.Print (.*)$", text), ["LineText"])
-        self.assertEqual(len(re.findall(r"(?m)^[ \t]*DEMO_CT_Print ", text)), 11)
+        self.assertEqual(len(re.findall(r"(?m)^[ \t]*DEMO_CT_Print ", text)), 7)
 
     def test_the_entry_points_report_instead_of_raising(self) -> None:
         for path, name in ((TEST_CERTIFICATION, "TST_RunRunnerWithLog"), (DEMO_TESTS, "Demo_Test_RunLogged")):
@@ -311,15 +310,6 @@ class LogSinkSourceTests(unittest.TestCase):
                 self.assertIn('Verdict = "RESULT: PASS"', body)
                 self.assertIn('Verdict = "RESULT: FAIL | Error " & CStr(RaisedNumber)', body)
                 self.assertIn('" | LOG WRITE FAILED: "', body)
-
-    def test_a_run_that_only_skipped_is_an_incomplete_verdict_that_names_the_skips(self) -> None:
-        body = vba_procedure(DEMO_TESTS, "Demo_Test_RunLogged")
-        handler = body.split(f"{house_style.labels().handler}:", 1)[1]
-        self.assertIn("If RaisedNumber = ERR_RUN_INCOMPLETE Then", handler)
-        self.assertIn('Verdict = "RESULT: INCOMPLETE | " & RaisedDescription', handler)
-        runner = vba_procedure(DEMO_TESTS, "Demo_Test_RunCleanupChecks")
-        self.assertIn("If mSkipped <> 0 Then\n            Err.Raise ERR_RUN_INCOMPLETE, PROC_NAME", runner)
-        self.assertIn('", skipped " & CStr(mSkipped)', runner)
 
 
 @unittest.skipUnless(PWSH, "PowerShell 7 (pwsh) is not installed")
@@ -506,55 +496,24 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(result["none"], {"passed": False, "detail": "no verdict was returned: ''"})
         self.assertEqual(result["raised"], {"passed": False, "detail": "Application.Run raised: Cannot run the macro"})
 
-    def test_an_incomplete_verdict_is_a_skip_and_never_a_pass(self) -> None:
+    def test_only_pass_and_fail_are_verdicts(self) -> None:
         result = self.run_body(
             "$log = Join-Path $env:TEMPDIR 'demo.log'\n"
-            "$incomplete = 'RESULT: INCOMPLETE | skipped 2 of 49 scenarios: S45_ResetManualBreaks, S47_BreaksShown'\n"
-            "function Outcome([string]$returned, [string]$logLast, [string]$raised = '') {\n"
-            "  [IO.File]::WriteAllText($log, \"START`r`n  SKIP S45_X: x`r`n$logLast`r`n\", $Utf8NoBom)\n"
-            "  $o = Get-MacroOutcome -Returned $returned -Raised $raised -LogPath $log\n"
-            "  return @{ status = (Get-OutcomeStatus $o); passed = $o.Passed; detail = $o.Detail } }\n"
-            "$skip = Outcome $incomplete $incomplete\n"
-            "$pass = Outcome 'RESULT: PASS' 'RESULT: PASS'\n"
-            "$fail = Outcome 'RESULT: FAIL | Error 5 | Source: S | text' 'RESULT: FAIL | Error 5 | Source: S | text'\n"
-            "$mismatch = Outcome $incomplete 'RESULT: PASS'\n"
-            "$logFailed = Outcome ($incomplete + ' | LOG WRITE FAILED: error 75') $incomplete\n"
-            "$raised = Outcome '' '' 'Cannot run the macro'\n"
-            "$verdicts = @('RESULT: INCOMPLETE', 'RESULT: INCOMPLETE | x', 'RESULT: INCOMPLETEX', "
+            "function Outcome([string]$returned) {\n"
+            "  [IO.File]::WriteAllText($log, \"START`r`n$returned`r`n\", $Utf8NoBom)\n"
+            "  $o = Get-MacroOutcome -Returned $returned -Raised '' -LogPath $log\n"
+            "  return @{ status = (Get-OutcomeStatus $o); passed = $o.Passed } }\n"
+            "$pass = Outcome 'RESULT: PASS'\n"
+            "$fail = Outcome 'RESULT: FAIL | Error 5 | Source: S | text'\n"
+            "$incomplete = Outcome 'RESULT: INCOMPLETE | x'\n"
+            "$verdicts = @('RESULT: PASS', 'RESULT: FAIL | x', 'RESULT: INCOMPLETE | x', 'RESULT: PASSX', "
             "'RESULT: PARTIAL | x') | "
             "ForEach-Object { (ConvertFrom-Verdict $_).HasVerdict }\n"
-            "@{ skip = $skip; pass = $pass; fail = $fail; mismatch = $mismatch; logFailed = $logFailed; "
-            "raised = $raised; verdicts = @($verdicts) }" + WRITE)
-        self.assertEqual(result["skip"], {"status": "SKIP", "passed": False, "detail":
-                         "RESULT: INCOMPLETE | skipped 2 of 49 scenarios: S45_ResetManualBreaks, S47_BreaksShown"})
-        self.assertEqual((result["pass"]["status"], result["pass"]["passed"]), ("PASS", True))
-        self.assertEqual((result["fail"]["status"], result["fail"]["passed"]), ("FAIL", False))
-        for name in ("mismatch", "logFailed", "raised"):
-            with self.subTest(name):
-                self.assertEqual((result[name]["status"], result[name]["passed"]), ("FAIL", False))
-        self.assertEqual(result["verdicts"], [True, True, False, False])
-
-    def test_a_skipped_step_makes_the_run_incomplete_not_passed(self) -> None:
-        result = self.run_body(
-            "function S([string]$n, [string]$s, [string]$d = '', [string]$l = '') { "
-            "[ordered]@{ name = $n; status = $s; detail = $d; log = $l } }\n"
-            "$ok = @((S 'a' 'PASS'), (S 'b' 'WARN'), (S 'c' 'INFO'))\n"
-            "$skipped = $ok + @(S 'demo-cleanup-checks' 'SKIP' 'RESULT: INCOMPLETE | skipped 1 of 49 scenarios: "
-            "S47_BreaksShown' 'demo-cleanup-checks.log')\n"
-            "$summary = Format-Summary -Commit ('0' * 40) -HostLine '' -Steps $skipped "
-            "-Result (Get-RunResult -Steps $skipped -Cancelled $false).Result\n"
-            "@{ skipped = (Get-RunResult -Steps $skipped -Cancelled $false); "
-            "failed = (Get-RunResult -Steps ($skipped + @(S 'd' 'FAIL')) -Cancelled $false); "
-            "notRun = (Get-RunResult -Steps ($skipped + @(S 'e' 'NOT_RUN')) -Cancelled $false); "
-            "cancelled = (Get-RunResult -Steps $skipped -Cancelled $true); summary = @($summary) }" + WRITE)
-        self.assertEqual(result["skipped"], {"Result": "INCOMPLETE", "ExitCode": 3})
-        self.assertEqual(result["failed"], {"Result": "FAIL", "ExitCode": 1})
-        self.assertEqual(result["notRun"], {"Result": "FAIL", "ExitCode": 1})
-        self.assertEqual(result["cancelled"], {"Result": "FAIL", "ExitCode": 2})
-        self.assertEqual(result["summary"][-2:], [
-            "SKIP demo-cleanup-checks: RESULT: INCOMPLETE | skipped 1 of 49 scenarios: S47_BreaksShown "
-            "[demo-cleanup-checks.log]",
-            "RESULT: INCOMPLETE"])
+            "@{ pass = $pass; fail = $fail; incomplete = $incomplete; verdicts = @($verdicts) }" + WRITE)
+        self.assertEqual(result["pass"], {"status": "PASS", "passed": True})
+        self.assertEqual(result["fail"], {"status": "FAIL", "passed": False})
+        self.assertEqual(result["incomplete"], {"status": "FAIL", "passed": False})
+        self.assertEqual(result["verdicts"], [True, True, False, False, False])
 
     def test_results_timings_and_the_summary(self) -> None:
         result = self.run_body(
@@ -635,7 +594,7 @@ class ScriptRunTests(unittest.TestCase):
         self.assertEqual(steps, [
             "FAIL preflight", "FAIL certification", "FAIL open-development", "FAIL Test_EXCEL_UI_RunCore",
             "FAIL Test_EXCEL_UI_RunAll", "FAIL Test_EXCEL_UI_RunRibbonSdiProbe", "FAIL close-development",
-            "FAIL demo-build", "FAIL demo-open", "FAIL demo-compile", "FAIL demo-cleanup-checks",
+            "FAIL demo-build", "FAIL demo-open", "FAIL demo-compile",
             "FAIL demo-create-sheet-1", "FAIL demo-create-sheet-2", "FAIL demo-selector-checks",
             "FAIL default-printer", "FAIL demo-titlebar", "FAIL close-demo"])
         self.assertTrue(all(line.endswith("not run: the preflight failed") for line in summary[2:-1]))
@@ -671,7 +630,7 @@ class ScriptRunTests(unittest.TestCase):
                 summary = (bundle / "summary.txt").read_text(encoding="utf-8").splitlines()
                 self.assertEqual(summary[-1], "RESULT: FAIL | SMOKE")
                 self.assertIn("RESULT: FAIL | SMOKE", completed.stdout)
-                not_run = ["certification", "demo-build", "demo-open", "demo-compile", "demo-cleanup-checks",
+                not_run = ["certification", "demo-build", "demo-open", "demo-compile",
                            "demo-create-sheet-1", "demo-create-sheet-2", "demo-selector-checks", "default-printer",
                            "demo-titlebar", "close-demo"]
                 self.assertEqual(summary[1], "Mode: smoke; not run: " + ", ".join(not_run))

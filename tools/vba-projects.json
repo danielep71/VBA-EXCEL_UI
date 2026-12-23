@@ -25,7 +25,7 @@
     "test/M_EXCEL_UI_TEST_CERTIFICATION.bas": "Release certification, the combined regression pack, and the certification cases",
     "demo/M_EXCEL_UI_DEMO.bas": "Demonstration actions",
     "demo/M_DEMO_BUILDER.bas": "Demo worksheet construction",
-    "demo/M_DEMO_CLEANUP_TESTS.bas": "Excel harness for demo sheet reset and template cleanup"
+    "demo/M_DEMO_TESTS.bas": "Demo smoke test and the entry points the Excel scripts run"
   },
   "configurations": {
     "production": {
@@ -55,7 +55,7 @@
       ]
     },
     "demo": {
-      "description": "The demo workbook: the production modules, the two demo modules and the demo cleanup harness.",
+      "description": "The demo workbook: the production modules, the two demo modules and the demo smoke test.",
       "gating": true,
       "modules": [
         "src/M_EXCEL_UI_RUNTIME.bas",
@@ -64,7 +64,7 @@
         "src/M_EXCEL_UI.bas",
         "demo/M_EXCEL_UI_DEMO.bas",
         "demo/M_DEMO_BUILDER.bas",
-        "demo/M_DEMO_CLEANUP_TESTS.bas"
+        "demo/M_DEMO_TESTS.bas"
       ]
     }
   }
