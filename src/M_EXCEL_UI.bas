@@ -150,7 +150,7 @@ Option Private Module
 '   Daniele Penza
 '
 ' VERSION
-'   1.2.0
+'   1.3.0
 '
 ' HISTORY
 '   2026-12-17 - Changing the Scroll Bars no longer changes the Workbook Tabs

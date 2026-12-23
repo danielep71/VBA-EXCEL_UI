@@ -103,11 +103,33 @@ entries use the first six.
 
 ## [Unreleased]
 
+---
+
+<a id="v130"></a>
+
+## [1.3.0] - 2026-12-23
+
+> ✨ **Minor** · leaner release, checks and documentation · no public API change
+
+> [!NOTE]
+> I dated this section in the change that moved `VERSION` to `1.3.0` (#385).
+> The tag follows the Excel certification of the release pull request on its
+> final head; if the tag is taken on a later day, only this date changes.
+
+### 🧭 Release intent
+
+**v1.3.0 — leaner release, checks and documentation.**
+
+The public API and the production modules behave as in v1.2.0. A release is
+proved by six commands (#328), the documentation lives in the repository in
+under 4,000 lines (#329, #331), static checks that never caught a problem are
+gone (#333), and the demo is an example of calling the API (#330, #346).
+
 ### 🔧 Changed
 
 - A release is proved by six commands: certify, tag, `release.py ready`,
   `evidence`, push and `verify-published`. `ready` checks the merged pull
-  request, rules, milestone, alerts, checks, authors and Wiki of the local tag
+  request, rules, milestone, alerts, checks and authors of the local tag
   before it is pushed ([#328](https://github.com/danielep71/VBA-EXCEL_UI/issues/328)).
 - `release.py verify-published` takes `--evidence DIR` and `--asset-file PATH`,
   so no hash is copied onto the command line ([#328](https://github.com/danielep71/VBA-EXCEL_UI/issues/328)).
@@ -2308,7 +2330,8 @@ All three regression runners completed successfully.
 - No executable VBA behavior was intentionally changed.
 - GitHub Actions workflows are intentionally not included in this release.
 
-[Unreleased]: https://github.com/danielep71/VBA-EXCEL_UI/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/danielep71/VBA-EXCEL_UI/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/danielep71/VBA-EXCEL_UI/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/danielep71/VBA-EXCEL_UI/compare/v1.1.3...v1.2.0
 [1.1.3]: https://github.com/danielep71/VBA-EXCEL_UI/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/danielep71/VBA-EXCEL_UI/compare/v1.1.1...v1.1.2

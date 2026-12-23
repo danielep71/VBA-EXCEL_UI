@@ -63,7 +63,7 @@ Option Private Module
 '   Daniele Penza
 '
 ' VERSION
-'   1.2.0
+'   1.3.0
 '
 ' HISTORY
 '   2026-12-23 - Reduced to the helpers the DEMO_UI sheet uses: the fast

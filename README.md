@@ -680,7 +680,7 @@ Excel for macOS, Excel for the web and non-Excel VBA hosts are not supported.
 
 ## 📌 Status
 
-Stable. The current release is v1.2.0. Every public `UI_...` procedure and enum
+Stable. The current release is v1.3.0. Every public `UI_...` procedure and enum
 member keeps its name, parameter order and defaults; [CHANGELOG.md](CHANGELOG.md)
 lists what each release changed and certified, and
 [INSTALLATION.md](INSTALLATION.md#current-release-boundaries) states what the
