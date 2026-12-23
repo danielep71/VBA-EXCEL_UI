@@ -124,6 +124,8 @@ The public API and the production modules behave as in v1.2.0. A release is
 proved by six commands (#328), the documentation lives in the repository in
 under 4,000 lines (#329, #331), static checks that never caught a problem are
 gone (#333), and the demo is an example of calling the API (#330, #346).
+The final head `ca31694` was certified on Excel 16.0 build 20625, 64-bit, on
+2026-12-23, with all 69 cases of the version 4 manifest (#385).
 
 ### 🔧 Changed
 
