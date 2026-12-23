@@ -51,9 +51,8 @@ Option Explicit
 '     area, and every action that can change the UI refreshes the state cells
 '
 ' ERROR POLICY
-'   - Demo_CreateDemoSheet raises: an original error keeps its number and
-'     source, and a failed fast-mode restoration is appended to it as a
-'     "Cleanup failure: " line or, with no original error, raised itself
+'   - Demo_CreateDemoSheet raises: it turns screen updating back on, then
+'     raises the original error with its number and source
 '   - Every other public action does NOT raise to callers. A failure the API
 '     reports is rendered on the sheet; a failure of the demo itself is
 '     written to the Immediate Window through Demo_LogFailure
@@ -63,11 +62,9 @@ Option Explicit
 '     UIRibbonRestorePolicy, UI_SetExcelUI_WithResult,
 '     UI_CaptureExcelUIState_WithResult, UI_ResetExcelUIToSnapshot_WithResult,
 '     UI_ClearExcelUIStateSnapshot and UI_HasExcelUIStateSnapshot
-'   - M_DEMO_BUILDER: DEMO_Sheet_BuildTemplate, DEMO_FastMode_Begin,
-'     DEMO_FastMode_EndPreservingError and tDEMOFastModeState,
-'     DEMO_Prepare_LabeledInputSection, DEMO_Write_NamedInputRow,
+'   - M_DEMO_BUILDER: DEMO_Sheet_Prepare, DEMO_Prepare_LabeledInputSection,
 '     DEMO_Write_BandHeader, DEMO_Set_RangeBorder, DEMO_Btn_Add,
-'     DEMO_Btn_AddGrid, DEMO_Btn_Macro, DEMO_Btn_PlayFeedback,
+'     DEMO_Btn_AddGrid, DEMO_Btn_Macro,
 '     DEMO_CB_AddForms, DEMO_CB_TryGetState and DEMO_CB_TrySetState
 '   - Excel object model: ActiveWindow, Window.hWnd, Application.CommandBars,
 '     ExecuteExcel4Macro (Get.ToolBar) and Range.Validation
@@ -135,10 +132,9 @@ Option Explicit
 '   result area never do (#22)
 '
 ' COMPATIBILITY
-'   - Supports both Forms check boxes and ActiveX check boxes when reading or
-'     writing control state, through DEMO_CB_TryGetState and
-'     DEMO_CB_TrySetState of M_DEMO_BUILDER; a mixed check box is treated as
-'     unavailable and leaves its UI element unchanged
+'   - Reads and writes Forms check boxes through DEMO_CB_TryGetState and
+'     DEMO_CB_TrySetState of M_DEMO_BUILDER; a mixed, missing or ActiveX
+'     check box is treated as unavailable and leaves its UI element unchanged
 '   - Relies on the M_EXCEL_UI public API listed under DEPENDENCIES
 '
 ' AUTHOR
@@ -148,6 +144,9 @@ Option Explicit
 '   1.2.0
 '
 ' HISTORY
+'   2026-12-23 - Demo_CreateDemoSheet prepares the sheet through
+'                DEMO_Sheet_Prepare and only switches screen updating off;
+'                the button click effect is removed (#330).
 '   2026-12-17 - The check boxes are only the selection: a read-only state
 '                column replaces the sync, the presets apply complete views,
 '                every action renders its structured result, SHOW and HIDE
@@ -300,7 +299,6 @@ Public Sub Demo_CreateDemoSheet()
 '     - writes the selection, state and option sections
 '     - creates the action, preset, snapshot and utility buttons
 '     - writes the result area and the explanatory notes
-'     - restores Excel Application state cleanly even on failure
 '
 '   Centralizing that logic keeps the demo easier to rebuild, maintain, and
 '   present
@@ -312,8 +310,8 @@ Public Sub Demo_CreateDemoSheet()
 '   Nothing
 '
 ' BEHAVIOR
-'   - Enters a fast-mode scope for smoother rebuild
-'   - Rebuilds the demo template sheet over columns C to I, hiding the
+'   - Switches screen updating off for the build
+'   - Prepares the empty DEMO_UI sheet over columns C to I, hiding the
 '     columns from K and the rows from 40
 '   - Writes two sections of check boxes, application level and window
 '     level, each with a read-only NOW column
@@ -324,25 +322,17 @@ Public Sub Demo_CreateDemoSheet()
 '   - Writes the LAST RESULT area and the two notes
 '   - Fills the NOW column from the active window. The check boxes start
 '     unchecked
-'   - Restores the five fast-mode settings, the entry cursor included, through
-'     a centralized cleanup path; a partial fast-mode entry is rolled back by
-'     DEMO_FastMode_Begin itself
-'   - Leaves the demo view the template applied, DisplayFormulaBar included,
+'   - Restores screen updating, also after a failure
+'   - Leaves the view DEMO_Sheet_Prepare applied, DisplayFormulaBar included,
 '     in place: it is the requested view, not a temporary setting
 '
 ' ERROR POLICY
-'   - Raises errors normally
-'   - An original error keeps its number and source; a failed restoration is
-'     appended to its description as a "Cleanup failure: " line
-'   - A restoration failure without an original error is raised itself
+'   - Raises errors normally, after restoring screen updating; the error
+'     keeps its number and source
 '
 ' DEPENDENCIES
-'   - DEMO_Btn_PlayFeedback
-'   - DEMO_FastMode_Begin
-'   - DEMO_FastMode_EndPreservingError
-'   - DEMO_Sheet_BuildTemplate
+'   - DEMO_Sheet_Prepare
 '   - DEMO_Prepare_LabeledInputSection
-'   - DEMO_Write_NamedInputRow
 '   - DEMO_Write_BandHeader
 '   - DEMO_Btn_AddGrid and DEMO_Btn_Macro
 '   - DEMO_Btn_Add
@@ -361,6 +351,9 @@ Public Sub Demo_CreateDemoSheet()
 '     result cells are the constants the actions write
 '
 ' HISTORY
+'   2026-12-23 - Prepares the sheet through DEMO_Sheet_Prepare and saves
+'                and restores screen updating only; the fast mode and the
+'                click feedback are removed (#330).
 '   2026-12-17 - Adds the NOW column, the OPTIONS section, the LAST RESULT
 '                area and the CLEAR SNAPSHOT, REFRESH STATE and SHOW ALL UI
 '                buttons. The check boxes are no longer synchronized (#22).
@@ -375,7 +368,7 @@ Public Sub Demo_CreateDemoSheet()
 '   2026-07-25
 '
 ' UPDATED
-'   2026-12-17
+'   2026-12-23
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -384,32 +377,23 @@ Public Sub Demo_CreateDemoSheet()
     'The value is deliberate: it stays the bare procedure name, without the module prefix
     Const PROC_NAME As String = "Demo_CreateDemoSheet"  'Procedure name for diagnostics
 
-    Dim WB                  As Workbook             'Target workbook
-    Dim WS                  As Worksheet            'Demo worksheet
-    Dim ButtonSpecs         As Variant              'Button name / caption / macro specification
-    Dim FastModeState       As tDEMOFastModeState   'Saved Application state and owned settings
-    Dim SavedErrNumber      As Long                 'Captured error number
-    Dim SavedErrSource      As String               'Captured error source
-    Dim SavedErrDescription As String               'Captured error description
+    Dim WS                  As Worksheet    'Demo worksheet
+    Dim ButtonSpecs         As Variant      'Button name / caption / macro specification
+    Dim SavedScreenUpdating As Boolean      'Screen updating on entry
+    Dim SavedErrNumber      As Long         'Captured error number
+    Dim SavedErrSource      As String       'Captured error source
+    Dim SavedErrDescription As String       'Captured error description
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
 '------------------------------------------------------------------------------
     'Enable structured cleanup on failure
         On Error GoTo CleanFail
-    'Target the workbook that contains this module
-        Set WB = ThisWorkbook
-    'Play the standard demo-button click feedback on a best-effort basis
-        DEMO_Btn_PlayFeedback
-    'Capture and apply fast-mode Application settings, the wait cursor
-    'included; a failed entry has already rolled itself back
-        DEMO_FastMode_Begin FastModeState
-    'Build or rebuild the generic template for the demo sheet
-        DEMO_Sheet_BuildTemplate WS_Name:=DEMO_SHEET_NAME, Title:="EXCEL UI", _
-            SubTitle:="Demo Sheet", ContentColumns:="C:I", SeparatorColumns:="J:J", _
-            HideColumnsFrom:="K", HideRowsFrom:=40
-    'Resolve the main demo sheet after template preparation
-        Set WS = WB.Worksheets(DEMO_SHEET_NAME)
+    'Hide the build steps; the exit path turns screen updating back on
+        SavedScreenUpdating = Application.ScreenUpdating
+        Application.ScreenUpdating = False
+    'Clear or create the demo sheet with its layout and bands
+        Set WS = DEMO_Sheet_Prepare(DEMO_SHEET_NAME, "EXCEL UI", "Demo Sheet")
 
 '------------------------------------------------------------------------------
 ' BUILD CONTROL PANEL APPLICATION-LEVEL UI STATE
@@ -423,14 +407,11 @@ Public Sub Demo_CreateDemoSheet()
 '------------------------------------------------------------------------------
 ' WRITE INPUT ROWS APPLICATION-LEVEL UI STATE
 '------------------------------------------------------------------------------
-        DEMO_Write_NamedInputRow WB, WS, WS.Range("G5"), WS.Range("H5"), _
-            "Ribbon", ""
-        DEMO_Write_NamedInputRow WB, WS, WS.Range("G6"), WS.Range("H6"), _
-            "Status bar", ""
-        DEMO_Write_NamedInputRow WB, WS, WS.Range("G7"), WS.Range("H7"), _
-            "Scroll bars", ""
-        DEMO_Write_NamedInputRow WB, WS, WS.Range("G8"), WS.Range("H8"), _
-            "Formula bar", ""
+    'Write the element labels
+        WS.Range("G5").Value = "Ribbon"
+        WS.Range("G6").Value = "Status bar"
+        WS.Range("G7").Value = "Scroll bars"
+        WS.Range("G8").Value = "Formula bar"
     'Convert the application-level input cells to checkboxes
         DEMO_CB_AddForms WS, WS.Range("H5:H8"), Array(CB_RIBBON, _
             CB_STATUSBAR, CB_SCROLLBARS, CB_FORMULABAR)
@@ -447,14 +428,11 @@ Public Sub Demo_CreateDemoSheet()
 '------------------------------------------------------------------------------
 ' WRITE INPUT ROWS WINDOW-LEVEL UI STATE
 '------------------------------------------------------------------------------
-        DEMO_Write_NamedInputRow WB, WS, WS.Range("G12"), WS.Range("H12"), _
-            "Headings", ""
-        DEMO_Write_NamedInputRow WB, WS, WS.Range("G13"), WS.Range("H13"), _
-            "Workbook tabs", ""
-        DEMO_Write_NamedInputRow WB, WS, WS.Range("G14"), WS.Range("H14"), _
-            "Gridlines", ""
-        DEMO_Write_NamedInputRow WB, WS, WS.Range("G15"), WS.Range("H15"), _
-            "Title bar", ""
+    'Write the element labels
+        WS.Range("G12").Value = "Headings"
+        WS.Range("G13").Value = "Workbook tabs"
+        WS.Range("G14").Value = "Gridlines"
+        WS.Range("G15").Value = "Title bar"
     'Convert the window-level input cells to checkboxes
         DEMO_CB_AddForms WS, WS.Range("H12:H15"), Array(CB_HEADINGS, _
             CB_WORKBOOKTABS, CB_GRIDLINES, CB_TITLEBAR)
@@ -482,7 +460,7 @@ Public Sub Demo_CreateDemoSheet()
         ButtonSpecs = Array( _
             Array("btn_UI_Show", "SHOW SELECTED UI", DEMO_Btn_Macro("Demo_ShowSelectedUI")), _
             Array("btn_UI_Hide", "HIDE SELECTED UI", DEMO_Btn_Macro("Demo_HideSelectedUI")))
-        DEMO_Btn_AddGrid WS, WS.Range("C5"), ButtonSpecs, 2, 150, 25
+        DEMO_Btn_AddGrid WS, WS.Range("C5"), ButtonSpecs
         DEMO_Set_RangeBorder WS.Range("C4:E6")
 
 '------------------------------------------------------------------------------
@@ -493,7 +471,7 @@ Public Sub Demo_CreateDemoSheet()
         ButtonSpecs = Array( _
             Array("btn_UI_SelectAll", "SELECT ALL", DEMO_Btn_Macro("Demo_SelectAllUI")), _
             Array("btn_UI_ClearAll", "CLEAR ALL", DEMO_Btn_Macro("Demo_ClearAllUI")))
-        DEMO_Btn_AddGrid WS, WS.Range("C9"), ButtonSpecs, 2, 150, 25
+        DEMO_Btn_AddGrid WS, WS.Range("C9"), ButtonSpecs
         DEMO_Set_RangeBorder WS.Range("C8:E10")
 
 '------------------------------------------------------------------------------
@@ -505,8 +483,7 @@ Public Sub Demo_CreateDemoSheet()
             Array("btn_UI_Kiosk", "KIOSK", DEMO_Btn_Macro("Demo_PresetKiosk")), _
             Array("btn_UI_Analyst", "ANALYST", DEMO_Btn_Macro("Demo_PresetAnalyst")), _
             Array("btn_UI_Minimal", "MINIMAL", DEMO_Btn_Macro("Demo_PresetMinimal")))
-        DEMO_Btn_AddGrid WS, WS.Range("C13"), ButtonSpecs, 2, 150, 25, , 13, , _
-            8
+        DEMO_Btn_AddGrid WS, WS.Range("C13"), ButtonSpecs
         DEMO_Set_RangeBorder WS.Range("C12:E16")
 
 '------------------------------------------------------------------------------
@@ -519,8 +496,7 @@ Public Sub Demo_CreateDemoSheet()
             Array("btn_UI_ResetState", "RESTORE STATE", _
                 DEMO_Btn_Macro("Demo_ResetUIToCapturedState")), _
             Array("btn_UI_ClearSnapshot", "CLEAR SNAPSHOT", DEMO_Btn_Macro("Demo_ClearSnapshot")))
-        DEMO_Btn_AddGrid WS, WS.Range("C19"), ButtonSpecs, 2, 150, 25, , 13, , _
-            8
+        DEMO_Btn_AddGrid WS, WS.Range("C19"), ButtonSpecs
         DEMO_Set_RangeBorder WS.Range("C18:E22")
 
 '------------------------------------------------------------------------------
@@ -530,7 +506,7 @@ Public Sub Demo_CreateDemoSheet()
         ButtonSpecs = Array( _
             Array("btn_UI_Refresh", "REFRESH STATE", DEMO_Btn_Macro("Demo_RefreshUIState")), _
             Array("btn_UI_ShowAll", "SHOW ALL UI", DEMO_Btn_Macro("Demo_ShowAllUI")))
-        DEMO_Btn_AddGrid WS, WS.Range("G20"), ButtonSpecs, 2, 150, 25
+        DEMO_Btn_AddGrid WS, WS.Range("G20"), ButtonSpecs
 
 '------------------------------------------------------------------------------
 ' BUILD RESULT AREA
@@ -598,10 +574,8 @@ Public Sub Demo_CreateDemoSheet()
 CleanExit:
     'Disable the handler first, so cleanup can never re-enter it
         On Error GoTo 0
-    'Restore every fast-mode setting this call applied; a failed restoration
-    'joins the original error, or becomes the error, instead of being dropped
-        DEMO_FastMode_EndPreservingError FastModeState, SavedErrNumber, _
-            SavedErrSource, SavedErrDescription
+    'Turn screen updating back to its entry value
+        Application.ScreenUpdating = SavedScreenUpdating
     'Re-raise the original error after cleanup when needed
         If SavedErrNumber <> 0 Then
             Err.Raise SavedErrNumber, SavedErrSource, SavedErrDescription
@@ -654,12 +628,11 @@ Public Sub Demo_ShowSelectedUI()
 '   - Renders the structured result and refreshes the NOW column
 '
 ' ERROR POLICY
-'   - Has no handler of its own and does NOT raise to callers: the button
-'     feedback is best effort, and Demo_ApplySelectedUI traps unexpected
-'     failures and writes them to the Immediate Window
+'   - Has no handler of its own and does NOT raise to callers:
+'     Demo_ApplySelectedUI traps unexpected failures and writes them to the
+'     Immediate Window
 '
 ' DEPENDENCIES
-'   - DEMO_Btn_PlayFeedback
 '   - Demo_ApplySelectedUI
 '
 ' NOTES
@@ -672,7 +645,6 @@ Public Sub Demo_ShowSelectedUI()
 '------------------------------------------------------------------------------
 ' APPLY ACTION
 '------------------------------------------------------------------------------
-        DEMO_Btn_PlayFeedback
         Demo_ApplySelectedUI UI_Show, "SHOW SELECTED UI"
 
 End Sub
@@ -703,12 +675,11 @@ Public Sub Demo_HideSelectedUI()
 '   - Renders the structured result and refreshes the NOW column
 '
 ' ERROR POLICY
-'   - Has no handler of its own and does NOT raise to callers: the button
-'     feedback is best effort, and Demo_ApplySelectedUI traps unexpected
-'     failures and writes them to the Immediate Window
+'   - Has no handler of its own and does NOT raise to callers:
+'     Demo_ApplySelectedUI traps unexpected failures and writes them to the
+'     Immediate Window
 '
 ' DEPENDENCIES
-'   - DEMO_Btn_PlayFeedback
 '   - Demo_ApplySelectedUI
 '
 ' NOTES
@@ -721,7 +692,6 @@ Public Sub Demo_HideSelectedUI()
 '------------------------------------------------------------------------------
 ' APPLY ACTION
 '------------------------------------------------------------------------------
-        DEMO_Btn_PlayFeedback
         Demo_ApplySelectedUI UI_Hide, "HIDE SELECTED UI"
 
 End Sub
@@ -757,7 +727,6 @@ Public Sub Demo_RefreshUIState()
 '     Immediate Window
 '
 ' DEPENDENCIES
-'   - DEMO_Btn_PlayFeedback
 '   - Demo_GetDemoSheet
 '   - Demo_WriteUIState
 '
@@ -782,7 +751,6 @@ Public Sub Demo_RefreshUIState()
 ' INITIALIZE
 '------------------------------------------------------------------------------
         On Error GoTo ErrorHandler
-        DEMO_Btn_PlayFeedback
 
 '------------------------------------------------------------------------------
 ' REFRESH STATE
@@ -832,7 +800,6 @@ Public Sub Demo_SelectAllUI()
 '     failures to the Immediate Window
 '
 ' DEPENDENCIES
-'   - DEMO_Btn_PlayFeedback
 '   - Demo_SetSelectionProfile
 '
 ' NOTES
@@ -845,7 +812,6 @@ Public Sub Demo_SelectAllUI()
 '------------------------------------------------------------------------------
 ' WRITE SELECTION
 '------------------------------------------------------------------------------
-        DEMO_Btn_PlayFeedback
     'Select all managed UI elements
         Demo_SetSelectionProfile CallerProc:="Demo_SelectAllUI", _
             RibbonSelected:=True, StatusBarSelected:=True, ScrollBarsSelected:=True, _
@@ -882,7 +848,6 @@ Public Sub Demo_ClearAllUI()
 '     failures to the Immediate Window
 '
 ' DEPENDENCIES
-'   - DEMO_Btn_PlayFeedback
 '   - Demo_SetSelectionProfile
 '
 ' NOTES
@@ -895,7 +860,6 @@ Public Sub Demo_ClearAllUI()
 '------------------------------------------------------------------------------
 ' WRITE SELECTION
 '------------------------------------------------------------------------------
-        DEMO_Btn_PlayFeedback
     'Clear all managed UI selections
         Demo_SetSelectionProfile CallerProc:="Demo_ClearAllUI", _
             RibbonSelected:=False, StatusBarSelected:=False, _
@@ -935,7 +899,6 @@ Public Sub Demo_PresetKiosk()
 '     logs unexpected ones
 '
 ' DEPENDENCIES
-'   - DEMO_Btn_PlayFeedback
 '   - Demo_ApplyView
 '
 ' NOTES
@@ -948,7 +911,6 @@ Public Sub Demo_PresetKiosk()
 '------------------------------------------------------------------------------
 ' APPLY VIEW
 '------------------------------------------------------------------------------
-        DEMO_Btn_PlayFeedback
         Demo_ApplyView "KIOSK VIEW", _
             UI_Hide, UI_Hide, UI_Hide, UI_Hide, UI_Hide, UI_Hide, UI_Hide, UI_Hide
 
@@ -987,7 +949,6 @@ Public Sub Demo_PresetAnalyst()
 '     logs unexpected ones
 '
 ' DEPENDENCIES
-'   - DEMO_Btn_PlayFeedback
 '   - Demo_ApplyView
 '
 ' NOTES
@@ -1000,7 +961,6 @@ Public Sub Demo_PresetAnalyst()
 '------------------------------------------------------------------------------
 ' APPLY VIEW
 '------------------------------------------------------------------------------
-        DEMO_Btn_PlayFeedback
         Demo_ApplyView "ANALYST VIEW", _
             UI_Hide, UI_Show, UI_Show, UI_Show, UI_Show, UI_Show, UI_Show, UI_Show
 
@@ -1039,7 +999,6 @@ Public Sub Demo_PresetMinimal()
 '     logs unexpected ones
 '
 ' DEPENDENCIES
-'   - DEMO_Btn_PlayFeedback
 '   - Demo_ApplyView
 '
 ' NOTES
@@ -1052,7 +1011,6 @@ Public Sub Demo_PresetMinimal()
 '------------------------------------------------------------------------------
 ' APPLY VIEW
 '------------------------------------------------------------------------------
-        DEMO_Btn_PlayFeedback
         Demo_ApplyView "MINIMAL VIEW", _
             UI_Hide, UI_Show, UI_Show, UI_Hide, UI_Hide, UI_Hide, UI_Hide, UI_Show
 
@@ -1090,7 +1048,6 @@ Public Sub Demo_ShowAllUI()
 '     logs unexpected ones
 '
 ' DEPENDENCIES
-'   - DEMO_Btn_PlayFeedback
 '   - Demo_ApplyView
 '
 ' NOTES
@@ -1104,7 +1061,6 @@ Public Sub Demo_ShowAllUI()
 '------------------------------------------------------------------------------
 ' APPLY VIEW
 '------------------------------------------------------------------------------
-        DEMO_Btn_PlayFeedback
         Demo_ApplyView "SHOW ALL UI", _
             UI_Show, UI_Show, UI_Show, UI_Show, UI_Show, UI_Show, UI_Show, UI_Show, _
             ForceAllWindows:=True
@@ -1141,7 +1097,6 @@ Public Sub Demo_CaptureUIState()
 '     Immediate Window
 '
 ' DEPENDENCIES
-'   - DEMO_Btn_PlayFeedback
 '   - UI_CaptureExcelUIState_WithResult
 '   - Demo_GetDemoSheet
 '   - Demo_RenderApiResult
@@ -1174,7 +1129,6 @@ Public Sub Demo_CaptureUIState()
 ' INITIALIZE
 '------------------------------------------------------------------------------
         On Error GoTo ErrorHandler
-        DEMO_Btn_PlayFeedback
         Set WS = Demo_GetDemoSheet
 
 '------------------------------------------------------------------------------
@@ -1234,7 +1188,6 @@ Public Sub Demo_ResetUIToCapturedState()
 '     Immediate Window
 '
 ' DEPENDENCIES
-'   - DEMO_Btn_PlayFeedback
 '   - UI_ResetExcelUIToSnapshot_WithResult
 '   - Demo_GetDemoSheet
 '   - Demo_TryReadRibbonPolicy
@@ -1272,7 +1225,6 @@ Public Sub Demo_ResetUIToCapturedState()
 ' INITIALIZE
 '------------------------------------------------------------------------------
         On Error GoTo ErrorHandler
-        DEMO_Btn_PlayFeedback
         Set WS = Demo_GetDemoSheet
 
 '------------------------------------------------------------------------------
@@ -1342,7 +1294,6 @@ Public Sub Demo_ClearSnapshot()
 '     Immediate Window
 '
 ' DEPENDENCIES
-'   - DEMO_Btn_PlayFeedback
 '   - UI_HasExcelUIStateSnapshot
 '   - UI_ClearExcelUIStateSnapshot
 '   - Demo_GetDemoSheet
@@ -1367,7 +1318,6 @@ Public Sub Demo_ClearSnapshot()
 ' INITIALIZE
 '------------------------------------------------------------------------------
         On Error GoTo ErrorHandler
-        DEMO_Btn_PlayFeedback
         Set WS = Demo_GetDemoSheet
 
 '------------------------------------------------------------------------------
@@ -1407,7 +1357,7 @@ Public Function Demo_LastResultText() _
 '   Return the text of the LAST RESULT area of the demo sheet
 '
 ' WHY THIS EXISTS
-'   The demo checks in M_DEMO_CLEANUP_TESTS assert what an action rendered
+'   The demo checks in M_DEMO_TESTS assert what an action rendered
 '   without knowing the sheet's layout
 '
 ' INPUTS

@@ -459,7 +459,6 @@ A step whose dependency failed is a `FAIL` that names it; the others still run.
 | one step per runner | Waits up to 10 seconds for `Application.ActiveWindow.Hwnd` to equal `Application.Hwnd`, then runs the runner through `TST_RunRunnerWithLog` into `runner-<name>.log`. |
 | `close-development`, `close-demo` | Close the workbook without saving and quit Excel. |
 | `demo-build`, `demo-open`, `demo-compile` | Build, open and compile `EXCEL_UI-demo.xlsm`. |
-| `demo-cleanup-checks` | Runs `Demo_Test_RunCleanupChecks`. A page-break scenario (S45-S48) the printer driver cannot lay out is `SKIP`, verdict `RESULT: INCOMPLETE` with the skipped scenarios. |
 | `demo-create-sheet-1`, `demo-create-sheet-2` | Time `Demo_CreateDemoSheet`. |
 | `demo-selector-checks` | Runs `Demo_Test_RunSelectorChecks` on the demo actions and puts every window back. |
 | `default-printer` | Records the default printer (`INFO`). |

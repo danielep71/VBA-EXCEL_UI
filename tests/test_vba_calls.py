@@ -643,9 +643,8 @@ class RepositoryTests(unittest.TestCase):
     def test_every_demo_button_target_is_checked_in_the_demo_configuration(self) -> None:
         # Resolved means a Public procedure of the demo project that needs no argument:
         # a missing, Private or parameterized target is a finding, which the test above rejects.
-        # Two OnAction values stay unknown, and neither names a macro: DEMO_Btn_Add clears
-        # OnAction with vbNullString for a button without one, and DEMO_Btn_AddGrid forwards
-        # each specification's name, already checked where DEMO_Btn_Macro names it.
+        # One OnAction value stays unknown and names no macro of its own: DEMO_Btn_AddGrid
+        # forwards each specification's name, already checked where DEMO_Btn_Macro names it.
         report = calls.run_check(REPO)
         points = [e for e in report["configurations"]["demo"]["entry_points"]
                   if e["channel"].startswith(("OnAction", "macro name")) and e["status"] != "parameter"]
@@ -653,8 +652,7 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual({e["target"] for e in literal}, self.DEMO_BUTTON_TARGETS)
         self.assertEqual({e["status"] for e in literal}, {"resolved"})
         unknown = [(e["module"], e["channel"]) for e in points if e["status"] == "unknown-dynamic"]
-        self.assertEqual(unknown, [("M_DEMO_BUILDER", "OnAction"),
-                                   ("M_DEMO_BUILDER", "OnAction (through DEMO_Btn_Add argument ActionMacro)")])
+        self.assertEqual(unknown, [("M_DEMO_BUILDER", "OnAction (through DEMO_Btn_Add argument ActionMacro)")])
 
 
 if __name__ == "__main__":

@@ -49,8 +49,8 @@ TEST_MODULES: list[str] = []
 DEMO_MODULES: list[str] = []
 ALL_MODULES: list[str] = []
 
-# Modules that other checks read by name: the title-bar, WinAPI and
-# demo-cleanup regressions and the public API manifest inspect these files
+# Modules that other checks read by name: the title-bar and WinAPI
+# regressions and the public API manifest inspect these files
 # directly, the title-bar control regression needs the case that the title-bar
 # suite holds, and .github/excel-evidence-policy.json names the certification
 # module, so they must exist. Which modules make up each configuration is not
@@ -63,8 +63,6 @@ REQUIRED_MODULES = [
     "src/M_EXCEL_UI.bas",
     "test/M_EXCEL_UI_TEST_TITLEBAR.bas",
     "test/M_EXCEL_UI_TEST_CERTIFICATION.bas",
-    "demo/M_DEMO_BUILDER.bas",
-    "demo/M_EXCEL_UI_DEMO.bas",
 ]
 
 REQUIRED_FILES = REQUIRED_MODULES + [
@@ -86,7 +84,6 @@ REQUIRED_FILES = REQUIRED_MODULES + [
     "tools/vba_syntax_fixtures.py",
     "tools/titlebar_control_fixtures.py",
     "tools/winapi_capture_fixtures.py",
-    "tools/demo_cleanup_fixtures.py",
     "tools/reformat_fixtures.py",
     "tools/vba_api.py",
     "tools/repository_policy.py",
@@ -717,15 +714,6 @@ def check_certification_manifest_selftest() -> None:
     for finding in errors:
         fail("certification manifest self-test", finding)
     print(f"  {count} certification manifest fixtures")
-
-
-def check_demo_cleanup() -> None:
-    """Certification: the demo cleanup cases must keep the source shapes they test."""
-    from demo_cleanup_fixtures import selftest
-    findings, count = selftest(REPO)
-    for finding in findings:
-        fail('demo cleanup regression', finding)
-    print(f'  {count} demo cleanup source fixtures')
 
 
 # --------------------------------------------------------------------------
@@ -3544,7 +3532,6 @@ CHECKS: list[tuple[str, Callable[[], None]]] = [
     ("certification manifest self-test", check_certification_manifest_selftest),
     ("title-bar control regression", check_titlebar_control),
     ("WinAPI error capture", check_winapi_error_capture),
-    ("demo cleanup regression", check_demo_cleanup),
     ("public API manifest", check_public_api),
     ("public API self-test", check_public_api_selftest),
     ("supported API declaration", check_supported_api_declaration),

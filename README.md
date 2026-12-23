@@ -595,11 +595,12 @@ each feature of the API on one page:
 - **LAST RESULT** lists every entry the API returned, so a partial result
   never looks like a success.
 
-`Demo_CreateDemoSheet` builds the sheet. It rebuilds `DEMO_UI` destructively
-and clears the selection, so do not store other data there. Opening a saved
-demo workbook runs no macro: `ThisWorkbook` holds no code. The demo is a
-showcase; production code should call the API directly, not the demo
-procedures.
+`Demo_CreateDemoSheet` builds the sheet. It deletes every cell and shape of
+`DEMO_UI` and builds it again, so do not store other data there; it refuses a
+protected sheet. Opening a saved demo workbook runs no macro: `ThisWorkbook`
+holds no code. The demo is an example of calling the API, not a second
+product: production code should call the API directly, not the demo
+procedures, and `M_DEMO_TESTS` holds only a smoke test of the demo actions.
 
 The macro-enabled demo workbook is not committed to Git. A tested workbook is
 published as a GitHub Release asset, named for the tag it was built from:

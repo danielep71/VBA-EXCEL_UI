@@ -22,19 +22,16 @@ For the commit checked out in this repository:
    tools\Sync-EXCEL_UI-VBA.ps1 -Mode Demo -NewWorkbook;
 7. demo-open and demo-compile: opens it in another Excel instance of its own,
    waits for Enable Content and runs Debug > Compile VBAProject;
-8. demo-cleanup-checks: runs Demo_Test_RunCleanupChecks. A scenario the host
-   could not arrange, because the default printer driver cannot lay out a
-   sheet, is skipped, not failed. The step is then SKIP, which is not a pass;
-9. demo-create-sheet-1 and demo-create-sheet-2: time two runs of
+8. demo-create-sheet-1 and demo-create-sheet-2: time two runs of
    Demo_CreateDemoSheet, and warn above -SlowBuildSeconds;
-10. demo-selector-checks: runs Demo_Test_RunSelectorChecks, which drives the
-    demo actions and checks the elements they change, the selection they keep
-    and the result they render;
-11. default-printer: records the name and status of the Windows default
+9. demo-selector-checks: runs Demo_Test_RunSelectorChecks, which drives the
+   demo actions and checks the elements they change, the selection they keep
+   and the result they render;
+10. default-printer: records the name and status of the Windows default
     printer;
-12. demo-titlebar: selects only chkTitleBar on the demo sheet, runs the HIDE
+11. demo-titlebar: selects only chkTitleBar on the demo sheet, runs the HIDE
     and SHOW actions, and reads the title bar back after each;
-13. close-demo: closes the demo workbook without saving and quits that Excel
+12. close-demo: closes the demo workbook without saving and quits that Excel
     instance.
 
 Smoke: with -Smoke the script checks only that the commit builds, compiles and
@@ -155,10 +152,9 @@ $ProbeRunner = 'Test_EXCEL_UI_RunRibbonSdiProbe'
 $ActiveFrameSettleSeconds = 10
 $RunnerMacro = 'TST_RunRunnerWithLog'
 
-# The demo macros, run through Demo_Test_RunLogged of M_DEMO_CLEANUP_TESTS.
+# The demo macros, run through Demo_Test_RunLogged of M_DEMO_TESTS.
 $DemoLoggedMacro = 'Demo_Test_RunLogged'
 $DemoTitleBarStateMacro = 'Demo_Test_TitleBarState'
-$DemoCleanupMacro = 'Demo_Test_RunCleanupChecks'
 $DemoSelectorMacro = 'Demo_Test_RunSelectorChecks'
 $DemoBuildMacro = 'Demo_CreateDemoSheet'
 $DemoClearMacro = 'Demo_ClearAllUI'
@@ -326,10 +322,8 @@ function Register-StepError([string]$Name, $ErrorRecord) {
 
 function ConvertFrom-Verdict([string]$Text) {
     # Reads the line TST_RunRunnerWithLog and Demo_Test_RunLogged return:
-    # "RESULT: PASS", "RESULT: FAIL | ..." or, from Demo_Test_RunLogged only,
-    # "RESULT: INCOMPLETE | ..." for a run that skipped scenarios and failed
-    # none, and " | LOG WRITE FAILED: ..." when the log could not be written.
-    # Only PASS is Passed; INCOMPLETE is not a pass.
+    # "RESULT: PASS" or "RESULT: FAIL | ...", and " | LOG WRITE FAILED: ..."
+    # when the log could not be written. Only PASS is Passed.
     $marker = ' | LOG WRITE FAILED: '
     $line = [string]$Text
     $logFailure = ''
@@ -338,13 +332,11 @@ function ConvertFrom-Verdict([string]$Text) {
         $logFailure = $line.Substring($index + $marker.Length)
         $line = $line.Substring(0, $index)
     }
-    if ($line -match '^RESULT: (PASS|FAIL|INCOMPLETE)( \| .*)?$') {
-        return [pscustomobject]@{ HasVerdict = $true; Passed = ($Matches[1] -eq 'PASS')
-                                  Incomplete = ($Matches[1] -eq 'INCOMPLETE'); ResultLine = $line
+    if ($line -match '^RESULT: (PASS|FAIL)( \| .*)?$') {
+        return [pscustomobject]@{ HasVerdict = $true; Passed = ($Matches[1] -eq 'PASS'); ResultLine = $line
                                   LogFailure = $logFailure }
     }
-    return [pscustomobject]@{ HasVerdict = $false; Passed = $false; Incomplete = $false; ResultLine = $line
-                              LogFailure = $logFailure }
+    return [pscustomobject]@{ HasVerdict = $false; Passed = $false; ResultLine = $line; LogFailure = $logFailure }
 }
 
 function Get-LastLogLine([string]$Path) {
@@ -367,34 +359,30 @@ function Get-MacroOutcome {
         [string]$LogPath
     )
     if ($Raised) {
-        return [pscustomobject]@{ Passed = $false; Incomplete = $false; Detail = 'Application.Run raised: ' + $Raised }
+        return [pscustomobject]@{ Passed = $false; Detail = 'Application.Run raised: ' + $Raised }
     }
     $verdict = ConvertFrom-Verdict $Returned
     if (-not $verdict.HasVerdict) {
-        return [pscustomobject]@{ Passed = $false; Incomplete = $false; Detail = "no verdict was returned: '$Returned'" }
+        return [pscustomobject]@{ Passed = $false; Detail = "no verdict was returned: '$Returned'" }
     }
-    # A verdict that cannot be trusted is a failure, even an INCOMPLETE one.
+    # A verdict that cannot be trusted is a failure.
     if ($verdict.LogFailure) {
-        return [pscustomobject]@{ Passed = $false; Incomplete = $false
+        return [pscustomobject]@{ Passed = $false
                                   Detail = $verdict.ResultLine + '; the log could not be written: ' + $verdict.LogFailure }
     }
     $last = Get-LastLogLine $LogPath
     if ($last -ne $verdict.ResultLine) {
-        return [pscustomobject]@{ Passed = $false; Incomplete = $false
+        return [pscustomobject]@{ Passed = $false
                                   Detail = $verdict.ResultLine + '; the log does not end with that verdict' }
     }
-    return [pscustomobject]@{ Passed = $verdict.Passed; Incomplete = $verdict.Incomplete; Detail = $verdict.ResultLine }
+    return [pscustomobject]@{ Passed = $verdict.Passed; Detail = $verdict.ResultLine }
 }
 
 function Get-OutcomeStatus {
-    # The step status of a macro outcome: PASS for a pass, SKIP for a run that
-    # skipped scenarios and failed none, otherwise FAIL. SKIP is not a pass.
+    # The step status of a macro outcome: PASS for a pass, otherwise FAIL.
     param([Parameter(Mandatory = $true)]$Outcome)
     if ($Outcome.Passed) {
         return 'PASS'
-    }
-    if ($Outcome.Incomplete) {
-        return 'SKIP'
     }
     return 'FAIL'
 }
@@ -631,7 +619,7 @@ function Invoke-LoggedMacro {
     }
     $stopwatch.Stop()
     $outcome = Get-MacroOutcome -Returned $returned -Raised $raised -LogPath $LogPath
-    return [pscustomobject]@{ Passed = $outcome.Passed; Incomplete = $outcome.Incomplete; Detail = $outcome.Detail
+    return [pscustomobject]@{ Passed = $outcome.Passed; Detail = $outcome.Detail
                               Seconds = $stopwatch.Elapsed.TotalSeconds }
 }
 
@@ -864,7 +852,6 @@ $fullSteps = @(
     (New-CheckStep 'demo-build' $demoBuildLog),
     (New-CheckStep 'demo-open' ''),
     (New-CheckStep 'demo-compile' ''),
-    (New-CheckStep 'demo-cleanup-checks' 'demo-cleanup-checks.log'),
     (New-CheckStep 'demo-create-sheet-1' 'demo-create-sheet-1.log'),
     (New-CheckStep 'demo-create-sheet-2' 'demo-create-sheet-2.log'),
     (New-CheckStep 'demo-selector-checks' 'demo-selector-checks.log'),
@@ -889,8 +876,7 @@ else {
     $notRun = @()
 }
 $runnerNames = @($runnerList)
-$demoChecks = @('demo-cleanup-checks', 'demo-create-sheet-1', 'demo-create-sheet-2', 'demo-selector-checks',
-    'demo-titlebar')
+$demoChecks = @('demo-create-sheet-1', 'demo-create-sheet-2', 'demo-selector-checks', 'demo-titlebar')
 
 $script:Session = [ordered]@{
     schema           = 1
@@ -1116,13 +1102,6 @@ try {
             }
 
             if ((Get-CheckStepStatus 'demo-compile') -eq 'PASS') {
-                # --- demo-cleanup-checks ----------------------------------------
-                $step = Find-CheckStep 'demo-cleanup-checks'
-                Set-CheckStep $step.name 'RUNNING' $DemoCleanupMacro
-                $outcome = Invoke-LoggedMacro -State $demoState -EntryPoint $DemoLoggedMacro -Macro $DemoCleanupMacro `
-                    -LogPath (Join-Path $script:BundleDir $step.log)
-                Set-CheckStep $step.name (Get-OutcomeStatus $outcome) $outcome.Detail -Seconds $outcome.Seconds
-
                 # --- demo-create-sheet-1 and -2 ---------------------------------
                 foreach ($name in @('demo-create-sheet-1', 'demo-create-sheet-2')) {
                     $step = Find-CheckStep $name

@@ -135,23 +135,6 @@ achieved-state unit instead (`TST_AchRunScenario`, `achieved_state` in the
 manifest). The [case inventory](docs/EXCEL.md#case-inventory)
 explains the manifest.
 
-### Demo cleanup checks (#71)
-
-When you change the demo cleanup, fast mode, the check-box helpers or the
-template ([contract](docs/VBA_HOUSE_STYLE.md#demo-cleanup-contract-71)), build a
-demo workbook and run `Demo_Test_RunCleanupChecks`, or let
-`tools\Check-EXCEL_UI.cmd` do both:
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Sync-EXCEL_UI-VBA.ps1 -WorkbookPath "C:\work\EXCEL_UI_Demo.xlsm" -Mode Demo -NewWorkbook
-```
-
-The summary line starts with `DEMO CLEANUP CHECKS: PASS`, `INCOMPLETE` or
-`FAIL`; a skip is not a pass. Scenarios S45-S48 need a default printer driver
-that can lay out pages, such as Microsoft Print to PDF, and S32-S34 need
-ActiveX controls enabled. Record the commit, Excel build and bitness and the
-Immediate window output.
-
 ### Title-bar mutation controls
 
 `python3 tools/make_titlebar_mutant.py --variant <name>` writes a negative
