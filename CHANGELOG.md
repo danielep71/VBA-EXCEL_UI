@@ -107,6 +107,10 @@ entries use the first six.
 
 - An Excel add-in, `EXCEL_UI_vX.Y.Z.xlam`, with an **Excel UI** Ribbon tab that shows or hides each element of the active window, drives the snapshot and shows all UI, and Ctrl+Shift+U to show all UI when the Ribbon is hidden. `tools\Build-EXCEL_UI-AddIn.cmd` builds and checks it, and `tools\Check-EXCEL_UI.cmd` drives its actions in Excel ([#388](https://github.com/danielep71/VBA-EXCEL_UI/issues/388)).
 
+### Changed
+
+- The Wiki is a user guide again: the add-in, the API, snapshots and the Ribbon policy, the title bar, recipes, the demo, troubleshooting, testing, release verification and development each have a page that links to the repository documents. RELEASING has a step and a checklist line to review it for each release ([#390](https://github.com/danielep71/VBA-EXCEL_UI/issues/390)).
+
 ---
 
 <a id="v130"></a>

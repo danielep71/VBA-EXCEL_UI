@@ -130,12 +130,14 @@ Move relevant entries from **Unreleased** into a dated `[MAJOR.MINOR.PATCH] - YY
 - Check [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and license links.
 - Remove stale commands and promises beyond the tested support matrix.
 
-Then fill in the documentation-diff checklist for the release pull request (section 8): one row for each behavior change in the release's changelog section. In each cell, write the file, page or module that now states it, or `NOT APPLICABLE` with the reason; an empty cell blocks the release. The Wiki only links to these documents and needs no release step.
+Then fill in the documentation-diff checklist for the release pull request (section 8): one row for each behavior change in the release's changelog section. In each cell, write the file, page or module that now states it, or `NOT APPLICABLE` with the reason; an empty cell blocks the release.
 
 ```text
 | Change (changelog entry, issue) | README.md | INSTALLATION.md | docs/ | Module header | CHANGELOG.md |
 |---|---|---|---|---|---|
 ```
+
+Then review the [Wiki](https://github.com/danielep71/VBA-EXCEL_UI/wiki) against the candidate. It is a user guide built on these documents, so every behavior change of the checklist above can make a page wrong. Check each page whose subject the release touches, update every *Applies to* line to `vX.Y.Z`, and the version in `_Sidebar` and `_Footer`. The Wiki is a separate Git repository: prepare its changes now and push them once the release is published (section 11), so that the Wiki never describes a release nobody can download.
 
 ## 5. Run static gates
 
@@ -350,6 +352,7 @@ The workbook's SHA-256 must equal the one `Build-EXCEL_UI-Demo.cmd` printed, and
 | Each bundle file passes `gh attestation verify <file> --repo danielep71/VBA-EXCEL_UI` | ☐ |
 | Evidence files, the workbook and the add-in attached and declared with `--evidence` and `--asset-file` | ☐ |
 | Installation links and examples work | ☐ |
+| Wiki pages reviewed for vX.Y.Z and their *Applies to* line updated | ☐ |
 | Packaged artifact opens and passes its smoke test | ☐ |
 | Source archive contains expected release files (`bundle-diff` read before tagging) | ☐ |
 | Default branch is ready for the next Unreleased cycle | ☐ |
