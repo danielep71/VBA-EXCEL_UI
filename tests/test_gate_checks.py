@@ -649,49 +649,63 @@ def freeze_current_facade(case: GateTestCase) -> None:
     case.repo.write(MANIFEST, vba_api.render_manifest(sections, version, sections["supported"]))
 
 
-def set_declaration_row(case: GateTestCase, row: str) -> None:
-    """Replace every '| Supported API contract |' row of CHANGELOG.md with ``row``."""
-    text = case.repo.read_text("CHANGELOG.md")
-    case.repo.write("CHANGELOG.md", check_repo.SEMVER_ROW_RE.sub(lambda _match: row, text))
+def declare_in_top_section(case: GateTestCase, row: str) -> None:
+    """Add ``row`` to the [Unreleased] section of CHANGELOG.md, in a table."""
+    case.repo.replace("CHANGELOG.md", "## [Unreleased]\n",
+                      f"## [Unreleased]\n\n| Area | Change |\n|---|---|\n{row}\n")
 
 
 class SupportedApiDeclaration(GateTestCase):
     check = "supported API declaration"
-    UNCHANGED = "| Supported API contract | Unchanged from the `[baseline v1.1.2]` facade |"
+    UNCHANGED = "| Supported API contract | Unchanged from the `[baseline v1.3.0]` facade |"
+    MINOR = "| Supported API contract | Minor: adds a member |"
 
     def test_passes_on_the_current_tree(self) -> None:
         self.assertPasses()
 
     def test_passes_when_an_unchanged_facade_is_declared_unchanged(self) -> None:
         freeze_current_facade(self)
-        set_declaration_row(self, self.UNCHANGED)
+        declare_in_top_section(self, self.UNCHANGED)
         self.assertPasses()
 
     def test_fails_when_an_unchanged_facade_is_declared_changed(self) -> None:
         freeze_current_facade(self)
-        set_declaration_row(self, "| Supported API contract | Minor: adds a member |")
+        declare_in_top_section(self, self.MINOR)
         self.assertFails("is identical to [baseline")
+
+    def test_passes_when_a_changed_facade_is_declared_in_the_top_section(self) -> None:
+        declare_constant(self, FACADE, '"a b"')
+        declare_in_top_section(self, self.MINOR)
+        self.assertPasses()
 
     def test_fails_when_a_changed_facade_names_no_release_type(self) -> None:
         declare_constant(self, FACADE, '"a b"')
-        set_declaration_row(self, "| Supported API contract | Adds a member |")
+        declare_in_top_section(self, "| Supported API contract | Adds a member |")
         self.assertFails("must name the release type")
+
+    def test_fails_when_a_changed_facade_is_declared_only_in_an_older_section(self) -> None:
+        # CHANGELOG.md keeps the "Minor" row of [1.2.0]; it must not count.
+        declare_constant(self, FACADE, '"a b"')
+        self.assertFails("no CHANGELOG.md section above [1.3.0] has a")
+
+    def test_passes_when_the_release_section_declares_it_under_an_empty_unreleased(self) -> None:
+        # The release pull request: [Unreleased] is empty and [1.4.0] holds the row.
+        declare_constant(self, FACADE, '"a b"')
+        self.repo.replace("CHANGELOG.md", "## [Unreleased]\n",
+                          f"## [Unreleased]\n\n## [1.4.0] - 2027-04-29\n\n{self.MINOR}\n")
+        self.assertPasses()
 
     def test_fails_when_a_facade_literal_changes_only_in_its_spaces(self) -> None:
         freeze_current_facade(self)
-        set_declaration_row(self, self.UNCHANGED)
+        declare_in_top_section(self, self.UNCHANGED)
         declare_constant(self, FACADE, '"a  b"', baseline='"a b"')
         self.assertFails("[supported] differs from [baseline", "still claims")
 
     def test_passes_when_a_facade_literal_matches_the_baseline_exactly(self) -> None:
         freeze_current_facade(self)
-        set_declaration_row(self, self.UNCHANGED)
+        declare_in_top_section(self, self.UNCHANGED)
         declare_constant(self, FACADE, '"a  b"', baseline='"a  b"')
         self.assertPasses()
-
-    def test_fails_without_a_declaration_row(self) -> None:
-        set_declaration_row(self, "")
-        self.assertFails("CHANGELOG.md has no '| Supported API contract | ... |' row")
 
 
 class WorkflowPinPolicy(GateTestCase):
