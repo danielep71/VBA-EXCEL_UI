@@ -46,21 +46,12 @@ DEFECTS: list[tuple[str, Callable[[str], str], str]] = [
     ("encoding and line endings",
      lambda text: text + "\t\n",
      f"{EXTRA}: 1 bare LF"),
-    ("banner rule widths",
-     lambda text: text.replace("\r\nPrivate Sub", "\r\n'=====\r\nPrivate Sub"),
-     f"{EXTRA}:{at('Private Sub Extra_Probe()')}: rule is 6 cols"),
-    ("house labels",
-     lambda text: text.replace("End Sub", "Odd_Label:\r\nEnd Sub"),
-     f"{EXTRA}:{at('End Sub')}: non-house label 'Odd_Label'"),
     ("VBA analyzer",
      lambda text: text.replace("End Sub", "    UI_Nowhere\r\nEnd Sub"),
      f"{EXTRA}:{at('End Sub')}: unresolved: "),
     ("VBA syntax",
      lambda text: text.replace("    Count = 1\r\n", "    Count = (1\r\n"),
      f"{EXTRA}:{at('    Count = 1')}: all compilations: Extra_Probe: parentheses: 1 opening parenthesis never closed"),
-    ("house-style formatter",
-     lambda text: text + "\r\n",
-     f"{EXTRA}: not in house-style normal form"),
 ]
 
 
@@ -108,8 +99,7 @@ class ExtraModuleReachesEveryModuleCheck(unittest.TestCase):
         # A check that reads modules must appear in DEFECTS, or a new module
         # check could be added without proof that it sees discovered modules.
         module_checks = {"module names", "option policy", "encoding and line endings",
-                         "banner rule widths", "house labels", "VBA analyzer", "VBA syntax",
-                         "house-style formatter"}
+                         "VBA analyzer", "VBA syntax"}
         self.assertEqual({label for label, _, _ in DEFECTS}, module_checks)
 
     def test_a_clean_extra_module_passes_every_module_check(self) -> None:
@@ -154,13 +144,6 @@ class ClassAndFormModules(unittest.TestCase):
             found = run(repo, "module names")
             self.assertIn("module-name: src/C_EXCEL_UI_EXTRA.cls: declares 'C_X', "
                           "expected 'C_EXCEL_UI_EXTRA'", found)
-
-    def test_the_formatter_rejects_a_layout_it_does_not_understand(self) -> None:
-        with fixture() as repo:
-            repo.write("demo/F_EXTRA.frm", self.CLASS)
-            found = run(repo, "house-style formatter")
-            self.assertIn("formatter: demo/F_EXTRA.frm: the house-style formatter supports "
-                          "standard (.bas) modules only", found)
 
 
 if __name__ == "__main__":

@@ -188,9 +188,6 @@ VERSION_SELFTEST_CASES = [
 ]
 
 
-
-RULE_RE = re.compile(r"^'(=+|-+)$")
-
 FORBIDDEN_TRACKED_ARTIFACTS = [
     ("~$*", "Microsoft Office owner/lock file"),
     (".~lock.*#", "LibreOffice/OpenOffice lock file"),
@@ -336,7 +333,9 @@ def documented_import_order() -> list[str] | None:
 
 
 def check_module_inventory() -> None:
-    """Discover the modules every other module check iterates, and audit them.
+    """Certification: every module check and the import read this one module list.
+
+    Discover the modules every other module check iterates, and audit them.
 
     Four things fail here: a VBA module tracked outside src/, test/ or demo/;
     a src/ set that disagrees with the production configuration of
@@ -430,7 +429,9 @@ def configuration_modules(manifest: dict[str, object], name: str,
 
 
 def check_vba_project_manifest() -> None:
-    """Keep tools/vba-projects.json equal to the tracked modules.
+    """Certification: the workbook sync imports exactly the modules in vba-projects.json.
+
+    Keep tools/vba-projects.json equal to the tracked modules.
 
     The workbook synchronizer, the export comparison and the call checker all
     read their module sets from this manifest. It must parse; each tracked
@@ -507,6 +508,7 @@ def module_description_findings(descriptions: object, listed: set[str]) -> list[
 
 # --------------------------------------------------------------------------
 def check_required_files() -> None:
+    """Security: the policy, licence and release files a release depends on must exist."""
     for rel in REQUIRED_FILES:
         path = os.path.join(REPO, rel)
         if os.path.isdir(path):
@@ -517,7 +519,9 @@ def check_required_files() -> None:
 
 # --------------------------------------------------------------------------
 def check_module_names() -> None:
-    """Attribute VB_Name must match the filename.
+    """Certification: the VBE names a module from VB_Name, so it must match the file.
+
+    Attribute VB_Name must match the filename.
 
     A mismatch imports cleanly and then silently shadows or duplicates a module
     in the VBE, which is far harder to diagnose than a failed check.
@@ -544,7 +548,9 @@ def check_module_names() -> None:
 
 # --------------------------------------------------------------------------
 def check_option_policy() -> None:
-    """Require Option Explicit everywhere and Option Private Module where it applies.
+    """Certification: Option Explicit turns a misspelt name into a compile error.
+
+    Require Option Explicit everywhere and Option Private Module where it applies.
 
     Option Private Module is a standard-module statement, so it is required of
     the production and test .bas modules only.
@@ -560,6 +566,7 @@ def check_option_policy() -> None:
 
 # --------------------------------------------------------------------------
 def check_encoding_and_endings() -> None:
+    """Certification: the VBE imports only CRLF, tab-free ASCII without damage."""
     for rel in ALL_MODULES:
         data = read(rel)
         bare_lf = data.count(b"\n") - data.count(b"\r\n")
@@ -577,29 +584,12 @@ def check_encoding_and_endings() -> None:
 
 
 # --------------------------------------------------------------------------
-def check_banner_rules() -> None:
-    for rel in ALL_MODULES:
-        for n, line in enumerate(read_lines(rel), 1):
-            if RULE_RE.match(line) and len(line) != 79:
-                fail("banner-width", f"{rel}:{n}: rule is {len(line)} cols, expected 79")
-
-
-# --------------------------------------------------------------------------
-def check_house_labels() -> None:
-    """Hold every label to the vocabulary of the state of the house style."""
-    import house_style
-    from vba_analyze import logical_lines, statements
-    allowed = house_style.labels().names()
-    for rel in ALL_MODULES:
-        for n, raw in logical_lines(read(rel).decode('ascii')):
-            for statement in statements(raw):
-                code = code_only(statement).strip()
-                if re.fullmatch(r'\w+:', code) and code[:-1] not in allowed:
-                    fail('house-labels', f'{rel}:{n}: non-house label {code[:-1]!r}')
 
 
 def check_house_style_rules() -> None:
-    """Prove the rules that rewriting cannot settle, and apply them to the modules.
+    """Certification: catches VBA that compiles but misbehaves, which formatting cannot fix.
+
+    Prove the rules that rewriting cannot settle, and apply them to the modules.
 
     The fixtures run on every push. The modules are read while
     house_style.HOUSE_STYLE_ACTIVE is True, and every finding fails the check.
@@ -630,7 +620,10 @@ BREAK_STATEMENT_RE = re.compile(r"(?:^(?:\d+\s+)?|\b(?:Then|Else)\s+)(Stop|Debug
 
 
 def check_break_statements() -> None:
-    """Refuse Stop and Debug.Assert in the production modules (src/)."""
+    """Certification: a Stop or Debug.Assert halts the unattended run (#364).
+
+    Refuse Stop and Debug.Assert in the production modules (src/).
+    """
     from vba_analyze import logical_lines, statements
     for rel in PRODUCTION_MODULES:
         for n, raw in logical_lines(read(rel).decode('ascii')):
@@ -642,6 +635,7 @@ def check_break_statements() -> None:
 
 
 def check_vba_analyzer() -> None:
+    """Certification: an unresolved call is a compile error Excel reports only at run time."""
     from pathlib import Path
 
     from vba_analyze import run
@@ -653,6 +647,7 @@ def check_vba_analyzer() -> None:
 
 
 def check_vba_analyzer_selftest() -> None:
+    """Certification: proves the VBA analyzer still fails on its fixtures."""
     from vba_analyze_fixtures import selftest
     findings, count = selftest()
     for finding in findings:
@@ -661,7 +656,10 @@ def check_vba_analyzer_selftest() -> None:
 
 
 def check_vba_syntax() -> None:
-    """Hold every module of every configuration to the #203 compile-error rules."""
+    """Certification: a compile error in any of the three compilations stops the workbook.
+
+    Hold every module of every configuration to the #203 compile-error rules.
+    """
     from vba_syntax import load_projects, run, summary
     from vba_syntax_fixtures import selftest
     errors, count = selftest()
@@ -682,13 +680,17 @@ def check_vba_syntax() -> None:
 
 
 def check_titlebar_control() -> None:
+    """Certification: keeps the title-bar mutation controls able to fail the suite."""
     from titlebar_control_fixtures import selftest
     for finding in selftest(REPO, [rel for rel in TEST_MODULES if is_standard_module(rel)]):
         fail('title-bar control regression', finding)
 
 
 def check_winapi_error_capture() -> None:
-    """Hold every WinAPI call in src/ and test/ to the #27 capture sequence."""
+    """Certification: a WinAPI error read late reports the wrong failure.
+
+    Hold every WinAPI call in src/ and test/ to the #27 capture sequence.
+    """
     from winapi_capture_fixtures import run, selftest
     errors, count = selftest()
     for finding in errors:
@@ -699,13 +701,17 @@ def check_winapi_error_capture() -> None:
 
 
 def check_certification_manifest() -> None:
-    """Hold the VBA registry, dispatch and call sites of the mandatory cases to the manifest (#42)."""
+    """Certification: every mandatory case must be registered, dispatched and called.
+
+    Hold the VBA registry, dispatch and call sites of the mandatory cases to the manifest (#42).
+    """
     from certification_manifest import run
     for finding in run(REPO):
         fail("certification manifest", finding)
 
 
 def check_certification_manifest_selftest() -> None:
+    """Certification: proves the manifest check still fails on its fixtures."""
     from certification_manifest import selftest
     errors, count = selftest()
     for finding in errors:
@@ -714,6 +720,7 @@ def check_certification_manifest_selftest() -> None:
 
 
 def check_demo_cleanup() -> None:
+    """Certification: the demo cleanup cases must keep the source shapes they test."""
     from demo_cleanup_fixtures import selftest
     findings, count = selftest(REPO)
     for finding in findings:
@@ -733,7 +740,9 @@ def import_vba_api() -> ModuleType | None:
 
 
 def check_public_api() -> None:
-    """Diff the full declaration contract against the versioned manifest.
+    """Public API: every declaration change must reach the versioned manifest.
+
+    Diff the full declaration contract against the versioned manifest.
 
     Recording only module, kind and name detected a member appearing or
     disappearing and nothing else, so a reordered parameter, a ByVal turned
@@ -792,7 +801,9 @@ SEMVER_WORDS = ("patch", "minor", "major")
 
 
 def check_supported_api_declaration() -> None:
-    """Require a Semantic Versioning statement whenever the facade moves.
+    """Public API: a supported-surface change must be declared as a SemVer event.
+
+    Require a Semantic Versioning statement whenever the facade moves.
 
     Documented policy is not a gate. The manifest carries the facade as it
     stood at the last release in its [baseline] section, so a change to the
@@ -856,7 +867,9 @@ def check_supported_api_declaration() -> None:
 
 
 def check_release_state_selftest() -> None:
-    """Run the VERSION rules against their own fixtures.
+    """Public API: proves the VERSION rules still fail on their fixtures.
+
+    Run the VERSION rules against their own fixtures.
 
     Two other checks derive from this file, so a rule that quietly accepted
     anything would weaken them without ever reporting a thing.
@@ -876,7 +889,9 @@ def check_release_state_selftest() -> None:
 
 
 def check_public_api_selftest() -> None:
-    """Run the contract model's own fixtures.
+    """Public API: proves the contract model still fails on its fixtures.
+
+    Run the contract model's own fixtures.
 
     The manifest is only as good as the parser that produces it. A model that
     silently normalised a ByRef flip away would keep the gate green through
@@ -1043,7 +1058,10 @@ def workflow_findings(rel: str, text: str, require_tag_trigger: bool = False) ->
 
 
 def check_workflow_policy() -> None:
-    """Enforce immutable Action pins across every tracked workflow."""
+    """Security: a tag-pinned Action can be replaced under the workflow.
+
+    Enforce immutable Action pins across every tracked workflow.
+    """
     tracked = git_tracked_files()
     if tracked is None:
         return
@@ -1140,7 +1158,9 @@ WORKFLOW_SELFTEST_CASES = [
 
 
 def check_workflow_policy_selftest() -> None:
-    """Run the pin policy against its own fixtures.
+    """Security: proves the pin policy still fails on its fixtures.
+
+    Run the pin policy against its own fixtures.
 
     The policy is one regular expression away from accepting everything, and
     the only symptom would be a green gate. Every tracked workflow inherits
@@ -1251,6 +1271,7 @@ def workflow_control_findings(rel: str, text: str) -> list[str]:
 
 
 def check_workflow_controls() -> None:
+    """Security: workflow write scopes, timeouts and pip hashes stay within policy."""
     tracked = git_tracked_files()
     if tracked is None:
         return
@@ -1335,7 +1356,10 @@ WORKFLOW_CONTROL_CASES = [
 
 
 def check_workflow_controls_selftest() -> None:
-    """Run the workflow controls against their own fixtures."""
+    """Security: proves the workflow controls still fail on their fixtures.
+
+    Run the workflow controls against their own fixtures.
+    """
     for label, text, expected in WORKFLOW_CONTROL_CASES:
         found = workflow_control_findings(".github/workflows/fixture.yml", text)
         if len(found) != expected:
@@ -1728,7 +1752,10 @@ def push_branch_findings(rel: str, text: str) -> list[str]:
 
 
 def check_branch_coverage() -> None:
-    """Hold Dependabot and the workflows to the default branch."""
+    """Security: Dependabot and the workflows must cover the default branch.
+
+    Hold Dependabot and the workflows to the default branch.
+    """
     # Each of these has rules of its own, which include main where it matters.
     dedicated: dict[str, Callable[[str, str], list[str]]] = {
         DEPENDABOT_CONFIG: dependabot_findings,
@@ -1998,7 +2025,9 @@ PUSH_BRANCH_SELFTEST_CASES = [
 ]
 
 def check_branch_coverage_selftest() -> None:
-    """Run the branch-coverage rules against their own fixtures.
+    """Security: proves the branch-coverage rules still fail on their fixtures.
+
+    Run the branch-coverage rules against their own fixtures.
 
     A rule that read nothing would report nothing, and a green gate would then
     say every branch is covered when none is checked.
@@ -2026,22 +2055,13 @@ def check_branch_coverage_selftest() -> None:
 
 
 # --------------------------------------------------------------------------
-# Characters a Markdown renderer treats as escapable. A backslash before any of
-# them is markup, not text.
-ESCAPABLE = r"[\\`*_{}\[\]()#+\-.!|<>&\"'~=:;,/$%^?@]"
 
-ESCAPE_RE = re.compile(r"\\(" + ESCAPABLE + ")")
 
 # A fence may be indented by at most three spaces. Four or more make the line
 # indented code, whose backticks are content and open no block.
 FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 INLINE_CODE_RE = re.compile(r"`+[^`]*`+")
-
-
-def strip_inline_code(line: str) -> str:
-    """Blank out inline code spans, preserving length so columns stay true."""
-    return INLINE_CODE_RE.sub(lambda m: " " * len(m.group(0)), line)
 
 
 def fence_opener(line: str) -> tuple[str, int] | None:
@@ -2072,133 +2092,6 @@ def closes_fence(line: str, fence: tuple[str, int]) -> bool:
     m = FENCE_RE.match(line)
     return bool(m and m.group(1)[0] == fence[0] and len(m.group(1)) >= fence[1]
                 and not line[m.end():].strip())
-
-
-def escape_findings(rel: str, text: str) -> list[str]:
-    r"""Report Markdown punctuation escaped outside code.
-
-    A WYSIWYG editor escapes every character it thinks is markup, and both
-    independent review archives arrived with several hundred of them: headings
-    read `## 1\. Executive assessment`, module names read `M\_EXCEL\_UI`, and a
-    horizontal rule read `\---`. The documents rendered as literal backslashes
-    and nobody noticed for two releases.
-
-    The check reads only rendered lines, and deliberately does not look inside
-    fenced blocks, HTML comment blocks or inline code. A backslash there is data — a Windows path, a regular
-    expression — and flagging it would make the gate wrong about correct
-    documents. This is a deliberate boundary: the rule detects characteristic
-    escaping in prose, not every possible backslash a WYSIWYG editor can emit.
-    """
-    findings: list[str] = []
-
-    for n, line in rendered_markdown_lines(text):
-        found = ESCAPE_RE.findall(strip_inline_code(line))
-        if found:
-            findings.append(
-                f"{rel}:{n}: escaped Markdown outside code: "
-                + ", ".join(f"\\{c}" for c in found)
-                + "; this is what a WYSIWYG editor leaves behind, and it "
-                  "renders as a literal backslash"
-            )
-
-    return findings
-
-
-def check_markdown_escapes() -> None:
-    """Fail on escaped Markdown punctuation in any tracked document."""
-    tracked = git_tracked_files()
-    if tracked is None:
-        return
-
-    for rel in sorted(r for r in tracked if r.endswith(".md")):
-        for finding in escape_findings(rel, read(rel).decode("utf-8")):
-            fail("markdown-escapes", finding)
-
-
-ESCAPE_SELFTEST_CASES = [
-    # Every escape class observed in the two withdrawn archives.
-    ("an escaped underscore is reported (\\_)", "The M\\_EXCEL\\_UI module.\n", 1),
-    ("an escaped asterisk is reported (\\*)", "\\*\\*Repository:\\*\\*\n", 1),
-    ("an escaped hyphen is reported (\\-)", "\\---\n", 1),
-    ("an escaped period is reported (\\.)", "## 1\\. Executive assessment\n", 1),
-    ("an escaped bracket is reported (\\[)", "\\[a link](x)\n", 1),
-    ("an escaped ampersand is reported (\\&)", "Discussions/Q\\&A channel\n", 1),
-
-    # Fence boundaries: the character and its length both matter.
-    ("a four-backtick fence is not closed by three backticks",
-     "````text\nA\\_B\n```\nM\\_EXCEL\\_UI still inside\n````\n", 0),
-    ("a four-backtick fence is closed by four backticks",
-     "````text\nA\\_B\n````\nM\\_EXCEL\\_UI in prose\n", 1),
-    ("a tilde fence is not closed by backticks",
-     "~~~text\nA\\_B\n```\nM\\_EXCEL\\_UI still inside\n~~~\n", 0),
-    ("a longer closing fence still closes the block",
-     "```text\nA\\_B\n`````\nM\\_EXCEL\\_UI in prose\n", 1),
-
-    # Fences inside list items are read at the item's content column.
-    ("a fence indented to a bullet item's content is code",
-     "- Example:\n  ```text\n  A\\_B\n  ```\n\nM\\_EXCEL\\_UI in prose\n", 1),
-    ("a fence after a list marker is code, and its closing fence opens nothing",
-     "- ```text\n  A\\_B\n  ```\n\nM\\_EXCEL\\_UI in prose\n", 1),
-    ("a nested item's fence is code",
-     "- Outer\n  - Inner\n    ```text\n    A\\_B\n    ```\n  - Next\n\nM\\_EXCEL\\_UI in prose\n", 1),
-    ("an empty item ends at the blank line after it, so its fence is top level",
-     "-\n\n  ```text\nA\\_B\n  ```\n", 0),
-    ("a setext underline ends an item's paragraph, so the next line ends the item",
-     "- Item\n  ===\nOutside\n\n  ```text\nA\\_B\n  ```\n", 0),
-    ("a marker of another list type ends the item before it, whatever its number",
-     "- Item\n2. Two\n\n  ```text\nA\\_B\n  ```\n", 0),
-    ("a fence indented four spaces in an ordered item is code",
-     "1. Step\n\n    ```text\n    C:\\_scratch\\file\n    ```\n", 0),
-    ("a top-level fence is code", "```text\nC:\\_scratch\\file\n```\n", 0),
-    ("indented code is not a fence and hides nothing after it",
-     "Text\n\n    ```\n\nM\\_EXCEL\\_UI in prose\n", 1),
-
-    # Content that legitimately contains backslashes or looks like it does.
-    ("a URL is not an escape", "See https://example.com/a_b/c-d.html for more.\n", 0),
-    ("a bare Windows path in a fence is data",
-     "```text\n%TEMP%\\commit-msg.txt\n```\n", 0),
-    ("a VBA listing in a fence is data",
-     "```vb\nUI_Hide = 0\nUI\\_Show = 1\n```\n", 0),
-    ("a regular expression in a fence is data",
-     "```python\nre.compile(r\"^\\d+\\.\\d+$\")\n```\n", 0),
-    ("an underscore without a backslash is not an escape",
-     "The M_EXCEL_UI module and its UI_Hide member.\n", 0),
-    ("a table row is not an escape", "| Area | State |\n|---|---|\n", 0),
-    ("clean prose passes", "# Heading\n\nSome text with M_EXCEL_UI in it.\n", 0),
-    ("an escaped heading is reported", "## 1\\. Executive assessment\n", 1),
-    ("an escaped underscore is reported", "The M\\_EXCEL\\_UI module.\n", 1),
-    ("an escaped rule is reported", "\\---\n", 1),
-    ("a backslash inside a fenced block is data",
-     "```text\nC:\\Users\\dpenza\\file.txt\n```\n", 0),
-    ("an escapable character inside a fenced block is data",
-     "```python\nre.compile(r\"\\.txt$\")\n```\n", 0),
-    ("a tilde fence is honoured too",
-     "~~~text\nA\\_B\n~~~\n", 0),
-    ("a closed fence does not swallow the prose that follows",
-     "```text\ncode\n```\n\nThen M\\_EXCEL\\_UI in prose.\n", 1),
-    ("a backslash inside an inline code span is data",
-     "Commit messages go in `%TEMP%\\commit-msg.txt` for encoding reasons.\n", 0),
-    ("an escapable character inside an inline code span is data",
-     "The pattern `\\.md$` matches documents.\n", 0),
-    ("an escape beside an inline code span is still reported",
-     "The `code` and the M\\_EXCEL\\_UI module.\n", 1),
-    ("several escapes on one line are one finding",
-     "\\*\\*Repository:\\*\\* M\\_EXCEL\\_UI\n", 1),
-]
-
-
-def check_markdown_escape_selftest() -> None:
-    """Run the escape rules against their own fixtures.
-
-    Fence handling is the part that can silently invert: a rule that treated
-    the whole file as fenced would report nothing and look healthy.
-    """
-    for label, text, expected in ESCAPE_SELFTEST_CASES:
-        found = escape_findings("fixture.md", text)
-        if len(found) != expected:
-            fail("markdown-escape-selftest",
-                 f"{label}: expected {expected} finding(s), got {len(found)}"
-                 + (f" | {found}" if found else ""))
 
 
 # --------------------------------------------------------------------------
@@ -2451,7 +2344,9 @@ def documented_command_findings(rel: str, text: str, read_source: SourceReader) 
 
 
 def check_documented_commands() -> None:
-    """Hold every tool invocation the documentation quotes as code to the tool.
+    """Caught stale commands during #328, #329 and #331.
+
+    Hold every tool invocation the documentation quotes as code to the tool.
 
     Each tracked Markdown file except the changelog is read for tools/*.py,
     tools/*.ps1 and tools/*.cmd paths in fenced code and inline code. The tool
@@ -2548,7 +2443,9 @@ DOCUMENTED_COMMANDS_SELFTEST_CASES = [
 
 
 def check_documented_commands_selftest() -> None:
-    """Run the documented-command rules against their own fixtures.
+    """Caught stale commands: proves the documented-command rules still fail on fixtures.
+
+    Run the documented-command rules against their own fixtures.
 
     A rule that stopped finding invocations would report nothing and look
     healthy on the real documentation; the failing fixtures catch that.
@@ -2611,7 +2508,9 @@ def denylist_findings(tracked: Iterable[str], present: Iterable[str]) -> list[tu
 
 
 def check_private_review_denylist() -> None:
-    """Fail when a private document is tracked or present in the tree.
+    """Security: private review documents must never be tracked.
+
+    Fail when a private document is tracked or present in the tree.
 
     Both are checked. The index catches it after a commit; the working tree
     catches it before one, which is the only moment the mistake is cheap.
@@ -2669,7 +2568,9 @@ DENYLIST_SELFTEST_CASES = [
 
 
 def check_private_review_denylist_selftest() -> None:
-    """Run the denylist against its own fixtures.
+    """Security: proves the denylist still fails on its fixtures.
+
+    Run the denylist against its own fixtures.
 
     A denylist with no fixtures is a list of strings nobody has ever seen
     reject anything. Both directions matter: a pattern that denies everything
@@ -2868,7 +2769,9 @@ def changelog_findings(text: str, version: str | None) -> list[str]:  # noqa: C9
 
 
 def check_release_state() -> None:
-    """Reject known stale release markers and a malformed root VERSION.
+    """Public API: VERSION states which release of the API every module carries.
+
+    Reject known stale release markers and a malformed root VERSION.
 
     This is the check that would have caught the tagged README still carrying a
     Release Candidate badge and an unchecked release checklist. It also checks
@@ -2987,7 +2890,10 @@ def forbidden_tracked_reason(path: str) -> str | None:
 
 
 def check_repository_hygiene() -> None:
-    """Keep .gitignore, the Git index, and the release-binary policy aligned."""
+    """Security: Office lock files and release binaries must stay out of the index.
+
+    Keep .gitignore, the Git index, and the release-binary policy aligned.
+    """
     ignore_rules = {
         line.strip()
         for line in read(".gitignore").decode("utf-8").splitlines()
@@ -3577,6 +3483,7 @@ def heading_anchors(text: str) -> list[str]:
 
 
 def check_markdown_links() -> None:
+    """Caught broken links during #328, #329 and #331."""
     md_files: list[str] = []
     for root, dirs, files in os.walk(REPO):
         dirs[:] = [d for d in dirs if d != ".git"]
@@ -3604,100 +3511,19 @@ def check_markdown_links() -> None:
 
 
 # --------------------------------------------------------------------------
-def check_formatter() -> None:
-    sys.path.insert(0, os.path.join(REPO, "tools"))
-    try:
-        import reformat
-    except Exception as exc:                                  # pragma: no cover
-        fail("formatter", f"tools/reformat.py could not be imported: {exc}")
-        return
-
-    for rel in ALL_MODULES:
-        if not is_standard_module(rel):
-            # The formatter's rules are written for standard modules. A class
-            # or form export has a header it would rewrite, so it fails here
-            # explicitly until the formatter learns that layout.
-            fail("formatter", f"{rel}: the house-style formatter supports "
-                              f"standard (.bas) modules only")
-            continue
-        path = os.path.join(REPO, rel)
-        name = reformat.module_name_of(path)
-        if name is None:
-            fail("formatter", f"{rel}: no Attribute VB_Name")
-            continue
-        try:
-            expected = reformat.reformat(path, name).encode("ascii")
-        except (ValueError, OSError) as exc:
-            fail("formatter", f"{rel}: {exc}")
-            continue
-        if read(rel) != expected:
-            fail("formatter", f"{rel}: not in house-style normal form "
-                              f"(run tools/reformat.py --write)")
-
-
-def check_formatter_selftest() -> None:
-    """Run the formatter's own rule fixtures.
-
-    The formatter is the one tool here whose defects the VBA suite cannot see,
-    and --check passing proves only that today's modules contain no construct
-    that trips it. Running the fixtures on every push is what turns that into
-    a gate rather than a hope.
-    """
-    sys.path.insert(0, os.path.join(REPO, "tools"))
-    try:
-        import reformat
-    except Exception as exc:                                  # pragma: no cover
-        fail("formatter-selftest",
-             f"tools/reformat.py could not be imported: {exc}")
-        return
-
-    if not hasattr(reformat, "selftest"):
-        fail("formatter-selftest", "tools/reformat.py exposes no selftest()")
-        return
-
-    for finding in reformat.selftest():
-        fail("formatter-selftest", finding.replace("\n", " | "))
-
-
-# --------------------------------------------------------------------------
 def check_repository_policy() -> None:
+    """Certification: Git and EditorConfig must keep VBA exports CRLF and local artifacts out."""
     import repository_policy
     for finding in repository_policy.check(REPO):
         fail('repository policy', finding)
 
 
 def check_repository_policy_selftest() -> None:
+    """Certification: proves the repository policy still fails on its fixtures."""
     import repository_policy
     findings, count = repository_policy.selftest(REPO)
     for finding in findings:
         fail('repository policy self-test', finding)
-
-
-def check_label_catalogue() -> None:
-    """docs/ISSUE_LABELS.md must state the catalogue in .github/labels.json."""
-    try:
-        labels = json.loads(read(".github/labels.json").decode("utf-8"))["labels"]
-        guide = read("docs/ISSUE_LABELS.md").decode("utf-8")
-    except (OSError, ValueError, KeyError) as exc:
-        fail("label-catalogue", f"cannot read the catalogue: {exc}")
-        return
-
-    count = len(labels)
-    if f"badge/labels-{count}-" not in guide:
-        fail("label-catalogue", f"docs/ISSUE_LABELS.md badge does not show {count} labels")
-    if f"defines {count} issue labels" not in guide:
-        fail("label-catalogue", f"docs/ISSUE_LABELS.md does not state {count} labels")
-
-    rows = re.findall(r"^\| `([^`]+)` \| `#([0-9A-F]{6})` \| (.+?) \|$", guide, re.M)
-    expected = [(label["name"], label["color"], label["description"]) for label in labels]
-    if rows != expected:
-        missing = sorted(set(expected) - set(rows))
-        extra = sorted(set(rows) - set(expected))
-        detail = "; ".join(
-            [f"missing or different: {m[0]}" for m in missing]
-            + [f"not in labels.json: {e[0]}" for e in extra]
-        ) or "rows are out of order"
-        fail("label-catalogue", f"docs/ISSUE_LABELS.md catalogue table: {detail}")
 
 
 CHECKS: list[tuple[str, Callable[[], None]]] = [
@@ -3709,8 +3535,6 @@ CHECKS: list[tuple[str, Callable[[], None]]] = [
     ("module names", check_module_names),
     ("option policy", check_option_policy),
     ("encoding and line endings", check_encoding_and_endings),
-    ("banner rule widths", check_banner_rules),
-    ("house labels", check_house_labels),
     ("house-style rules", check_house_style_rules),
     ("break statements", check_break_statements),
     ("VBA analyzer", check_vba_analyzer),
@@ -3734,15 +3558,10 @@ CHECKS: list[tuple[str, Callable[[], None]]] = [
     ("release state self-test", check_release_state_selftest),
     ("repository hygiene", check_repository_hygiene),
     ("markdown links", check_markdown_links),
-    ("markdown escapes", check_markdown_escapes),
-    ("markdown escape self-test", check_markdown_escape_selftest),
     ("documented commands", check_documented_commands),
     ("documented commands self-test", check_documented_commands_selftest),
-    ("label catalogue", check_label_catalogue),
     ("private review denylist", check_private_review_denylist),
     ("private review denylist self-test", check_private_review_denylist_selftest),
-    ("house-style formatter", check_formatter),
-    ("formatter self-test", check_formatter_selftest),
 ]
 
 

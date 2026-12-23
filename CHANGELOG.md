@@ -134,6 +134,10 @@ entries use the first six.
 - `tools/wiki_badges.py`, the *Wiki badges* workflow and the Wiki check of
   `release.py ready`, which no longer takes `--wiki`; no release step reads
   the Wiki ([#329](https://github.com/danielep71/VBA-EXCEL_UI/issues/329)).
+- Seven static checks that duplicated `reformat.py --check` or never caught a
+  problem: banner widths, house labels, Markdown escapes and their self-test,
+  the label catalogue table, and the formatter check and its self-test. Every
+  remaining check names its reason ([#333](https://github.com/danielep71/VBA-EXCEL_UI/issues/333)).
 
 ---
 

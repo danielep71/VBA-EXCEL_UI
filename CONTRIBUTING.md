@@ -81,8 +81,14 @@ Fix the findings in the code, not by silencing them:
 
 Each tool explains its own checks in its `--help` and source header, for
 example `python3 tools/vba_syntax.py` for the syntax rules. To run the Python
-tests alone, use `python3 tools/run_tests.py`. A new gate check needs a passing
-and a failing test in `tests/test_gate_checks.py`.
+tests alone, use `python3 tools/run_tests.py`.
+
+A check stays only while it earns its run time: it caught a real problem in
+the last two releases, or it guards security, the public API or the Excel
+certification. Every `check_*` function in `tools/check_repo.py` gives its
+reason in the first line of its docstring. Propose a new check only together
+with the problem it would have caught, and give it a passing and a failing test
+in `tests/test_gate_checks.py`.
 
 <a id="source-first-vba"></a>
 
@@ -177,8 +183,8 @@ rulesets and the repository settings.
 - The root `VERSION` file is the release number; every module header's
   `VERSION` field follows it. Change it only in a release, as
   [RELEASING.md](RELEASING.md) describes.
-- Edit Markdown as text, never in a WYSIWYG editor: the gate fails on escaped
-  punctuation such as `\_` outside code.
+- Edit Markdown as text, never in a WYSIWYG editor, which escapes punctuation
+  such as `_` and leaves literal backslashes in the rendered page.
 
 Independent review documents are not committed: the gate denies any path
 matching `*INDEPENDENT_CODE_REVIEW*`. Cite each finding by the issue that

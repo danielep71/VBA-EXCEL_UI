@@ -24,7 +24,6 @@ from gate_fixture import (
     house_rules_fixtures,
     house_style,
     planted_module,
-    reformat,
     vba_api,
     vba_house_rules,
 )
@@ -232,38 +231,6 @@ class EncodingAndLineEndings(GateTestCase):
         self.repo.append(RUNTIME, b"x \t\xe9\n")
         self.assertFails(f"{RUNTIME}: 1 bare LF", f"{RUNTIME}: contains tab characters",
                          f"{RUNTIME}: 1 non-ASCII bytes", "trailing whitespace")
-
-
-class BannerRuleWidths(GateTestCase):
-    check = "banner rule widths"
-
-    def test_passes_on_the_current_tree(self) -> None:
-        self.assertPasses()
-
-    def test_fails_on_a_short_rule(self) -> None:
-        self.repo.replace(RUNTIME, RULE, "'" + "=" * 70 + "\r\n")
-        self.assertFails("rule is 71 cols, expected 79")
-
-
-class HouseLabels(GateTestCase):
-    check = "house labels"
-
-    def test_passes_on_the_current_tree(self) -> None:
-        self.assertPasses()
-
-    def test_fails_on_a_label_outside_the_house_vocabulary(self) -> None:
-        self.repo.replace(RUNTIME, "\r\nEnd Sub\r\n", "\r\nBogus_Label:\r\nEnd Sub\r\n")
-        self.assertFails("non-house label 'Bogus_Label'")
-
-    def test_fails_on_the_spelling_of_the_other_state_of_the_style(self) -> None:
-        other = house_style.labels(not house_style.HOUSE_STYLE_ACTIVE)
-        self.repo.replace(RUNTIME, "\r\nEnd Sub\r\n", f"\r\n{other.handler}:\r\nEnd Sub\r\n")
-        self.assertFails(f"non-house label '{other.handler}'")
-
-    def test_the_vocabulary_follows_the_switch(self) -> None:
-        # The tree speaks one vocabulary; the other state of the switch must reject it.
-        with patch.object(house_style, "HOUSE_STYLE_ACTIVE", not house_style.HOUSE_STYLE_ACTIVE):
-            self.assertFails("non-house label")
 
 
 class BreakStatements(GateTestCase):
@@ -1069,28 +1036,6 @@ class MarkdownLinks(GateTestCase):
         self.assertFails("docs/RIBBON_SDI_BEHAVIOR.md: broken internal anchor #no-such-heading")
 
 
-class MarkdownEscapes(GateTestCase):
-    check = "markdown escapes"
-
-    def test_passes_on_the_current_tree(self) -> None:
-        self.assertPasses()
-
-    def test_fails_on_escaped_punctuation_in_prose(self) -> None:
-        self.repo.append("docs/RIBBON_SDI_BEHAVIOR.md", "\nThe M\\_EXCEL\\_UI module.\n")
-        self.assertFails("docs/RIBBON_SDI_BEHAVIOR.md:", "escaped Markdown outside code: \\_, \\_")
-
-
-class MarkdownEscapeSelfTest(GateTestCase):
-    check = "markdown escape self-test"
-
-    def test_passes_on_the_current_tree(self) -> None:
-        self.assertPasses()
-
-    def test_fails_when_no_escape_is_recognised(self) -> None:
-        with patch.object(check_repo, "ESCAPE_RE", NEVER):
-            self.assertFails("an escaped underscore is reported")
-
-
 class DocumentedCommands(GateTestCase):
     check = "documented commands"
     DOC = "docs/RIBBON_SDI_BEHAVIOR.md"
@@ -1144,21 +1089,6 @@ class DocumentedCommandsSelfTest(GateTestCase):
             self.assertFails("a valid PowerShell invocation passes")
 
 
-class LabelCatalogue(GateTestCase):
-    check = "label catalogue"
-
-    def test_passes_on_the_current_tree(self) -> None:
-        self.assertPasses()
-
-    def test_fails_when_a_documented_colour_differs(self) -> None:
-        self.repo.replace("docs/ISSUE_LABELS.md", "| `ribbon` | `#D4C5F9` |", "| `ribbon` | `#D4C5FA` |")
-        self.assertFails("docs/ISSUE_LABELS.md catalogue table: missing or different: ribbon")
-
-    def test_fails_when_the_documented_count_differs(self) -> None:
-        self.repo.replace("docs/ISSUE_LABELS.md", "defines 27 issue labels", "defines 26 issue labels")
-        self.assertFails("docs/ISSUE_LABELS.md does not state 27 labels")
-
-
 class PrivateReviewDenylist(GateTestCase):
     check = "private review denylist"
     REVIEW = "docs/INDEPENDENT_CODE_REVIEW_V9.9.9.md"
@@ -1184,22 +1114,6 @@ class PrivateReviewDenylistSelfTest(GateTestCase):
     def test_fails_when_nothing_is_denied(self) -> None:
         with patch.object(check_repo, "PRIVATE_PATTERNS", []):
             self.assertFails("should have been denied")
-
-
-class HouseStyleFormatter(GateTestCase):
-    check = "house-style formatter"
-
-    def test_passes_on_the_current_tree(self) -> None:
-        self.assertPasses()
-
-    def test_fails_on_formatting_drift(self) -> None:
-        self.repo.append(RUNTIME, "\r\n\r\n")
-        self.assertFails(f"{RUNTIME}: not in house-style normal form")
-
-    def test_holds_the_tree_to_the_form_the_switch_names(self) -> None:
-        other = not house_style.HOUSE_STYLE_ACTIVE
-        with patch.object(house_style, "HOUSE_STYLE_ACTIVE", other):
-            self.assertFails(f"{RUNTIME}: not in house-style normal form")
 
 
 class HouseStyleRules(GateTestCase):
@@ -1262,17 +1176,6 @@ class HouseStyleRules(GateTestCase):
             self.assertEqual(self.findings(), [])
         with patch.object(house_style, "HOUSE_STYLE_ACTIVE", True):
             self.assertFails("src/M_EXCEL_UI_EXTRA.bas:", "no documentation header")
-
-
-class FormatterSelfTest(GateTestCase):
-    check = "formatter self-test"
-
-    def test_passes_on_the_current_tree(self) -> None:
-        self.assertPasses()
-
-    def test_fails_when_jumps_are_not_renamed(self) -> None:
-        with patch.object(reformat, "rename_label_text", lambda text: text):
-            self.assertFails("a real jump is still renamed")
 
 
 if __name__ == "__main__":
