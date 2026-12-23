@@ -401,9 +401,10 @@ window is not the active one
 | `UI_RibbonActivateCapturedWindow` | The captured window is activated, the Ribbon is written, and the window that was active is activated again. |
 | `UI_RibbonLeaveUnchanged` | The Ribbon is not read or written, and nothing is reported for it. |
 
-Under every policy a captured window that has closed is a `Ribbon` failure, and
-nothing is activated. Any other value is a `RibbonPolicy` failure: the Ribbon
-is left alone and the other elements are still restored.
+Under the default and the activation policies a captured window that has
+closed is a `Ribbon` failure, and nothing is activated. Any other value is a
+`RibbonPolicy` failure: the Ribbon is left alone and the other elements are
+still restored.
 
 The activation policy checks each window by its handle, never by caption or
 position. Its failures precede those of the application-level and window-level
@@ -588,7 +589,9 @@ each feature of the API on one page:
 - The **NOW** column shows each element's state in the active window;
   **REFRESH STATE** reads it again.
 - **KIOSK**, **ANALYST** and **MINIMAL** apply a view of all eight elements;
-  **SHOW ALL UI** shows every element in every window.
+  **SHOW ALL UI** shows the Ribbon and the title bar of the active window, the
+  headings, sheet tabs and gridlines of every window, and the Excel-wide
+  elements.
 - **Target scope** and **Ribbon restore** set the `TargetScope` and the
   `RibbonPolicy` the actions use; **CAPTURE STATE**, **RESTORE STATE** and
   **CLEAR SNAPSHOT** drive the snapshot.
@@ -657,7 +660,7 @@ Excel for macOS, Excel for the web and non-Excel VBA hosts are not supported.
 - **Windows only.** Title-bar control depends on WinAPI.
 - **Current Excel instance.** Application-level properties affect the running Excel process.
 - **In memory only, no durable transaction.** Snapshots do not survive VBA reset or Excel restart, and process termination can prevent restoration.
-- **Ribbon restoration is not window-identity-safe.** Restore refuses an inactive captured window unless you choose `UI_RibbonActivateCapturedWindow`, which fires activation events in your code ([Ribbon restore policies](#ribbon-restore-policies)).
+- **Ribbon restore needs the captured window active.** Restore refuses an inactive captured window unless you choose `UI_RibbonActivateCapturedWindow`, which fires activation events in your code ([Ribbon restore policies](#ribbon-restore-policies)).
 - **Ribbon behaviour is measured on two hosts.** Excel 16.0 builds 20131 and 20430, 64-bit. It can vary by Office channel, update ring and administrative policy ([docs/RIBBON_SDI_BEHAVIOR.md](docs/RIBBON_SDI_BEHAVIOR.md)).
 - **Best-effort Ribbon and frame behavior.** Excel, Windows, add-ins, and window mode can affect visible results.
 - **Not a security boundary.** Hidden Excel UI does not prevent other code or informed users from changing state.

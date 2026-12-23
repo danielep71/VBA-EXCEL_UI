@@ -86,9 +86,9 @@ handler that calls the API while the restore runs:
 
 | Stage | Meaning |
 |---|---|
-| `Ribbon` | The captured window is closed, its handle changed, or it is not active under the default policy; nothing was written and no window was activated |
+| `Ribbon` | The captured window is closed, its handle changed or, under the default policy, it is not active (nothing written, no window activated); or the Ribbon write itself failed |
 | `RibbonActivate` | The activation policy could not make the captured window active; the Ribbon was not written |
-| `RibbonFocus` | The Ribbon was written, but the window that was active before could not be activated again; focus stays on the captured window |
+| `RibbonFocus` | The window that was active before could not be activated again after the Ribbon step, whether or not the write succeeded; focus stays where it is |
 | `RibbonPolicy` | The `RibbonPolicy` value is not a `UIRibbonRestorePolicy` member; the Ribbon was left alone and the other elements were restored |
 | `RestoreInProgress` | A restore or capture was called, for example from a `Workbook_WindowActivate` handler, while a restore was running; the running restore is unchanged |
 
@@ -167,7 +167,10 @@ These texts can follow `TitleBar |` or `Ribbon |` in a failure entry:
 | `no active Excel Window owns the Ribbon; its state was not captured` | Capture found no active window for the Ribbon | Capture with a workbook window active |
 | `captured Ribbon window is no longer open or usable; no state was applied` | The window the Ribbon was read from has closed or no longer responds | Capture again, or set the Ribbon with `UI_SetExcelUI` |
 | `captured Ribbon window is no longer open or usable; its frame handle changed, so no state was applied` | The retained Window now reports another handle | Capture again |
-| `previously active window is no longer open or usable; focus was left on the captured Ribbon window` | Stage `RibbonFocus`: the Ribbon was restored but focus could not return | Activate the window you want |
+| `captured Ribbon window is not the active window; the Ribbon acts only on the active window, so no state was applied and no window was activated` | Default policy: another window is active | Activate the captured window and restore again, or pass `UI_RibbonActivateCapturedWindow` |
+| `no Excel Window is active; the Ribbon was not restored and no window was activated` | No workbook window is active during the restore | Activate the captured window and restore again |
+| `captured Ribbon window could not be activated; the Ribbon was not restored` | Stage `RibbonActivate`: the activation policy could not make the captured window active | Activate the captured window yourself and restore again |
+| `previously active window is no longer open or usable; focus was left on the captured Ribbon window` | Stage `RibbonFocus`: focus could not return after the Ribbon step | Activate the window you want |
 
 ---
 
