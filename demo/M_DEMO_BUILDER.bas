@@ -70,6 +70,8 @@ Option Private Module
 '                mode, the protected-sheet reset, the page-break handling,
 '                the cleanup probe, the button click effect, validation lists,
 '                workbook names and ActiveX check boxes are removed (#330).
+'   2026-12-23 - A workbook name with an apostrophe no longer unbinds the
+'                buttons (#346).
 '
 ' UPDATED
 '   2026-12-23
@@ -569,10 +571,13 @@ Public Sub DEMO_Btn_Add( _
 '
 ' NOTES
 '   - The macro is qualified with ThisWorkbook.Name, so the button keeps
-'     working while another workbook is active
+'     working while another workbook is active. An apostrophe in that name
+'     is doubled, as Excel requires inside a quoted workbook name
 '
 ' HISTORY
 '   2026-12-23 - The macro is required and the fill colour fixed (#330).
+'   2026-12-23 - Doubles an apostrophe in the workbook name, which left the
+'                button without its macro (#346).
 '
 ' UPDATED
 '   2026-12-23
@@ -592,8 +597,8 @@ Public Sub DEMO_Btn_Add( _
         Set Shp = WS.Shapes.AddShape(msoShapeRoundedRectangle, LeftPos, TopPos, _
             ShapeWidth, ShapeHeight)
         Shp.Name = ShapeName
-    'Assign the macro of this workbook
-        Shp.OnAction = "'" & ThisWorkbook.Name & "'!" & ActionMacro
+    'Assign the macro of this workbook, its name quoted with apostrophes doubled
+        Shp.OnAction = "'" & VBA.Replace(ThisWorkbook.Name, "'", "''") & "'!" & ActionMacro
     'Format the shape and its caption
         With Shp
             .Fill.ForeColor.RGB = COLOR_BUTTON

@@ -278,7 +278,8 @@ class DynamicTargetTests(unittest.TestCase):
                            '    CallByName c, "Fire", VbMethod\n    s.OnAction = "UI_Tick"\n'
                            '    With s\n        .OnAction = "M_A.UI_Tick"\n    End With\n'
                            '    s.OnAction = "\'" & ThisWorkbook.Name & "\'!UI_Tick"\n'
-                           '    s.OnAction = ThisWorkbook.Name & "!UI_Tick"\n')
+                           '    s.OnAction = ThisWorkbook.Name & "!UI_Tick"\n'
+                           '    s.OnAction = "\'" & VBA.Replace(ThisWorkbook.Name, "\'", "\'\'") & "\'!UI_Tick"\n')
         self.assertEqual(codes(good), [])
         self.assertEqual(codes(good, "warning"), [])
         statuses = entries(good)
