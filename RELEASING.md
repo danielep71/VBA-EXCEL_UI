@@ -142,7 +142,7 @@ Then review the [Wiki](https://github.com/danielep71/VBA-EXCEL_UI/wiki) against 
 
 ## 5. Run static gates
 
-- Run `python3 tools/verify.py --ci` on the candidate. It runs every static check of the required **Repository and module checks** job and needs Node.js, plus Ruff and mypy from `tools/requirements-quality-ci.txt`; with `--ci`, a check whose tool is missing fails instead of being skipped.
+- Run `python3 tools/verify.py --ci` on the candidate. It runs every static check of the required **Repository and module checks** job except actionlint, which runs only in CI, and needs Node.js, plus Ruff and mypy from `tools/requirements-quality-ci.txt`; with `--ci`, a check whose tool is missing fails instead of being skipped.
 - Run `tools/check_settings.py --strict` with my administrator token; it must end with `PASS`, so the live repository settings still match `.github/repository-settings.json` ([docs/GOVERNANCE.md](docs/GOVERNANCE.md)):
 
   ```text
@@ -188,7 +188,7 @@ git checkout vX.Y.Z
 It needs no key press and no click. It names the workbook `EXCEL_UI_DEMO_vX.Y.Z.xlsm`, builds it with `Sync-EXCEL_UI-VBA.ps1 -Mode Demo -NewWorkbook`, compiles it, runs `Demo_CreateDemoSheet` and saves it. Then it checks the saved file:
 
 - the exported VBA matches the source of the tag, and every document module holds nothing but `Option Explicit` (`compare_vba_export.py --mode demo`);
-- every `OnAction` saved in the workbook names a public parameterless `Sub` of the demo configuration, and no module holds an `Auto_Open` procedure (`--macros`);
+- every `OnAction` saved in the workbook names a public parameterless `Sub` of the demo configuration, and no module holds an `Auto_Open`, `Auto_Close`, `Auto_Activate` or `Auto_Deactivate` procedure (`--macros`);
 - a cold open with macros enabled runs no macro, shows the demo sheet with the check boxes and the LAST RESULT text it was saved with, and leaves the file byte for byte unchanged.
 
 The workbook, `<workbook>.sha256`, `build.json` and `build.log` are written to a new folder next to the checkout, and the script prints the workbook's SHA-256, which `verify-published --asset-file` recomputes in section 11. Publish only a workbook whose build ended with `RESULT: PASS`; on a commit without a `vX.Y.Z` tag the workbook is named after the commit and is not a release asset. Never edit or save the workbook after the build: open it to look, and close it without saving.
@@ -209,19 +209,9 @@ It needs no key press and no click. It names the add-in `EXCEL_UI_vX.Y.Z.xlam`, 
 
 The add-in, `<add-in>.sha256`, `build.json` and `build.log` are written to a new folder next to the checkout, and the script prints the SHA-256. Publish only an add-in whose build ended with `RESULT: PASS`, and never open it in Excel's VBA editor and save it after the build.
 
-### Other artifacts
+### Attached assets
 
-Publish only artifacts promised by the installation guide. Build any other workbook by hand: start from a clean build location, use only candidate-controlled inputs, preserve required form and resource companions, compile before saving, exclude developer-only tests unless the artifact promises them, reopen and run the packaged smoke or regression test, and record filename, size, and SHA-256. Never edit an artifact after hashing.
-
-```powershell
-Get-FileHash -Algorithm SHA256 .\dist\<artifact>
-```
-
-```bash
-sha256sum dist/<artifact>
-```
-
-A workbook is not part of the bundle, so it is not in `SHA256SUMS`: record its file name and SHA-256 in the evidence record, attach it to the published release, and declare it to `verify-published` (section 11).
+Publish only the artifacts the installation guide promises: the demo workbook and the add-in above. Neither is part of the bundle, so neither is in `SHA256SUMS`: record each file name and SHA-256 in the evidence record, attach both to the published release, and declare them to `verify-published` (section 11).
 
 Disposable mutants and their output belong only in `/.mutation-scratch/`, which is ignored and marked `export-ignore`; never force-add it. Package from tracked candidate inputs, never from a recursive working-tree copy.
 
@@ -240,21 +230,9 @@ The release pull request is the last pull request into `main` before the tag, us
 
 The `main` ruleset requires the pull request to be up to date, so the merge commit carries exactly the reviewed head's tree. Do not tag or upload an artifact built from the pull-request head while claiming the merge commit as its source identity: build published binaries from the tag (section 7).
 
-## 9. Create the annotated tag
-
 <a id="release-proof"></a>
-### Release proof sequence
 
-A release is proved by six commands, run in this order. Each must end with `PASS` or `READY` before the next one:
-
-```text
-tools\Certify-EXCEL_UI.cmd                                          # section 6
-git tag -a vX.Y.Z -m "VBA Excel UI X.Y.Z"                          # local only
-python3 tools/release.py ready vX.Y.Z --repository danielep71/VBA-EXCEL_UI
-python3 tools/release.py evidence vX.Y.Z --bundle <bundle-folder> --repository danielep71/VBA-EXCEL_UI --out evidence
-git push origin vX.Y.Z                                              # starts the Release workflow
-python3 tools/release.py verify-published vX.Y.Z --repository danielep71/VBA-EXCEL_UI --dir dist --evidence evidence --asset-file <workbook>
-```
+## 9. Create the annotated tag
 
 Tag the merge commit of the release pull request on `main`. A pushed `v*` tag cannot be deleted or moved, and pushing it starts publication, so create the tag in your clone and check it there first, with a token in `GITHUB_TOKEN`:
 

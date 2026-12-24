@@ -12,7 +12,7 @@
 | Keep milestones issue-only | Removes any milestone set on a pull request when the pull request is opened, reopened, edited, or given a milestone (`pull_request` event), and in a daily and manual scan of every pull request. A pull request from a fork or from Dependabot runs with a read-only token: its run reports a warning and the daily scan removes the milestone. It never checks out pull-request code. |
 | Static checks | Runs the label scripts' self-tests, validates the issue forms against the catalogue (`python3 tools/check_issues.py --check-config`), and runs the unit tests, including the triage ones (`python3 tools/run_tests.py`). |
 
-Among these workflows, only synchronization has `issues: write` and only *Keep milestones issue-only* has `pull-requests: write`. PR validation is read-only. The label and triage workflows pin actions to full commit SHAs.
+Among these workflows, only synchronization has `issues: write` and only *Keep milestones issue-only* has `pull-requests: write`. PR validation is read-only.
 
 My GitHub account, `danielep71`, is the assignee in the four issue forms (`assignees`); the triage check reads it from `bug.yml` and fails if the forms disagree.
 
@@ -25,18 +25,21 @@ Every issue has exactly one priority, the type labels that fit the work, and the
 | Label | Use |
 | --- | --- |
 | `P1` | Reserved for a confirmed release-blocking correctness or safety defect, such as a failure that leaves Excel unrecoverable or applies state to the wrong window. Only together with `bug`; never for setup, documentation, or tooling work. |
-| `P2` | Material correctness, robustness, or maintainability defect; also blocks the release milestone it is in. Default of the bug and private security contact forms. |
-| `P3` | Non-blocking quality, testing, documentation, setup, or technical-debt work. Default of the enhancement and documentation forms. |
+| `P2` | Material correctness, robustness, or maintainability defect. Default of the bug and private security contact forms. |
+| `P3` | Quality, testing, documentation, setup, or technical-debt work. Default of the enhancement and documentation forms. |
 
-P1 and P2 issues in a release milestone block that release; P3 issues do not. A form sets the default priority; triage confirms or changes it. Raise a bug to `P1` only once the defect is confirmed.
+Every open issue or pull request in a release milestone blocks its tag, whatever its priority (`release.py ready`, [RELEASING.md](../RELEASING.md#release-proof)); move a P3 issue that will not make it to the next milestone. A form sets the default priority; triage confirms or changes it. Raise a bug to `P1` only once the defect is confirmed.
 
-Every open issue also needs a target end date: an ISO `YYYY-MM-DD` calendar date (Europe/Rome) earlier than the due date of its milestone. The bug, enhancement, and documentation forms ask for it in the *Target end date* field. On other issues, including private security contacts, add it during triage as a line in the issue body:
+Every issue goes in the open milestone with the earliest due date and has a `## Planning` section with a start date and a target end date: ISO `YYYY-MM-DD` calendar dates (Europe/Rome), the target end date earlier than the due date of the milestone. The bug, enhancement, and documentation forms ask for the target end date in the *Target end date* field. Add the section during triage, on those issues and on every other one, including private security contacts:
 
 ```text
+## Planning
+
+- Start date: YYYY-MM-DD (Europe/Rome)
 - Target end date: YYYY-MM-DD (Europe/Rome)
 ```
 
-A note may follow the time zone after a semicolon, as in `(Europe/Rome; same as Target date)`. When both are present, that line takes precedence over the form field, so edit the line to reschedule. Triage reports a missing or invalid date (`target-date`), and a milestone without a due date or a target end date on or after it (`milestone-due`).
+Triage reads the target end date, from the line or from the form field, and ignores the start date. A note may follow the time zone after a semicolon, as in `(Europe/Rome; moved from YYYY-MM-DD)`. When both are present, the line takes precedence over the form field, so edit the line to reschedule. Triage reports a missing or invalid date (`target-date`), and a milestone without a due date or a target end date on or after it (`milestone-due`).
 
 A *Dependencies* section is optional: name there any issue or condition that must come first. Triage does not read it.
 
