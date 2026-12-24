@@ -19,13 +19,16 @@ against a different commit from the one the tag names:
   honours the export-ignore attributes in .gitattributes, and the bundle is
   refused if an excluded path such as AGENTS.md is still in it.
 - verify-published TAG --repository OWNER/NAME --dir DIR [--evidence DIR]
-  [--asset-file PATH] [--draft]: the GitHub release for
+  [--asset-file PATH] [--draft [--bundle-only]]: the GitHub release for
   the tag exists and is published (with --draft: exactly one draft release
   names the tag), its pre-release flag matches the version, its body equals
   the notes, and its assets are exactly the files in DIR/SHA256SUMS, that file,
   and each declared asset, all with matching SHA-256 values. --evidence
   declares the evidence checksum file in a folder and every file it lists;
   --asset-file declares a local file, such as a workbook, by its own SHA-256.
+  From v1.4.0 the demo workbook and the add-in must be declared, except with
+  --bundle-only, which the Release workflow uses on the draft before they are
+  attached.
 - bundle-diff TAG [--to REVISION]: compares the source archive of a previous
   release tag with the one REVISION would produce (default HEAD, so it can run
   before tagging): the paths added and removed and the size of each .zip. It
@@ -90,6 +93,10 @@ PROJECT = "VBA-EXCEL_UI"
 REQUIRED_CHECK = "Repository and module checks"
 CHECK_APP = "github-actions"
 SUMS = "SHA256SUMS"
+# From this version on a release must carry the demo workbook and the add-in,
+# which are built by hand and attached to the draft (RELEASING.md section 11).
+BINARIES_FROM = (1, 4, 0)
+BINARY_NAMES = ("EXCEL_UI_DEMO_{tag}.xlsm", "EXCEL_UI_{tag}.xlam")
 
 # Paths that .gitattributes marks export-ignore and that a source archive must
 # therefore never contain. A directory is written with its trailing slash.
@@ -581,6 +588,26 @@ def published_findings(api: Api, repository: str, tag: str, notes: str,
     return findings
 
 
+def required_binaries(tag: str) -> list[str]:
+    """Return the hand-built assets a release of the tag must carry.
+
+    The demo workbook and the add-in are not in the bundle, so nothing else
+    notices when they are missing; from v1.4.0 on both are required.
+    """
+    core = tag_version(tag).partition("+")[0].partition("-")[0]
+    if tuple(int(part) for part in core.split(".")) < BINARIES_FROM:
+        return []
+    return [name.format(tag=tag) for name in BINARY_NAMES]
+
+
+def undeclared_binaries(tag: str, declared: Iterable[str]) -> list[str]:
+    """Return a finding for each required hand-built asset left undeclared."""
+    names = set(declared)
+    return [f"asset {name} is required from v{'.'.join(map(str, BINARIES_FROM))} on; "
+            f"attach it and declare it with --asset-file"
+            for name in required_binaries(tag) if name not in names]
+
+
 # --------------------------------------------------------------------------
 # ready
 
@@ -973,6 +1000,9 @@ def parser() -> argparse.ArgumentParser:
                                 "every file it lists")
     published.add_argument("--draft", action="store_true",
                            help="check the draft release for the tag, before it is published")
+    published.add_argument("--bundle-only", action="store_true",
+                           help="with --draft: check only the bundle, before the workbook and the "
+                                "add-in are attached (the Release workflow)")
 
     bound = commands.add_parser("evidence", help="bind an Excel certification bundle to the tag")
     bound.add_argument("tag")
@@ -1018,9 +1048,12 @@ def run_published(args: argparse.Namespace, root: Path, api: Api) -> int:
         if name in extras:
             raise ReleaseError(f"asset {name} is declared more than once")
         extras[name] = digest
+    if args.bundle_only and not args.draft:
+        raise ReleaseError("--bundle-only checks a draft; a published release must carry every asset")
     sums_text = (args.dir / SUMS).read_text(encoding="utf-8")
-    findings = published_findings(api, args.repository, args.tag, tag_notes(root, args.tag), sums_text,
-                                  extras, args.draft)
+    findings = [] if args.bundle_only else undeclared_binaries(args.tag, extras)
+    findings += published_findings(api, args.repository, args.tag, tag_notes(root, args.tag), sums_text,
+                                   extras, args.draft)
     print(f"{'Draft' if args.draft else 'Published'} release check for {args.tag}")
     for finding in findings:
         print(f"  - {finding}")

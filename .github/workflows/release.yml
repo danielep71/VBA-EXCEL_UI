@@ -1,6 +1,6 @@
 name: Release
 
-# Publishes the GitHub release for a pushed vX.Y.Z tag, using
+# Prepares the GitHub release for a pushed vX.Y.Z tag as a checked draft, using
 # tools/release.py for every decision:
 #
 # 1. verify: the tag is annotated and equals VERSION at the tagged commit,
@@ -14,8 +14,11 @@ name: Release
 # 4. publish: creates a draft release from the tag with the changelog section
 #    as its notes and the bundle as its assets, marked as a pre-release when
 #    the version has a pre-release suffix; checks the draft against all three
-#    and verifies the attestation of every asset with gh; only then publishes
-#    the release and checks it again. A draft that fails a check stays a draft.
+#    and verifies the attestation of every asset with gh. The release stays a
+#    draft: I attach the demo workbook, the add-in and the evidence by hand,
+#    check the whole draft with release.py verify-published --draft, and only
+#    then publish it (RELEASING.md section 11), so the release is never public
+#    without its hand-built assets.
 #
 # Excel certification and the evidence record stay manual and happen before
 # the tag is pushed (RELEASING.md); nothing here can run VBA.
@@ -155,7 +158,7 @@ jobs:
           subject-path: ${{ runner.temp }}/dist/*
 
   publish:
-    name: Publish the GitHub release
+    name: Create the draft GitHub release
     needs:
       - verify
       - attest
@@ -191,8 +194,8 @@ jobs:
       - name: Write the release notes
         run: python3 tools/release.py notes "$TAG" > "$RUNNER_TEMP/release-notes.md"
 
-      # The release starts as a draft, which nobody else sees, and is
-      # published only after the checks below. A version with a pre-release
+      # The release starts as a draft, which nobody else sees, and stays one
+      # until the hand-built assets are attached and checked. A version with a pre-release
       # suffix, such as v1.2.0-rc.1, is marked as a GitHub pre-release.
       - name: Create the draft release
         env:
@@ -219,6 +222,7 @@ jobs:
           --repository "$GITHUB_REPOSITORY"
           --dir "$RUNNER_TEMP/dist"
           --draft
+          --bundle-only
 
       # Each asset must carry an attestation signed by this workflow for the
       # tag, as a user checks it with gh attestation verify.
@@ -232,16 +236,3 @@ jobs:
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
               --source-ref "refs/tags/$TAG"
           done
-
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
-
-      - name: Verify the published release
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: >-
-          python3 tools/release.py verify-published "$TAG"
-          --repository "$GITHUB_REPOSITORY"
-          --dir "$RUNNER_TEMP/dist"
