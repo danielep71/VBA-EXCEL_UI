@@ -393,6 +393,29 @@ class Bundle(ReleaseRepository):
                 release.parse_sums(text)
 
 
+class RequiredBinaries(unittest.TestCase):
+    """From v1.4.0 the demo workbook and the add-in must be declared (#415)."""
+
+    def test_older_releases_need_no_binaries(self) -> None:
+        for tag in ("v1.2.0", "v1.3.0", "v1.3.9-rc.1"):
+            with self.subTest(tag=tag):
+                self.assertEqual(release.required_binaries(tag), [])
+
+    def test_releases_from_1_4_0_need_both_binaries(self) -> None:
+        self.assertEqual(release.required_binaries("v1.4.0"),
+                         ["EXCEL_UI_DEMO_v1.4.0.xlsm", "EXCEL_UI_v1.4.0.xlam"])
+        self.assertEqual(release.required_binaries("v1.4.0-rc.1"),
+                         ["EXCEL_UI_DEMO_v1.4.0-rc.1.xlsm", "EXCEL_UI_v1.4.0-rc.1.xlam"])
+        self.assertEqual(len(release.required_binaries("v2.0.0")), 2)
+
+    def test_each_undeclared_binary_is_a_finding(self) -> None:
+        found = release.undeclared_binaries("v1.4.0", ["EXCEL_UI_DEMO_v1.4.0.xlsm"])
+        self.assertEqual(len(found), 1)
+        self.assertIn("asset EXCEL_UI_v1.4.0.xlam is required from v1.4.0 on", found[0])
+        self.assertEqual(release.undeclared_binaries(
+            "v1.4.0", ["EXCEL_UI_DEMO_v1.4.0.xlsm", "EXCEL_UI_v1.4.0.xlam"]), [])
+
+
 class VerifyPublished(ReleaseRepository):
     def setUp(self) -> None:
         super().setUp()
@@ -517,6 +540,18 @@ class VerifyPublished(ReleaseRepository):
         other = {"tag_name": "v1.1.3", "draft": True, "assets": []}
         self.assertEqual(self.check_draft([other, self.release]),
                          (0, "Draft release check for v1.2.0\nRESULT: PASS\n"))
+
+    def test_bundle_only_needs_draft(self) -> None:
+        status, out = self.check("--bundle-only")
+        self.assertEqual(status, 2)
+        self.assertIn("--bundle-only checks a draft", out)
+
+    def test_bundle_only_draft_passes(self) -> None:
+        self.release["draft"] = True
+        api = FakeApi({f"/repos/{REPOSITORY}/releases?": [self.release]}, self.files)
+        status, out, _ = self.cli("verify-published", "v1.2.0", "--repository", REPOSITORY,
+                                  "--dir", str(self.out), "--draft", "--bundle-only", api=api)
+        self.assertEqual((status, out.splitlines()[-1]), (0, "RESULT: PASS"))
 
     def test_draft_check_rejects_a_missing_or_duplicate_draft(self) -> None:
         self.release["draft"] = True
