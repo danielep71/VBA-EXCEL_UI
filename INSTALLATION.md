@@ -206,7 +206,10 @@ builds the add-in from the checked-out commit, as
 
 ### Update or remove the add-in
 
-1. Press **Show all UI**, so no element stays hidden.
+1. Press **Show all UI** in each window where the Ribbon or the title bar is
+   hidden: it shows them in the active window only. Check that every window
+   shows its Ribbon and title bar before you go on, because once the add-in is
+   unloaded neither the tab nor Ctrl+Shift+U can bring them back.
 2. In **File → Options → Add-ins → Excel Add-ins → Go…**, clear the box of the
    add-in, then close Excel and delete the file.
 3. To update, load the new file as above. Each version has its own file name,

@@ -136,27 +136,68 @@ End If
 
 ## 8. Production workbook lifecycle
 
-The pattern most application-style workbooks want.
+The pattern most application-style workbooks want: change only this workbook's windows, check each result, and give the shell back when the workbook really closes.
 
 ```vb
 '--- ThisWorkbook -------------------------------------------------------------
 
 Private Sub Workbook_Open()
-    UI_CaptureExcelUIState
+    Dim OK As Boolean
+    Dim FailureCount As Long
+    Dim FailureList As Variant
 
-    UI_SetExcelUI _
-        Ribbon:=UI_Hide, _
-        StatusBar:=UI_Hide, _
-        Headings:=UI_Hide, _
-        WorkbookTabs:=UI_Hide, _
-        Gridlines:=UI_Hide
+    'Record the state to return to; a partial capture is still usable
+    OK = UI_CaptureExcelUIState_WithResult(FailureCount, FailureList)
+    If Not UI_HasExcelUIStateSnapshot Then Exit Sub
+
+    'Change only this workbook's windows: it is the active workbook here
+    OK = UI_SetExcelUI_WithResult( _
+            Ribbon:=UI_Hide, _
+            StatusBar:=UI_Hide, _
+            Headings:=UI_Hide, _
+            WorkbookTabs:=UI_Hide, _
+            Gridlines:=UI_Hide, _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList, _
+            TargetScope:=UI_TargetActiveWorkbookWindows)
+
+    'Undo a partial change rather than leave a half-configured shell
+    If Not OK Then OK = UI_ResetExcelUIToSnapshot_WithResult(FailureCount, FailureList)
 End Sub
 
 Private Sub Workbook_BeforeClose(Cancel As Boolean)
-    UI_ResetExcelUIToSnapshot
+    Dim OK As Boolean
+    Dim FailureCount As Long
+    Dim FailureList As Variant
+
+    'Ask about unsaved changes here, so Excel's own prompt cannot cancel the close
+    If Not Me.Saved Then
+        Select Case MsgBox("Save changes to " & Me.Name & "?", vbYesNoCancel + vbQuestion)
+            Case vbYes
+                Me.Save
+            Case vbNo
+                Me.Saved = True
+            Case Else
+                Cancel = True
+                Exit Sub
+        End Select
+    End If
+
+    'Give the shell back, the Ribbon too if another window is active,
+    'then release the retained window references
+    OK = UI_ResetExcelUIToSnapshot_WithResult( _
+            FailureCount:=FailureCount, _
+            FailureList:=FailureList, _
+            RibbonPolicy:=UI_RibbonActivateCapturedWindow)
+    If Not OK Then Debug.Print "Restore reported " & CStr(FailureCount) & " failure(s)."
     UI_ClearExcelUIStateSnapshot
 End Sub
 ```
+
+- **Scope.** `UI_TargetActiveWorkbookWindows` keeps the headings, sheet tabs and gridlines of other workbooks as they are. The Ribbon and the title bar belong to the active window. The status bar, formula bar and scroll bars are Excel-wide whatever the scope, so hiding them affects every workbook while this one is open.
+- **Restore.** The snapshot holds every window that was open at capture, and restore writes each of them back. A change you make to another of those workbooks while this one is open is undone when it closes.
+- **Close.** The workbook handles its own save prompt, so the restore runs only when the close goes ahead. Another handler or add-in that sets `Cancel` after this one would still leave the workbook open, with the shell restored and the snapshot cleared.
+- **Ribbon.** `UI_RibbonActivateCapturedWindow` restores the Ribbon even when the workbook is closed from another window, for example when Excel quits. It runs your window activation events twice; pass the default policy if that is a problem ([Restoring the Ribbon from another window](#restoring-the-ribbon-from-another-window)).
 
 > [!IMPORTANT]
 > Clearing on close releases the retained window references. Without it, a long-running session holds them until the project resets.
