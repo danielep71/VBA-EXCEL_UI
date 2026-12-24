@@ -205,7 +205,7 @@ Statement conventions:
 
 ### Names
 
-- A public or private procedure in a standard module is `<Prefix>_<Area>_<Verb><Object>` or `<Prefix>_<Verb><Object>`, with the prefix of its module family: `UI_` for the component, `TST_` and `Test_` for the regression modules, `DEMO_` and `Demo_` for the demo. An event handler keeps the name VBA requires. A class member is PascalCase.
+- A public or private procedure in a standard module is `<Prefix>_<Area>_<Verb><Object>` or `<Prefix>_<Verb><Object>`, with the prefix of its module family: `UI_` for the component, `TST_` and `Test_` for the regression modules, `DEMO_` and `Demo_` for the demo, `AddIn_` for the add-in. An event handler keeps the name VBA requires. A class member is PascalCase.
 - A constant is `UPPER_SNAKE_CASE` with the project prefix; a Win32 constant keeps its SDK name. A module-private variable is `m` followed by PascalCase, and a public variable `g` followed by the prefix and a name. An enumeration or type is `<Prefix>_PascalCase`, except a Win32 structure, which keeps its SDK name.
 - The formatter and the gate never rename a procedure, a variable or a parameter. Public names are contracts (see below), and an internal name moves only in a change of its own.
 
@@ -244,7 +244,7 @@ The formatter never invents the text of a missing field and never adds the `PROC
 - The house form moves a continued statement as one unit and copies conditional directives as written; statements inside a conditional block of a body are indented like any other, and one-line declarations inside one are aligned. A procedure whose block statements do not pair up, or that opens or closes one inside a conditional block, keeps its indentation and is reported.
 - These fail before any file is written: malformed literals, interrupted or unterminated continuations or conditionals, non-ASCII text, an Option statement inside a conditional block, and an ambiguous rename. A rename is ambiguous when `PROC` also names a procedure, variable, parameter, `Declare` or type member outside the procedures that declare `Const PROC`, or when `PROC_NAME`, `ErrorHandler`, `SafeExit`, `CleanExit` or `CleanFail` already names something else in any letter case; the module and line are reported. A member (`Obj.PROC`, `Row!PROC`, `.PROC` in a `With`), an argument label (`PROC:=`) and a bracketed `[PROC]` are never renamed.
 - Before writing, the formatter compares ordered executable tokens and statement boundaries, preserving literal bytes and Option statements. Only the [declared renames](#names-the-style-renames) in a label or jump position and `PROC` inside the procedures that declare it are accepted as differences; the house form never moves, adds or removes a statement. This bounded check is not compilation or Excel runtime certification.
-- `python3 tools/reformat.py --equivalent BASE_DIR NEW_DIR` proves the same between two trees, for a change made by hand or in several steps. It compares each procedure of every `.bas` module, and the module outside its procedures, and accepts only comments, whitespace and blank lines; the renames, applied to `BASE_DIR` first; `Const PROC_NAME As String = "<Module>.<Procedure>"` added, or moved within its procedure with the same literal; and an empty `Case Else` directly before `End Select`. Any other difference is reported with the procedure and the first differing statement, and the command exits 1 (fixtures: `tools/house_equiv_fixtures.py`). Export a base tree with `git archive <ref> src test demo` into an empty directory.
+- `python3 tools/reformat.py --equivalent BASE_DIR NEW_DIR` proves the same between two trees, for a change made by hand or in several steps. It compares each procedure of every `.bas` module, and the module outside its procedures, and accepts only comments, whitespace and blank lines; the renames, applied to `BASE_DIR` first; `Const PROC_NAME As String = "<Module>.<Procedure>"` added, or moved within its procedure with the same literal; and an empty `Case Else` directly before `End Select`. Any other difference is reported with the procedure and the first differing statement, and the command exits 1 (fixtures: `tools/house_equiv_fixtures.py`). Export a base tree with `git archive <ref> src test demo addin` into an empty directory.
 - `--write` preflights all inputs and replaces each changed file through a flushed same-directory temporary file and `os.replace`, keeping permissions and refusing symlinks. It is atomic per file, not across files.
 - With `--style house`, `--check` and `--write` also print a `note` per module naming the rules that rewriting cannot settle ([What enforces what](#what-enforces-what)); the note does not change the exit status.
 
@@ -252,7 +252,7 @@ Always inspect the resulting diff and re-import any changed VBA modules into the
 
 ## Bounded VBA analyzer (#31)
 
-`python3 tools/vba_analyze.py` checks all `.bas` files in `src/`, `test/` and `demo/`; the static gate runs it with its fixtures. A diagnostic names the path, the first physical line of the statement, the rule and the compilation (VBA7 x64, VBA7 x86 or legacy x86). Dynamic dispatch appears as `INVENTORY`: unresolved host/binding work, not a validated call.
+`python3 tools/vba_analyze.py` checks all `.bas` files in `src/`, `test/`, `demo/` and `addin/`; the static gate runs it on every tracked module, with its fixtures. A diagnostic names the path, the first physical line of the statement, the rule and the compilation (VBA7 x64, VBA7 x86 or legacy x86). Dynamic dispatch appears as `INVENTORY`: unresolved host/binding work, not a validated call.
 
 It checks:
 
@@ -265,7 +265,7 @@ The gate's `certification manifest` check (`tools/certification_manifest.py`, #4
 
 ## WinAPI error capture (#27)
 
-In `src/`, `test/` and `demo/`, read a native error code only through `Err.LastDllError`, and do not declare `GetLastError`. The next `Declare` call, `Err.Clear` and any `On Error` statement replace it. Write every native call whose error you report as three adjacent statements:
+In every tracked module, read a native error code only through `Err.LastDllError`, and do not declare `GetLastError`. The next `Declare` call, `Err.Clear` and any `On Error` statement replace it. Write every native call whose error you report as three adjacent statements:
 
 ```vba
 SetLastError 0                                  ' immediately before the call

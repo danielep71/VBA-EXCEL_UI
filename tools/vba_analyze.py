@@ -433,7 +433,7 @@ def run(root: str | Path, modules: Iterable[str] | None = None) -> tuple[list[Fi
     if modules is not None:
         return analyze({rel: (Path(root) / rel).read_text(encoding='ascii') for rel in modules})
     sources = {str(p.relative_to(root)): p.read_text(encoding='ascii')
-               for directory in ('src', 'test', 'demo') for p in (Path(root)/directory).glob('*.bas')}
+               for directory in ('src', 'test', 'demo', 'addin') for p in (Path(root)/directory).glob('*.bas')}
     return analyze(sources)
 
 

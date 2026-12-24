@@ -10,6 +10,8 @@ VBA against a commit, certify a commit and run every Excel check:
 | Certify a commit | `tools\Certify-EXCEL_UI.cmd` | [Certification](#certification) |
 | Validate a certification bundle | `python3 tools/check_excel_evidence.py` | [Validate a bundle](#validate) |
 | Run every Excel check | `tools\Check-EXCEL_UI.cmd` | [Excel checks](#checks) |
+| Build the demo workbook | `tools\Build-EXCEL_UI-Demo.cmd` | [RELEASING.md](../RELEASING.md#demo-workbook) |
+| Build the Excel add-in | `tools\Build-EXCEL_UI-AddIn.cmd` | [RELEASING.md](../RELEASING.md#excel-add-in) |
 
 The PowerShell scripts need Windows desktop Excel (64-bit for certification),
 an unlocked VBA project and **Trust access to the VBA project object model** in

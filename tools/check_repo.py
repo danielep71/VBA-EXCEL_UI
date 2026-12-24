@@ -690,7 +690,7 @@ def check_titlebar_control() -> None:
 def check_winapi_error_capture() -> None:
     """Certification: a WinAPI error read late reports the wrong failure.
 
-    Hold every WinAPI call in src/ and test/ to the #27 capture sequence.
+    Hold every WinAPI call in every tracked module to the #27 capture sequence.
     """
     from winapi_capture_fixtures import run, selftest
     errors, count = selftest()

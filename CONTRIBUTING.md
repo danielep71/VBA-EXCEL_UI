@@ -67,7 +67,8 @@ is not a pass. CI runs the same command on every pull request.
 
 Fix the findings in the code, not by silencing them:
 
-- Formatting drift: `python3 tools/reformat.py --write src/*.bas test/*.bas demo/*.bas`,
+- Formatting drift:
+  `python3 tools/reformat.py --write src/*.bas test/*.bas demo/*.bas addin/*.bas`,
   then re-import the changed modules into the VBE.
 - Public API: keep `tools/public_api_manifest.txt` in sync with every `Public`
   declaration under `src/` by running `python3 tools/vba_api.py --write`. A
@@ -129,7 +130,8 @@ Every corrected defect gets a permanent regression case:
 3. Run it through `TST_CertRunCase "TST_Case_<Name>", IncludeTitleBarTests`.
 4. Add a `Case` to `TST_CertManifestCase` and `TST_CertDispatchCase` in
    `test/M_EXCEL_UI_TEST_CERTIFICATION.bas`, and raise
-   `TEST_CERT_MANIFEST_VERSION` with the manifest's `manifest_version`.
+   `TEST_CERT_MANIFEST_VERSION` in `test/M_EXCEL_UI_TEST_HARNESS.bas` with the
+   manifest's `manifest_version`.
 
 A write through the public API that a release depends on belongs to the
 achieved-state unit instead (`TST_AchRunScenario`, `achieved_state` in the
