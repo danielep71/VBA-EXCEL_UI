@@ -129,7 +129,8 @@ Every corrected defect gets a permanent regression case:
 3. Run it through `TST_CertRunCase "TST_Case_<Name>", IncludeTitleBarTests`.
 4. Add a `Case` to `TST_CertManifestCase` and `TST_CertDispatchCase` in
    `test/M_EXCEL_UI_TEST_CERTIFICATION.bas`, and raise
-   `TEST_CERT_MANIFEST_VERSION` with the manifest's `manifest_version`.
+   `TEST_CERT_MANIFEST_VERSION` in `test/M_EXCEL_UI_TEST_HARNESS.bas` with the
+   manifest's `manifest_version`.
 
 A write through the public API that a release depends on belongs to the
 achieved-state unit instead (`TST_AchRunScenario`, `achieved_state` in the
