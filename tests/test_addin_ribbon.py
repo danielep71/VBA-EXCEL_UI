@@ -45,6 +45,9 @@ class CallbackCheck(unittest.TestCase):
                           "declares Auto_Open, which Excel runs when the add-in opens"),
             "id": (SOURCE.replace('"tglGridlines"', '"tglGrid"'),
                    "<toggleButton id=tglGridlines>: the module never names this id"),
+            "id in a comment only": (SOURCE.replace('"tglGridlines"', '"tglGrid"')
+                                     + "\r\n' Was \"tglGridlines\"\r\n",
+                                     "<toggleButton id=tglGridlines>: the module never names this id"),
         }
         for name, (source, expected) in cases.items():
             with self.subTest(name):

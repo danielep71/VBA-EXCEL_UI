@@ -7,8 +7,8 @@ and write its SHA-256.
 For the commit checked out in this repository, without any prompt:
 
 1. preflight: reads the commit SHA and refuses a working tree with changes;
-   names the add-in EXCEL_UI_vX.Y.Z.xlam when a vX.Y.Z tag points at the
-   commit, otherwise EXCEL_UI_<SHA12>.xlam, which is not a release build;
+   names the add-in EXCEL_UI_vX.Y.Z.xlam when a vX.Y.Z tag, or a pre-release
+   tag such as vX.Y.Z-rc.1, points at the commit, otherwise EXCEL_UI_<SHA12>.xlam, which is not a release build;
    creates a new output folder next to the checkout; and stops when "Trust
    access to the VBA project object model" is off;
 2. sync: creates a workbook with tools\Sync-EXCEL_UI-VBA.ps1 -Mode AddIn
@@ -83,7 +83,7 @@ $ReadElementMacro = 'AddIn_ReadElement'
 $RunActionMacro = 'AddIn_RunAction'
 $GridlinesControl = 'tglGridlines'
 $RefreshControl = 'btnRefresh'
-$ReleaseTagPattern = '^v\d+\.\d+\.\d+$'
+$ReleaseTagPattern = '^v\d+\.\d+\.\d+(-[0-9A-Za-z.\-]+)?(\+[0-9A-Za-z.\-]+)?$'
 
 # What this script takes from tools\Certify-EXCEL_UI.ps1 and
 # tools\Check-EXCEL_UI.ps1, so that they all open, run and close Excel the
@@ -372,7 +372,7 @@ Write-Host "Add-in:   $addinName"
 Write-Host "SHA-256:  $($script:Record.sha256)"
 if ($tag) {
     Write-Host 'Declare it when you check the release (RELEASING.md):'
-    Write-Host ('  --asset {0}={1}' -f $addinName, $script:Record.sha256)
+    Write-Host ('  --asset-file "{0}"' -f $addinPath)
 }
 else {
     Write-Host 'No vX.Y.Z tag points at this commit, so this add-in is not a release asset.'
