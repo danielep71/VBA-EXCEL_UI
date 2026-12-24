@@ -1,10 +1,11 @@
 @echo off
 setlocal EnableExtensions
 
-rem Runs certification, the regression runners and the demo checks on the
-rem checked-out commit in Excel, and writes one result bundle with a summary
-rem in a new folder next to the checkout. Double-click it, or run it from a
-rem command prompt; arguments are passed on to Check-EXCEL_UI.ps1.
+rem Runs certification, the regression runners, the demo checks and the
+rem add-in checks on the checked-out commit in Excel, and writes one result
+rem bundle with a summary in a new folder next to the checkout. Double-click
+rem it, or run it from a command prompt; arguments are passed on to
+rem Check-EXCEL_UI.ps1.
 rem This launcher passes -Unattended itself, so the run needs no key press and
 rem no click and the window closes at the end; the summary is in the bundle.
 rem To run attended, start Check-EXCEL_UI.ps1 from a PowerShell prompt without

@@ -19,7 +19,7 @@ against a different commit from the one the tag names:
   honours the export-ignore attributes in .gitattributes, and the bundle is
   refused if an excluded path such as AGENTS.md is still in it.
 - verify-published TAG --repository OWNER/NAME --dir DIR [--evidence DIR]
-  [--asset-file PATH] [--asset NAME=SHA256] [--draft]: the GitHub release for
+  [--asset-file PATH] [--draft]: the GitHub release for
   the tag exists and is published (with --draft: exactly one draft release
   names the tag), its pre-release flag matches the version, its body equals
   the notes, and its assets are exactly the files in DIR/SHA256SUMS, that file,
@@ -129,7 +129,6 @@ PAGE = 100
 SUM_LINE_RE = re.compile(r"^(?P<hash>[0-9a-f]{64})  (?P<name>[^/\s][^/]*)$")
 
 # A declared extra asset: a file name without a directory, "=", and a SHA-256.
-EXTRA_ASSET_RE = re.compile(r"^(?P<name>[^/\s=][^/=]*)=(?P<hash>[0-9A-Fa-f]{64})$")
 
 
 class ReleaseError(Exception):
@@ -539,7 +538,7 @@ def published_findings(api: Api, repository: str, tag: str, notes: str,
     declared = dict(extras or {})
     clashes = sorted(name for name in declared if name in expected or name == SUMS)
     if clashes:
-        raise ReleaseError(f"--asset {clashes[0]} is already part of the bundle")
+        raise ReleaseError(f"declared asset {clashes[0]} is already part of the bundle")
     if draft:
         found, missing = draft_release(api, repository, tag)
         if found is None:
@@ -560,7 +559,7 @@ def published_findings(api: Api, repository: str, tag: str, notes: str,
     for name in sorted(wanted - set(assets)):
         findings.append(f"asset {name} is missing from the release")
     for name in sorted(set(assets) - wanted):
-        findings.append(f"asset {name} is neither listed in {SUMS} nor declared with --asset")
+        findings.append(f"asset {name} is neither listed in {SUMS} nor declared with --asset-file or --evidence")
 
     for name in sorted(wanted & set(assets)):
         asset = assets[name]
@@ -571,7 +570,7 @@ def published_findings(api: Api, repository: str, tag: str, notes: str,
         if name == SUMS:
             want, source = sha256_bytes(sums_text.encode("utf-8")), f"the local {SUMS}"
         elif name in declared:
-            want, source = declared[name], "--asset"
+            want, source = declared[name], "the declared file"
         else:
             want, source = expected[name], SUMS
         if actual != want:
@@ -903,18 +902,9 @@ def evidence(root: Path, tag: str, folder: Path, out: Path, api: Api,
 # Command line
 
 
-def extra_asset(value: str) -> tuple[str, str]:
-    match = EXTRA_ASSET_RE.match(value)
-    if not match:
-        raise argparse.ArgumentTypeError("an asset must have the form NAME=SHA256")
-    return match.group("name"), match.group("hash").lower()
-
-
-def declared_assets(assets: list[tuple[str, str]], files: list[Path],
-                    evidence_dir: Path | None) -> list[tuple[str, str]]:
-    """Every declared asset: --asset pairs, --asset-file files and an evidence folder."""
-    declared = list(assets)
-    declared += [(path.name, sha256_bytes(path.read_bytes())) for path in files]
+def declared_assets(files: list[Path], evidence_dir: Path | None) -> list[tuple[str, str]]:
+    """Every declared asset: --asset-file files and an evidence folder."""
+    declared = [(path.name, sha256_bytes(path.read_bytes())) for path in files]
     if evidence_dir is not None:
         sums = sorted(evidence_dir.glob(f"*-evidence-{SUMS}.txt"))
         if len(sums) != 1:
@@ -975,9 +965,6 @@ def parser() -> argparse.ArgumentParser:
                            help="owner/name (reads GITHUB_TOKEN)")
     published.add_argument("--dir", type=Path, required=True,
                            help="the directory that holds the bundle's SHA256SUMS")
-    published.add_argument("--asset", type=extra_asset, action="append", default=[],
-                           metavar="NAME=SHA256",
-                           help="an additional expected asset and its SHA-256; repeat for each one")
     published.add_argument("--asset-file", type=Path, action="append", default=[], metavar="PATH",
                            help="a local file attached to the release, such as a workbook, declared "
                                 "by its name and SHA-256; repeat for each one")
@@ -1027,7 +1014,7 @@ def run_ready(args: argparse.Namespace, root: Path, api: Api) -> int:
 def run_published(args: argparse.Namespace, root: Path, api: Api) -> int:
     """release.py verify-published: compare the release with the bundle and every declared asset."""
     extras: dict[str, str] = {}
-    for name, digest in declared_assets(args.asset, args.asset_file, args.evidence):
+    for name, digest in declared_assets(args.asset_file, args.evidence):
         if name in extras:
             raise ReleaseError(f"asset {name} is declared more than once")
         extras[name] = digest

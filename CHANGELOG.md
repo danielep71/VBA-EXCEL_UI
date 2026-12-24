@@ -115,6 +115,7 @@ entries use the first six.
 ### Fixed
 
 - The check that a change to the supported API is declared in the changelog could not fail: it compared the facade with v1.1.2 and accepted the v1.2.0 row. It now compares with v1.3.0 and reads only the sections above that release; RELEASING rebases the baseline after each release ([#401](https://github.com/danielep71/VBA-EXCEL_UI/issues/401)).
+- `tools\Check-EXCEL_UI.cmd -RepoRoot` builds the add-in from that clone too, not from the folder of the script. The build scripts print the `--asset-file` declaration that RELEASING uses, accept pre-release tags such as `v1.4.0-rc.1` as release builds, and `release.py verify-published` no longer takes `--asset NAME=SHA256`. The Ribbon check ignores ids named only in comments, and the add-in is checked for `Stop` and `Debug.Assert` ([#402](https://github.com/danielep71/VBA-EXCEL_UI/issues/402)).
 
 ---
 

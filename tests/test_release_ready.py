@@ -283,13 +283,13 @@ class DeclaredAssets(unittest.TestCase):
             sums.write_text(release.render_sums({"a.json": release.sha256_bytes(b"a")}), encoding="utf-8")
             workbook = folder / "Book.xlsm"
             workbook.write_bytes(b"book")
-            declared = release.declared_assets([("x.txt", "0" * 64)], [workbook], evidence)
-            self.assertEqual(declared, [("x.txt", "0" * 64), ("Book.xlsm", release.sha256_bytes(b"book")),
+            declared = release.declared_assets([workbook], evidence)
+            self.assertEqual(declared, [("Book.xlsm", release.sha256_bytes(b"book")),
                                         (sums.name, release.sha256_bytes(sums.read_bytes())),
                                         ("a.json", release.sha256_bytes(b"a"))])
             (evidence / f"Y-evidence-{release.SUMS}.txt").write_text("", encoding="utf-8")
             with self.assertRaises(release.ReleaseError):
-                release.declared_assets([], [], evidence)
+                release.declared_assets([], evidence)
 
 
 if __name__ == "__main__":
