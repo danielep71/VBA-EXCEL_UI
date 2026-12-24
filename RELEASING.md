@@ -310,9 +310,10 @@ The publish job runs `verify-published --draft --bundle-only` on the draft and `
 gh attestation verify VBA-EXCEL_UI-X.Y.Z.zip --repo danielep71/VBA-EXCEL_UI
 ```
 
-The workbook, the add-in and the evidence files are attached by hand to the draft, so they carry no attestation: `verify-published` checks them against their own files instead. Download the bundle artifact of the Release run first, because it holds the `SHA256SUMS` that the workflow built; the run keeps it for 30 days. Then attach the evidence files of section 9 and the workbook and the add-in of section 7, check the whole draft, publish it, and check the published release:
+The workbook, the add-in and the evidence files are attached by hand to the draft, so they carry no attestation: `verify-published` checks them against their own files instead. Download the bundle artifact of the Release run first, because it holds the `SHA256SUMS` that the workflow built; the run keeps it for 30 days. Then attach the evidence files of section 9 and the workbook and the add-in of section 7, check the whole draft, publish it, and check the published release. A draft is visible only to an authenticated request, and `release.py` reads the token from `GITHUB_TOKEN` alone, so export it first:
 
 ```bash
+export GITHUB_TOKEN="$(gh auth token)"
 gh run download <run-id> --repo danielep71/VBA-EXCEL_UI \
   --name release-bundle-<run-id> --dir dist
 gh release upload vX.Y.Z evidence/* <workbook> <add-in> --repo danielep71/VBA-EXCEL_UI
