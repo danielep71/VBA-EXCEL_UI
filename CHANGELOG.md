@@ -111,6 +111,7 @@ entries use the first six.
 
 - The Wiki is a user guide again: the add-in, the API, snapshots and the Ribbon policy, the title bar, recipes, the demo, troubleshooting, testing, release verification and development each have a page that links to the repository documents. RELEASING has a step and a checklist line to review it for each release ([#390](https://github.com/danielep71/VBA-EXCEL_UI/issues/390)).
 - The README, INSTALLATION, TROUBLESHOOTING and the **Show all UI** tooltip of the add-in say what the code does: **Show all UI** shows the Ribbon and the title bar of the active window only, only the status bar, formula bar and scroll bars are Excel-wide, `UI_RibbonLeaveUnchanged` reports nothing for a closed captured window, and TROUBLESHOOTING lists every Ribbon restore refusal text ([#392](https://github.com/danielep71/VBA-EXCEL_UI/issues/392), [#395](https://github.com/danielep71/VBA-EXCEL_UI/issues/395)).
+- The process documents agree with the release tooling: every open issue of a release milestone blocks the tag, whatever its priority; ISSUE_LABELS shows the `## Planning` section; the release proof is section 9 of RELEASING, with the add-in among the declared assets; and the pull request template asks for the CHANGELOG entry ([#397](https://github.com/danielep71/VBA-EXCEL_UI/issues/397)).
 
 ### Fixed
 
