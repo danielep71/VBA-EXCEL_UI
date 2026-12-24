@@ -62,6 +62,8 @@ SIGNATURES: dict[tuple[str, str], list[tuple[str, str]]] = {
     ("button", "onAction"): [CONTROL],
     ("toggleButton", "onAction"): [CONTROL, ("byval", "boolean")],
     ("toggleButton", "getPressed"): [CONTROL, ("byref", "variant")],
+    ("toggleButton", "getEnabled"): [CONTROL, ("byref", "variant")],
+    ("button", "getEnabled"): [CONTROL, ("byref", "variant")],
 }
 CALLBACK_ATTRIBUTE = re.compile(r"^(on|get)[A-Z]\w*$")
 OPEN_HANDLERS = {"auto_open", "auto_activate", "auto_deactivate", "workbook_open"}

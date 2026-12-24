@@ -24,19 +24,24 @@ Option Explicit
 '   - AddIn_OnLoad keeps the Ribbon object and registers the shortcut
 '   - AddIn_OnToggle shows or hides one element in the active window, and
 '     AddIn_GetPressed reports whether that element is visible
+'   - AddIn_GetEnabled disables a toggle button whose element cannot be read,
+'     and RESTORE and CLEAR while there is no snapshot
 '   - AddIn_OnAction captures, restores or clears the snapshot, shows every
 '     element, or reads the elements again
 '   - Auto_Close gives the shortcut back to Excel when the add-in closes
 '
 ' ERROR POLICY
 '   - No callback raises: an error in a callback would disable its control
-'     for the session. A failure is shown in a message box
-'   - AddIn_SetElement, AddIn_RunAction and AddIn_ReadElement return text
-'     instead of raising or showing a message, so a script can call them
+'     for the session. A failure is shown in a message box that names the
+'     control by its label on the tab
+'   - AddIn_SetElement, AddIn_RunAction, AddIn_ReadElement and
+'     AddIn_IsControlEnabled return a value instead of raising or showing a
+'     message, so a script can call them
 '
 ' DEPENDENCIES
 '   - M_EXCEL_UI: UI_SetExcelUI_WithResult, UI_CaptureExcelUIState_WithResult,
-'     UI_ResetExcelUIToSnapshot_WithResult and UI_ClearExcelUIStateSnapshot
+'     UI_ResetExcelUIToSnapshot_WithResult, UI_ClearExcelUIStateSnapshot and
+'     UI_HasExcelUIStateSnapshot
 '   - M_EXCEL_UI_RUNTIME: UI_RuntimeTryGetRibbonVisible,
 '     UI_RuntimeTryGetBooleanProperty and UI_RuntimeBuildErrorText
 '   - M_EXCEL_UI_TITLEBAR: UI_TryGetTitleBarVisible
@@ -47,19 +52,20 @@ Option Explicit
 '   - Every element action targets the active window. The Ribbon, the status
 '     bar, the scroll bars and the formula bar belong to the application in
 '     Excel, so they change for every window
-'   - The Ribbon caches what AddIn_GetPressed returned. The tab reads the
-'     elements again after each action and on REFRESH, not when another
-'     window becomes active
+'   - The Ribbon caches what AddIn_GetPressed and AddIn_GetEnabled return.
+'     The tab reads the elements again after each action and on REFRESH, not
+'     when another window becomes active or a workbook opens
 '   - The shortcut replaces Excel's own Ctrl+Shift+U, which expands the
 '     formula bar, while the add-in is open. Application.OnKey cannot be read,
 '     so Auto_Close gives the key back to Excel, not to an earlier owner
 '
 ' PUBLIC SURFACE
-'   - The Ribbon callbacks AddIn_OnLoad, AddIn_OnToggle, AddIn_GetPressed and
-'     AddIn_OnAction
+'   - The Ribbon callbacks AddIn_OnLoad, AddIn_OnToggle, AddIn_GetPressed,
+'     AddIn_GetEnabled and AddIn_OnAction
 '   - AddIn_ShowAllUI, the macro of the shortcut, and Auto_Close
-'   - AddIn_SetElement, AddIn_RunAction and AddIn_ReadElement, which the
-'     callbacks and tools\Check-EXCEL_UI.ps1 call
+'   - AddIn_SetElement, AddIn_RunAction, AddIn_ReadElement and
+'     AddIn_IsControlEnabled, which the callbacks and tools\Check-EXCEL_UI.ps1
+'     call
 '
 ' AUTHOR
 '   Daniele Penza
@@ -69,9 +75,11 @@ Option Explicit
 '
 ' HISTORY
 '   2026-12-23 - Created for the add-in distribution (#388).
+'   2026-12-24 - Messages name controls by their label; an unreadable element
+'                or a missing snapshot disables its buttons (#405).
 '
 ' UPDATED
-'   2026-12-23
+'   2026-12-24
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -218,7 +226,8 @@ Public Sub AddIn_OnToggle(ByVal Control As IRibbonControl, ByVal Pressed As Bool
 '
 ' BEHAVIOR
 '   - Applies the change through AddIn_SetElement
-'   - Shows a message when the API reports a failure
+'   - Shows a message that names the element by its label when the API
+'     reports a failure
 '   - Reads every element again, so the tab shows what Excel shows
 '
 ' ERROR POLICY
@@ -226,6 +235,7 @@ Public Sub AddIn_OnToggle(ByVal Control As IRibbonControl, ByVal Pressed As Bool
 '
 ' DEPENDENCIES
 '   - AddIn_SetElement
+'   - AddIn_ControlLabel
 '   - AddIn_ShowMessage
 '   - AddIn_RefreshTab
 '
@@ -233,7 +243,7 @@ Public Sub AddIn_OnToggle(ByVal Control As IRibbonControl, ByVal Pressed As Bool
 '   None
 '
 ' UPDATED
-'   2026-12-23
+'   2026-12-24
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -242,6 +252,7 @@ Public Sub AddIn_OnToggle(ByVal Control As IRibbonControl, ByVal Pressed As Bool
     Const PROC_NAME As String = "M_EXCEL_UI_ADDIN.AddIn_OnToggle"
 
     Dim ResultText  As String   'Failure text; empty when the change succeeded
+    Dim ActionName  As String   'The change, named by the label of the element
 
 '------------------------------------------------------------------------------
 ' INITIALIZE
@@ -251,8 +262,15 @@ Public Sub AddIn_OnToggle(ByVal Control As IRibbonControl, ByVal Pressed As Bool
 '------------------------------------------------------------------------------
 ' APPLY THE CHANGE
 '------------------------------------------------------------------------------
+    'Apply the change through the public API
         ResultText = AddIn_SetElement(Control.Id, Pressed)
-        AddIn_ShowMessage "Show or hide " & Control.Id, ResultText
+    'Name the change by the label the user pressed
+        If Pressed Then
+            ActionName = "Show " & AddIn_ControlLabel(Control.Id)
+        Else
+            ActionName = "Hide " & AddIn_ControlLabel(Control.Id)
+        End If
+        AddIn_ShowMessage ActionName, ResultText
 
 '------------------------------------------------------------------------------
 ' EXIT PROCEDURE
@@ -295,7 +313,8 @@ Public Sub AddIn_GetPressed(ByVal Control As IRibbonControl, ByRef ReturnedVal A
 '
 ' BEHAVIOR
 '   - Reads the element through AddIn_ReadElement
-'   - Returns False when the element is hidden or cannot be read
+'   - Returns False when the element is hidden or cannot be read;
+'     AddIn_GetEnabled disables the toggle button in the second case
 '
 ' ERROR POLICY
 '   - Does not raise and shows no message: Excel calls it while it draws the
@@ -343,6 +362,83 @@ ErrorHandler:
 
 End Sub
 
+Public Sub AddIn_GetEnabled(ByVal Control As IRibbonControl, ByRef ReturnedVal As Variant)
+
+'
+'------------------------------------------------------------------------------
+'                       REPORT WHETHER A CONTROL CAN ACT
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Tell the Ribbon whether a toggle button, RESTORE or CLEAR can be pressed
+'
+' WHY THIS EXISTS
+'   The getEnabled callback of the eight toggle buttons and of RESTORE and
+'   CLEAR. A toggle button whose element cannot be read would otherwise look
+'   like a hidden element, and RESTORE and CLEAR can only fail without a
+'   snapshot
+'
+' INPUTS
+'   Control
+'     The control; its Id names the element or the action
+'
+'   ReturnedVal
+'     Receives True when the control can be pressed
+'
+' RETURNS
+'   Nothing; the answer is in ReturnedVal
+'
+' BEHAVIOR
+'   - Asks AddIn_IsControlEnabled
+'   - Returns True when the answer cannot be computed, so a control is never
+'     disabled by an error of this callback
+'
+' ERROR POLICY
+'   - Does not raise and shows no message: Excel calls it while it draws the
+'     tab
+'
+' DEPENDENCIES
+'   - AddIn_IsControlEnabled
+'
+' NOTES
+'   SHOW ALL UI, REFRESH and CAPTURE have no getEnabled and stay enabled, so
+'   the tab always offers a way to read the elements again
+'
+' UPDATED
+'   2026-12-24
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    'Named for the house style; the callback reports no failure
+    Const PROC_NAME As String = "M_EXCEL_UI_ADDIN.AddIn_GetEnabled"
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+        On Error GoTo ErrorHandler
+        ReturnedVal = True
+
+'------------------------------------------------------------------------------
+' DECIDE
+'------------------------------------------------------------------------------
+        ReturnedVal = AddIn_IsControlEnabled(Control.Id)
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+        Exit Sub
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+        ReturnedVal = True
+        Resume SafeExit
+
+End Sub
+
 Public Sub AddIn_OnAction(ByVal Control As IRibbonControl)
 
 '
@@ -365,7 +461,8 @@ Public Sub AddIn_OnAction(ByVal Control As IRibbonControl)
 '
 ' BEHAVIOR
 '   - Runs the action through AddIn_RunAction
-'   - Shows a message when the API reports a failure
+'   - Shows a message that names the button by its label when the API
+'     reports a failure
 '   - Reads every element again, so the tab shows what Excel shows
 '
 ' ERROR POLICY
@@ -373,6 +470,7 @@ Public Sub AddIn_OnAction(ByVal Control As IRibbonControl)
 '
 ' DEPENDENCIES
 '   - AddIn_RunAction
+'   - AddIn_ControlLabel
 '   - AddIn_ShowMessage
 '   - AddIn_RefreshTab
 '
@@ -380,7 +478,7 @@ Public Sub AddIn_OnAction(ByVal Control As IRibbonControl)
 '   None
 '
 ' UPDATED
-'   2026-12-23
+'   2026-12-24
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -398,8 +496,9 @@ Public Sub AddIn_OnAction(ByVal Control As IRibbonControl)
 '------------------------------------------------------------------------------
 ' RUN THE ACTION
 '------------------------------------------------------------------------------
+    'Run the action and name it by the label the user pressed
         ResultText = AddIn_RunAction(Control.Id)
-        AddIn_ShowMessage Control.Id, ResultText
+        AddIn_ShowMessage AddIn_ControlLabel(Control.Id), ResultText
 
 '------------------------------------------------------------------------------
 ' EXIT PROCEDURE
@@ -480,8 +579,9 @@ Public Sub AddIn_ShowAllUI()
 '------------------------------------------------------------------------------
 ' SHOW EVERY ELEMENT
 '------------------------------------------------------------------------------
+    'Run the action of the SHOW ALL UI button
         ResultText = AddIn_RunAction(ID_SHOWALL)
-        AddIn_ShowMessage "Show all UI", ResultText
+        AddIn_ShowMessage AddIn_ControlLabel(ID_SHOWALL), ResultText
 
 '------------------------------------------------------------------------------
 ' EXIT PROCEDURE
@@ -888,6 +988,90 @@ ErrorHandler:
 
 End Function
 
+Public Function AddIn_IsControlEnabled(ByVal ControlId As String) As Boolean
+
+'
+'------------------------------------------------------------------------------
+'                        DECIDE WHETHER A CONTROL ACTS
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Tell whether a control of the tab can be pressed now
+'
+' WHY THIS EXISTS
+'   AddIn_GetEnabled needs it, and tools\Check-EXCEL_UI.ps1 calls it through
+'   Application.Run, which cannot pass a Ribbon control
+'
+' INPUTS
+'   ControlId
+'     The id of a control of addin/customUI14.xml
+'
+' RETURNS
+'   Boolean
+'     False for a toggle button whose element cannot be read, and for
+'     RESTORE and CLEAR while there is no snapshot; True otherwise
+'
+' BEHAVIOR
+'   - Reads the element of a toggle button through AddIn_ReadElement
+'   - Asks UI_HasExcelUIStateSnapshot for RESTORE and CLEAR
+'   - Returns True for every other control
+'
+' ERROR POLICY
+'   - Does not raise; returns True after an unexpected error, so a control is
+'     never disabled by mistake
+'
+' DEPENDENCIES
+'   - AddIn_ReadElement
+'   - UI_HasExcelUIStateSnapshot
+'
+' NOTES
+'   The value describes the active window and the snapshot at the instant of
+'   the call
+'
+' UPDATED
+'   2026-12-24
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    'Named for the house style; the function reports no failure
+    Const PROC_NAME As String = "M_EXCEL_UI_ADDIN.AddIn_IsControlEnabled"
+
+'------------------------------------------------------------------------------
+' INITIALIZE
+'------------------------------------------------------------------------------
+        On Error GoTo ErrorHandler
+        AddIn_IsControlEnabled = True
+
+'------------------------------------------------------------------------------
+' DECIDE FOR THE CONTROL
+'------------------------------------------------------------------------------
+        Select Case ControlId
+            Case ID_RIBBON, ID_STATUSBAR, ID_SCROLLBARS, ID_FORMULABAR, _
+                 ID_HEADINGS, ID_WORKBOOKTABS, ID_GRIDLINES, ID_TITLEBAR
+                AddIn_IsControlEnabled = _
+                    (VBA.Left$(AddIn_ReadElement(ControlId), VBA.Len(STATE_UNKNOWN)) <> STATE_UNKNOWN)
+            Case ID_RESTORE, ID_CLEAR
+                AddIn_IsControlEnabled = UI_HasExcelUIStateSnapshot()
+            Case Else
+                AddIn_IsControlEnabled = True
+        End Select
+
+'------------------------------------------------------------------------------
+' EXIT PROCEDURE
+'------------------------------------------------------------------------------
+SafeExit:
+        Exit Function
+
+'------------------------------------------------------------------------------
+' ERROR HANDLER
+'------------------------------------------------------------------------------
+ErrorHandler:
+        AddIn_IsControlEnabled = True
+        Resume SafeExit
+
+End Function
+
 '
 '------------------------------------------------------------------------------
 '
@@ -1013,6 +1197,91 @@ Private Function AddIn_FailureText( _
 
 End Function
 
+Private Function AddIn_ControlLabel(ByVal ControlId As String) As String
+
+'
+'------------------------------------------------------------------------------
+'                         NAME A CONTROL BY ITS LABEL
+'------------------------------------------------------------------------------
+' PURPOSE
+'   Return the label of a control on the tab, in double quotes, for the
+'   messages
+'
+' WHY THIS EXISTS
+'   A user knows the buttons by their labels, not by the control ids of
+'   addin/customUI14.xml
+'
+' INPUTS
+'   ControlId
+'     The id of a control of addin/customUI14.xml
+'
+' RETURNS
+'   String
+'     The label in addin/customUI14.xml; the id itself for an unknown control
+'
+' BEHAVIOR
+'   - Looks the id up and wraps the label in double quotes
+'
+' ERROR POLICY
+'   - None; it reads only its argument
+'
+' DEPENDENCIES
+'   - None
+'
+' NOTES
+'   Each label must stay equal to the label attribute of its control
+'
+' UPDATED
+'   2026-12-24
+'------------------------------------------------------------------------------
+
+'------------------------------------------------------------------------------
+' DECLARE
+'------------------------------------------------------------------------------
+    'Named for the house style; the function reports no failure
+    Const PROC_NAME As String = "M_EXCEL_UI_ADDIN.AddIn_ControlLabel"
+
+    Dim Label   As String   'The label of the control
+
+'------------------------------------------------------------------------------
+' LOOK UP THE LABEL
+'------------------------------------------------------------------------------
+    'Keep each label equal to the label attribute of addin/customUI14.xml
+        Select Case ControlId
+            Case ID_RIBBON
+                Label = "Ribbon"
+            Case ID_STATUSBAR
+                Label = "Status bar"
+            Case ID_SCROLLBARS
+                Label = "Scroll bars"
+            Case ID_FORMULABAR
+                Label = "Formula bar"
+            Case ID_HEADINGS
+                Label = "Headings"
+            Case ID_WORKBOOKTABS
+                Label = "Sheet tabs"
+            Case ID_GRIDLINES
+                Label = "Gridlines"
+            Case ID_TITLEBAR
+                Label = "Title bar"
+            Case ID_CAPTURE
+                Label = "Capture"
+            Case ID_RESTORE
+                Label = "Restore"
+            Case ID_CLEAR
+                Label = "Clear"
+            Case ID_SHOWALL
+                Label = "Show all UI"
+            Case ID_REFRESH
+                Label = "Refresh"
+            Case Else
+                Label = ControlId
+        End Select
+    'Quote it, so the label reads as the name of a button
+        AddIn_ControlLabel = """" & Label & """"
+
+End Function
+
 Private Sub AddIn_ShowMessage(ByVal ActionName As String, ByVal ResultText As String)
 
 '
@@ -1047,7 +1316,7 @@ Private Sub AddIn_RefreshTab()
 '                                REDRAW THE TAB
 '------------------------------------------------------------------------------
 ' PURPOSE
-'   Make the Ribbon call AddIn_GetPressed again for every toggle button
+'   Make the Ribbon call AddIn_GetPressed and AddIn_GetEnabled again
 '
 ' ERROR POLICY
 '   - Does not raise; without a Ribbon, after a VBA reset for example, there
