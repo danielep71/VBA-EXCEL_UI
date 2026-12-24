@@ -174,7 +174,12 @@ Private Sub Workbook_BeforeClose(Cancel As Boolean)
     If Not Me.Saved Then
         Select Case MsgBox("Save changes to " & Me.Name & "?", vbYesNoCancel + vbQuestion)
             Case vbYes
+                'A cancelled save, or Save As, leaves the workbook unsaved
                 Me.Save
+                If Not Me.Saved Then
+                    Cancel = True
+                    Exit Sub
+                End If
             Case vbNo
                 Me.Saved = True
             Case Else
@@ -196,7 +201,7 @@ End Sub
 
 - **Scope.** `UI_TargetActiveWorkbookWindows` keeps the headings, sheet tabs and gridlines of other workbooks as they are. The Ribbon and the title bar belong to the active window. The status bar, formula bar and scroll bars are Excel-wide whatever the scope, so hiding them affects every workbook while this one is open.
 - **Restore.** The snapshot holds every window that was open at capture, and restore writes each of them back. A change you make to another of those workbooks while this one is open is undone when it closes.
-- **Close.** The workbook handles its own save prompt, so the restore runs only when the close goes ahead. Another handler or add-in that sets `Cancel` after this one would still leave the workbook open, with the shell restored and the snapshot cleared.
+- **Close.** The workbook handles its own save prompt, so the restore runs only when the close goes ahead; a save that is cancelled, by your `Workbook_BeforeSave` or in the Save As dialog, cancels the close too. Another handler or add-in that sets `Cancel` after this one would still leave the workbook open, with the shell restored and the snapshot cleared.
 - **Ribbon.** `UI_RibbonActivateCapturedWindow` restores the Ribbon even when the workbook is closed from another window, for example when Excel quits. It runs your window activation events twice; pass the default policy if that is a problem ([Restoring the Ribbon from another window](#restoring-the-ribbon-from-another-window)).
 
 > [!IMPORTANT]
