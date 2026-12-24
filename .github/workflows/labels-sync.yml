@@ -1,20 +1,14 @@
 name: Sync issue labels
 
-# Pull requests validate without write permission. Only a trusted push to the default branch
-# or an explicit manual dispatch on the default branch can reconcile the live repository
-# taxonomy; a dispatch on any other branch skips reconciliation. Pushes start a run only
-# on main, so a push to a task branch does not repeat its pull-request run.
-# The job runs the script's self-test, then reconciles; the script validates
-# before the first API mutation and verifies an exact post-run match.
+# Reconciles the live repository taxonomy with .github/labels.json. Only a
+# trusted push to the default branch or an explicit manual dispatch on the
+# default branch reconciles; a dispatch on any other branch skips it. Pull
+# requests do not run this workflow: the required check runs the script's
+# self-test and validates the manifest (tools/verify.py, tools/check_issues.py).
+# The job runs the self-test, then reconciles; the script validates before the
+# first API mutation and verifies an exact post-run match.
 
 on:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - .github/labels.json
-      - .github/scripts/labels-sync.mjs
-      - .github/workflows/labels-sync.yml
   push:
     branches:
       - main
@@ -27,51 +21,22 @@ on:
 permissions:
   contents: read
 
-# Pull requests share one group per ref, so a newer push cancels the run it
-# supersedes. Every other run gets a group of its own (its run id): GitHub
-# replaces a pending run when a newer one joins the same group, even without
-# cancel-in-progress, and a shared group would let a later push or manual run
-# drop an earlier commit's queued run and its evidence.
+# Every run gets a group of its own (its run id): GitHub replaces a pending run
+# when a newer one joins the same group, even without cancel-in-progress, and a
+# shared group would let a later push or manual run drop an earlier commit's
+# queued run and its evidence.
 concurrency:
-  group: labels-sync-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: labels-sync-${{ github.run_id }}
+  cancel-in-progress: false
 
 defaults:
   run:
     shell: bash
 
 jobs:
-  validate:
-    name: Validate label manifest
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-
-    steps:
-      - name: Check out the exact SHA under review
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24.22.2"
-          package-manager-cache: false
-
-      - name: Exercise validation and reconciliation paths
-        run: node .github/scripts/labels-sync.mjs --self-test
-
-      - name: Validate the canonical manifest
-        run: node .github/scripts/labels-sync.mjs --mode validate
-
   reconcile:
     name: Reconcile live labels
-    if: >-
-      github.event_name != 'pull_request' &&
-      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # Runs have separate groups above, so reconciliations would otherwise

@@ -6,11 +6,11 @@
 
 | Workflow | Purpose |
 | --- | --- |
-| Sync issue labels | Validates pull requests; reconciles labels after a catalogue change lands on the default branch or a manual run on the default branch. Verifies the exact live result. |
-| Detect issue-label drift | Checks daily at 05:17 UTC and manually; PR runs use offline fixtures. Reports drift without modifying labels. |
+| Sync issue labels | Reconciles labels after a catalogue change lands on the default branch, or on a manual run on the default branch. Verifies the exact live result. |
+| Detect issue-label drift | Checks daily at 05:17 UTC and manually. Reports drift without modifying labels. |
 | Issue triage | Audits open issues when run by hand. Reports a missing assignee, priority, open milestone or target end date, a target end date not before the milestone's due date, and invalid labels. |
 | Keep milestones issue-only | Removes any milestone set on a pull request when the pull request is opened, reopened, edited, or given a milestone (`pull_request` event), and in a daily and manual scan of every pull request. A pull request from a fork or from Dependabot runs with a read-only token: its run reports a warning and the daily scan removes the milestone. It never checks out pull-request code. |
-| Static checks | Runs the label scripts' self-tests, validates the issue forms against the catalogue (`python3 tools/check_issues.py --check-config`), and runs the unit tests, including the triage ones (`python3 tools/run_tests.py`). |
+| Static checks | Runs the label scripts' self-tests on every pull request, validates the catalogue and the issue forms against it (`python3 tools/check_issues.py --check-config`), and runs the unit tests, including the triage ones (`python3 tools/run_tests.py`). |
 
 Among these workflows, only synchronization has `issues: write` and only *Keep milestones issue-only* has `pull-requests: write`. PR validation is read-only.
 

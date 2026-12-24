@@ -1,5 +1,5 @@
 name: Issue triage
-run-name: "Issue triage — ${{ github.event_name }} by ${{ github.actor }}"
+run-name: "Issue triage by ${{ github.actor }}"
 
 # Audits every open issue against the rules issue forms cannot enforce:
 # assignee, exactly one priority, P1 only on bugs, an open milestone, a
@@ -15,8 +15,8 @@ permissions:
 
 # Every run gets a group of its own (its run id). GitHub replaces a pending run
 # when a newer one joins the same group, even without cancel-in-progress, and
-# each run is the triage evidence for the event that started it. The audit is
-# read-only, so concurrent runs cannot interfere with one another.
+# each run is the evidence of one triage. The audit is read-only, so concurrent
+# runs cannot interfere with one another.
 concurrency:
   group: issue-triage-${{ github.run_id }}
   cancel-in-progress: false
