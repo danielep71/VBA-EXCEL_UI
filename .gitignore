@@ -73,6 +73,7 @@
 *.key
 *.p12
 *.pfx
+*.pvk
 *.ppk
 *.jks
 *.keystore
@@ -82,6 +83,7 @@ id_ecdsa
 id_ed25519
 .env
 .env.*
+!.env.example
 .netrc
 .pypirc
 
@@ -214,21 +216,6 @@ session.xml
 *.log
 *.dmp
 *.dump
-
-
-#------------------------------------------------------------------------------
-# LOCAL ENVIRONMENT / SECRET / SIGNING MATERIAL
-#------------------------------------------------------------------------------
-# Sanitized examples remain trackable.
-.env
-.env.*
-!.env.example
-
-*.pfx
-*.p12
-*.pvk
-*.key
-*.pem
 
 
 #------------------------------------------------------------------------------

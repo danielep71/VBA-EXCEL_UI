@@ -111,6 +111,7 @@ entries use the first six.
 
 - The Wiki is a user guide again: the add-in, the API, snapshots and the Ribbon policy, the title bar, recipes, the demo, troubleshooting, testing, release verification and development each have a page that links to the repository documents. RELEASING has a step and a checklist line to review it for each release ([#390](https://github.com/danielep71/VBA-EXCEL_UI/issues/390)).
 - The README, INSTALLATION, TROUBLESHOOTING and the **Show all UI** tooltip of the add-in say what the code does: **Show all UI** shows the Ribbon and the title bar of the active window only, only the status bar, formula bar and scroll bars are Excel-wide, `UI_RibbonLeaveUnchanged` reports nothing for a closed captured window, and TROUBLESHOOTING lists every Ribbon restore refusal text ([#392](https://github.com/danielep71/VBA-EXCEL_UI/issues/392), [#395](https://github.com/danielep71/VBA-EXCEL_UI/issues/395)).
+- Label pull requests no longer run Sync issue labels or Detect issue-label drift, whose pull-request jobs repeated what Static checks already runs. CodeQL analyses in one job, which uploads unless the pull request comes from a fork. Keep milestones issue-only no longer starts a skipped run for each tag push, OpenSSF Scorecard declares `contents: read` instead of `read-all`, and the bug and enhancement forms offer the add-in as an affected area. Stale workflow comments and the duplicated secret rules of `.gitignore` are gone ([#407](https://github.com/danielep71/VBA-EXCEL_UI/issues/407)).
 
 ### Fixed
 

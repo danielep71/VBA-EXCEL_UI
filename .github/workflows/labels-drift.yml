@@ -1,21 +1,13 @@
 name: Detect issue-label drift
 run-name: Label drift — ${{ github.ref_name }} @ ${{ github.sha }}
 
-# Pull requests exercise only deterministic offline fixtures. Scheduled and
-# manual detection read the live label catalogue with read-only permissions.
-# This workflow has no repository mutation path; reconciliation remains in
-# labels-sync.yml on trusted events.
+# Daily and manual detection read the live label catalogue with read-only
+# permissions. Pull requests do not run this workflow: the required check runs
+# the drift script's self-test (tools/verify.py). This workflow has no
+# repository mutation path; reconciliation remains in labels-sync.yml on
+# trusted events.
 
 on:
-  pull_request:
-    branches:
-      - main
-    paths:
-      - .github/labels.json
-      - .github/scripts/labels-drift.mjs
-      - .github/scripts/labels-sync.mjs
-      - .github/workflows/labels-drift.yml
-      - .github/workflows/labels-sync.yml
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:
@@ -23,46 +15,21 @@ on:
 permissions:
   contents: read
 
-# Pull requests share one group per ref, so a newer push cancels the run it
-# supersedes. Every other run gets a group of its own (its run id): GitHub
-# replaces a pending run when a newer one joins the same group, even without
-# cancel-in-progress, and a shared group would let a later scheduled or manual
-# run drop a queued one and its evidence.
+# Every run gets a group of its own (its run id): GitHub replaces a pending run
+# when a newer one joins the same group, even without cancel-in-progress, and a
+# shared group would let a later scheduled or manual run drop a queued one and
+# its evidence.
 concurrency:
-  group: labels-drift-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: labels-drift-${{ github.run_id }}
+  cancel-in-progress: false
 
 defaults:
   run:
     shell: bash
 
 jobs:
-  fixtures:
-    name: Label drift fixtures
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-
-    steps:
-      - name: Check out the exact SHA under review
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24.22.2"
-          package-manager-cache: false
-
-      - name: Exercise deterministic read-only drift fixtures
-        run: node .github/scripts/labels-drift.mjs --self-test
-
   detect:
     name: Live label drift
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

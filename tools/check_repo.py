@@ -1202,7 +1202,6 @@ def check_workflow_policy_selftest() -> None:
 # The write scopes each job needs, by workflow file and job. Any other write,
 # or write-all anywhere, is a finding: adding a scope means adding it here.
 WORKFLOW_WRITES: dict[tuple[str, str], frozenset[str]] = {
-    ("codeql.yml", "analyze-pull-request"): frozenset({"security-events"}),
     ("codeql.yml", "analyze"): frozenset({"security-events"}),
     ("daily-traffic.yml", "traffic"): frozenset({"contents"}),
     ("labels-sync.yml", "reconcile"): frozenset({"issues"}),

@@ -27,11 +27,9 @@ name: Static checks
 # triggers.
 #
 # The tag trigger exists because a tag is the artefact people install from.
-# Before that trigger was added, nothing ran against a tag and a release could
-# be, and was, published from a SHA carrying no evidence. actions/checkout
-# resolves a tag to its exact commit, and every check here reads repository
-# state only, so the same job is correct on a tag without knowing it is running
-# on one.
+# actions/checkout resolves a tag to its exact commit, and every check here
+# reads repository state only, so the same job is correct on a tag without
+# knowing it is running on one.
 #
 # Actions are pinned by full commit SHA rather than by a version tag. A tag is
 # mutable: v4 has moved between commits, and an upstream account compromise

@@ -29,7 +29,7 @@ body:
         - Snapshot capture and restoration
         - Multi-window targeting and identity (SDI)
         - Structured diagnostics and recovery
-        - Demo workbook or builder
+        - Demo workbook, add-in or their builders
         - Regression harness
         - Tooling and CI
         - Documentation
