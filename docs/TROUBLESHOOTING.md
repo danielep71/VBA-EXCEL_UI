@@ -22,6 +22,10 @@ the title bar, `TitleBar | title-bar show did not produce a visible caption`,
 or a refusal such as `no active Excel Window is available`. Activate a workbook
 window and run it again.
 
+With the [Excel add-in](../INSTALLATION.md#excel-add-in) loaded, press
+**Ctrl+Shift+U** instead: it runs **Show all UI**, also when the Ribbon is
+hidden.
+
 If the module is not currently importable, for example in a broken project
 state, restart Excel. The window style belongs to the process and resets with
 it.

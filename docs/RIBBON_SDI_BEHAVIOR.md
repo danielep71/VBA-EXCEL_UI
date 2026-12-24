@@ -101,4 +101,4 @@ Open questions, with no current decision depending on them:
 
 - The probe measures what the host reports, not what is drawn on screen.
 - Two 64-bit hosts are two data points. Ribbon behaviour can vary by Office channel, update ring and administrative policy, and 32-bit Office is neither measured nor certified ([#51](https://github.com/danielep71/VBA-EXCEL_UI/issues/51)).
-- An add-in that manipulates the Ribbon can influence the readings. Prefer a clean Excel session with other add-ins disabled.
+- An add-in that manipulates the Ribbon can influence the readings. Prefer a clean Excel session with other add-ins disabled, the Excel UI add-in among them.

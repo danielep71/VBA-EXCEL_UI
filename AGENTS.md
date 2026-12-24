@@ -54,7 +54,7 @@ Make these suggestions without waiting for me to ask.
 
 ## Validation
 
-Before pushing, run `python3 tools/verify.py --ci` and fix every finding. It runs every static check in one declared order (`--list` shows them) and needs Node.js, plus Ruff and mypy installed from `tools/requirements-quality-ci.txt`. Fix formatting drift with `python3 tools/reformat.py --write src/*.bas test/*.bas demo/*.bas`.
+Before pushing, run `python3 tools/verify.py --ci` and fix every finding. It runs every static check in one declared order (`--list` shows them) and needs Node.js, plus Ruff and mypy installed from `tools/requirements-quality-ci.txt`. Fix formatting drift with `python3 tools/reformat.py --write src/*.bas test/*.bas demo/*.bas addin/*.bas`.
 
 Keep `tools/public_api_manifest.txt` in sync with the public `UI_*` API (`python3 tools/vba_api.py --write`). Code that changes VBA behaviour also needs `Test_EXCEL_UI_RunReleaseCertification` on a real Excel host; static checks cannot replace it.
 

@@ -1,8 +1,8 @@
 # 🔒 Security Policy
 
-This repository distributes plain-text VBA modules and a macro-enabled demo
-workbook that change workbook, window, application, Ribbon and Windows-native
-UI state. Treat every macro-enabled file as executable content: establish where
+This repository distributes plain-text VBA modules, a macro-enabled demo
+workbook and, from v1.4.0, an Excel add-in (`.xlam`). They change workbook,
+window, application, Ribbon and Windows-native UI state. Treat every macro-enabled file as executable content: establish where
 it came from and apply your organization's macro controls before you enable it.
 Hiding Excel UI is a presentation feature, not access control.
 
@@ -54,8 +54,9 @@ within this repository and this policy.
 
 In scope:
 
-- the VBA modules under `src/` and the demo workbook, including process-wide
-  effects that escape their documented scope or cannot be restored;
+- the VBA modules under `src/` and `addin/`, the demo workbook and the add-in,
+  including process-wide effects that escape their documented scope or cannot
+  be restored;
 - the WinAPI title-bar code: stale or recycled window handles, pointer-width
   declarations, style masks and failed rollback;
 - Ribbon and Excel macro commands that could become caller-controlled text;

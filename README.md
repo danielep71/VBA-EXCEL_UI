@@ -560,8 +560,8 @@ raises an error that carries the verdict and every finding.
 On Windows, `tools\Certify-EXCEL_UI.cmd` builds a development workbook from a
 clean checkout, compiles it, runs the certification and collects the evidence
 in a folder bound to the commit. `tools\Check-EXCEL_UI.cmd` runs that
-certification, then the other runners and the demo checks, with a log per
-runner and a summary. [docs/EXCEL.md](docs/EXCEL.md) describes both, the
+certification, then the other runners, the demo checks and the add-in build
+and actions, with a log per runner and a summary. [docs/EXCEL.md](docs/EXCEL.md) describes both, the
 evidence bundle and its validation.
 
 <a id="what-the-case-inventory-covers"></a>
@@ -669,7 +669,7 @@ Excel for macOS, Excel for the web and non-Excel VBA hosts are not supported.
 
 | Document | Purpose |
 |---|---|
-| [INSTALLATION.md](INSTALLATION.md) | Fresh install, upgrade, required modules, validation, troubleshooting, removal |
+| [INSTALLATION.md](INSTALLATION.md) | Fresh install of the modules or the Excel add-in, upgrade, required modules, validation, troubleshooting, removal |
 | [CHANGELOG.md](CHANGELOG.md) | Release history, including what each release changed and certified |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Contributor workflow: branches, commits, validation, evidence and pull requests; it links [docs/GOVERNANCE.md](docs/GOVERNANCE.md) and [docs/ISSUE_LABELS.md](docs/ISSUE_LABELS.md) |
 | [RELEASING.md](RELEASING.md) | Release preparation, certification, evidence and publication |
@@ -681,7 +681,7 @@ Excel for macOS, Excel for the web and non-Excel VBA hosts are not supported.
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | What each module owns, the call flows, error boundaries and design principles |
 | [docs/TITLE_BAR.md](docs/TITLE_BAR.md) | How the title bar is written through WinAPI: owned bits, the frame registry, recovery and test seams |
 | [docs/RIBBON_SDI_BEHAVIOR.md](docs/RIBBON_SDI_BEHAVIOR.md) | Measured Ribbon behaviour across workbook windows, and the model it commits the component to |
-| [docs/EXCEL.md](docs/EXCEL.md) | Excel certification, the regression runners and demo checks, and importing modules into a workbook from the command line |
+| [docs/EXCEL.md](docs/EXCEL.md) | Excel certification, the regression runners, the demo and add-in checks, and importing modules into a workbook or add-in from the command line |
 | [docs/VBA_HOUSE_STYLE.md](docs/VBA_HOUSE_STYLE.md) | Rules for the VBA source |
 | [docs/VBA_CALL_CHECKER.md](docs/VBA_CALL_CHECKER.md) | The advisory check of calls across modules |
 | [docs/REPOSITORY_STRUCTURE.md](docs/REPOSITORY_STRUCTURE.md) | The file tree and what each directory holds |
