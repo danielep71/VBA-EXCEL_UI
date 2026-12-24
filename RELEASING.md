@@ -111,7 +111,7 @@ A dirty tree, unknown generated file, or unreviewed binary delta is blocking.
 
 ## 2. Synchronize version surfaces
 
-Update in one reviewable change: `VERSION`, `CHANGELOG.md`, the four production VBA module headers, test and demo version stamps, and README compatibility and installation examples. Search for the prior version and retain only intentional historical references. Never rewrite historical changelog sections or immutable evidence.
+Update in one reviewable change: `VERSION`, `CHANGELOG.md`, the four production VBA module headers, the test, demo and add-in version stamps, and README compatibility and installation examples. Search for the prior version and retain only intentional historical references. Never rewrite historical changelog sections or immutable evidence.
 
 ## 3. Finalize the changelog
 

@@ -30,7 +30,7 @@
     {
       "name": "demo",
       "color": "F9D0C4",
-      "description": "Demo VBA source, demo builder, or distributed demo workbook"
+      "description": "Demo or add-in VBA source, their builders, or the distributed demo workbook or add-in"
     },
     {
       "name": "documentation",

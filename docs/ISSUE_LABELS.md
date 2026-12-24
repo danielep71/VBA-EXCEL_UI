@@ -68,7 +68,7 @@ A *Dependencies* section is optional: name there any issue or condition that mus
 | `titlebar` | WinAPI title-bar and frame state, ownership, identity, or recovery. |
 | `snapshots` | UI snapshot capture, identity, lifecycle, or restoration. |
 | `sdi` | Excel SDI multi-window identity, targeting, or active-window behavior. |
-| `demo` | Demo VBA source, demo builder, or distributed demo workbook. |
+| `demo` | Demo or add-in VBA source, their builders, or the distributed demo workbook or add-in. |
 
 ### Status and triage
 

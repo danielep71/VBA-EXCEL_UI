@@ -76,7 +76,7 @@ binaries are attached to tagged GitHub Releases.
 | `test/` | Regression and release-certification source |
 | `addin/` | The Ribbon module and the Ribbon XML of the Excel add-in |
 | `demo/` | Demo and reproducible host setup |
-| `tools/` | Static validation, documentation rendering, the release tool (`release.py`), and the Windows workbook scripts for synchronization, export, certification and the scripted Excel checks |
+| `tools/` | Static validation, documentation rendering, the release tool (`release.py`), the Ribbon tool of the add-in (`addin_ribbon.py`), and the Windows workbook scripts for synchronization, export, certification, the scripted Excel checks and the builds of the demo workbook and the add-in (`Build-EXCEL_UI-Demo.*`, `Build-EXCEL_UI-AddIn.*`) |
 | `tests/` | Unit tests for the tools in `tools/` |
 | `docs/` | Examples, troubleshooting, architecture, title-bar WinAPI notes, VBA house style, governance, this page, issue and label rules, the Excel tooling (workbook synchronization, certification and the scripted Excel checks), the VBA call checker, and measured Ribbon SDI behaviour |
 | `images/` | Documentation images, the only approved home for binary files |

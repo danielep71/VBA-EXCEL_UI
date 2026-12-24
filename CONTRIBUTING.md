@@ -67,7 +67,8 @@ is not a pass. CI runs the same command on every pull request.
 
 Fix the findings in the code, not by silencing them:
 
-- Formatting drift: `python3 tools/reformat.py --write src/*.bas test/*.bas demo/*.bas`,
+- Formatting drift:
+  `python3 tools/reformat.py --write src/*.bas test/*.bas demo/*.bas addin/*.bas`,
   then re-import the changed modules into the VBE.
 - Public API: keep `tools/public_api_manifest.txt` in sync with every `Public`
   declaration under `src/` by running `python3 tools/vba_api.py --write`. A
