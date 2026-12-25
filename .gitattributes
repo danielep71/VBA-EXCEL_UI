@@ -243,6 +243,9 @@ images/**        linguist-documentation
 # Instructions for automated assistants working in the repository; they are
 # not needed by anyone who installs the modules from an archive.
 AGENTS.md       export-ignore
+# Documentation images, about 11 MB; no document in an archive links to them.
+images          export-ignore
+images/**       export-ignore
 
 
 #==============================================================================
