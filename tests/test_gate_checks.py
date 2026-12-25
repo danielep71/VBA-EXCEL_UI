@@ -958,6 +958,8 @@ class RepositoryHygiene(GateTestCase):
     # every Office Open XML workbook, which is a ZIP container.
     ZIP = b"PK\x03\x04\x14\x00\x06\x00\x08\x00\x00\x00!\x00[Content_Types].xml"
     ALLOWLIST = "tools/binary_allowlist.txt"
+    # The signature and header chunk of a PNG file: its length field holds NUL bytes.
+    PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00"
 
     def test_fails_on_a_tracked_archive(self) -> None:
         self.repo.write("tools/bundle.zip", self.ZIP)
@@ -973,11 +975,11 @@ class RepositoryHygiene(GateTestCase):
         self.assertFails(f"{RUNTIME}: binary file outside images/ (its content contains a NUL byte)")
 
     def test_fails_on_an_image_outside_images(self) -> None:
-        self.repo.write("docs/diagram.png", self.repo.read_bytes("images/excel_ui_banner.png"))
+        self.repo.write("docs/diagram.png", self.PNG)
         self.assertFails("docs/diagram.png: binary file outside images/")
 
     def test_passes_with_a_new_image_under_images(self) -> None:
-        self.repo.write("images/diagram.png", self.repo.read_bytes("images/excel_ui_banner.png"))
+        self.repo.write("images/diagram.png", self.PNG)
         self.assertPasses()
 
     def test_passes_with_an_allowlisted_binary_while_its_digest_matches(self) -> None:

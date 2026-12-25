@@ -100,7 +100,7 @@ BINARY_NAMES = ("EXCEL_UI_DEMO_{tag}.xlsm", "EXCEL_UI_{tag}.xlam")
 
 # Paths that .gitattributes marks export-ignore and that a source archive must
 # therefore never contain. A directory is written with its trailing slash.
-EXCLUDED_FROM_ARCHIVE = ("AGENTS.md", ".github/")
+EXCLUDED_FROM_ARCHIVE = ("AGENTS.md", ".github/", "images/")
 
 # The lower-case tag form that RELEASING.md requires: "v" and a SemVer number.
 TAG_RE = re.compile(

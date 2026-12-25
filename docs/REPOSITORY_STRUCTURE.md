@@ -79,7 +79,7 @@ binaries are attached to tagged GitHub Releases.
 | `tools/` | Static validation, documentation rendering, the release tool (`release.py`), the Ribbon tool of the add-in (`addin_ribbon.py`), and the Windows workbook scripts for synchronization, export, certification, the scripted Excel checks and the builds of the demo workbook and the add-in (`Build-EXCEL_UI-Demo.*`, `Build-EXCEL_UI-AddIn.*`) |
 | `tests/` | Unit tests for the tools in `tools/` |
 | `docs/` | Examples, troubleshooting, architecture, title-bar WinAPI notes, VBA house style, governance, this page, issue and label rules, the Excel tooling (workbook synchronization, certification and the scripted Excel checks), the VBA call checker, and measured Ribbon SDI behaviour |
-| `images/` | Documentation images, the only approved home for binary files |
+| `images/` | Documentation images, the only approved home for binary files; left out of the release source archives |
 | `.github/` | Workflows, rulesets, repository settings, issue and pull-request templates, the label catalogue and its scripts, the Excel evidence policy (`excel-evidence-policy.json`), the Dependabot configuration (`dependabot.yml`), and the negative probe that tests the actionlint step (`actionlint/`) |
 
 The root also holds `.editorconfig` (editor formatting settings),
