@@ -58,7 +58,7 @@ class CallbackCheck(unittest.TestCase):
         duplicate = RIBBON.replace(b'id="btnClear"', b'id="btnCapture"')
         self.assertIn("id btnCapture is used more than once", tool.check(duplicate, SOURCE))
         unknown = RIBBON.replace(b'onAction="AddIn_OnAction"',
-                                 b'onAction="AddIn_OnAction" getEnabled="AddIn_OnAction"', 1)
+                                 b'onAction="AddIn_OnAction" getVisible="AddIn_OnAction"', 1)
         self.assertTrue(any("no known signature" in problem for problem in tool.check(unknown, SOURCE)))
         with self.assertRaisesRegex(tool.RibbonError, "root must be <customUI>"):
             tool.check(RIBBON.replace(b"2009/07/customui", b"2006/01/customui"), SOURCE)

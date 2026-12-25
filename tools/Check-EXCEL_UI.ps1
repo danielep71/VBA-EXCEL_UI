@@ -39,7 +39,10 @@ For the commit checked out in this repository:
     a blank workbook, and drives what the Ribbon buttons run through
     Application.Run: it hides and shows each of the eight elements and reads
     it back after each, then captures, changes, restores and clears the
-    snapshot and runs SHOW ALL UI;
+    snapshot and runs SHOW ALL UI; it checks that RESTORE is enabled only
+    while a snapshot exists, then closes the blank workbook and checks that
+    the Gridlines toggle, which then has no window to read, is disabled and
+    the Status bar toggle is not;
 15. close-addin: closes the add-in and that Excel instance without saving.
 
 Smoke: with -Smoke the script checks only that the commit builds, compiles and
@@ -179,6 +182,7 @@ $AddInBuildFolder = 'addin-build'
 $AddInSetMacro = 'AddIn_SetElement'
 $AddInReadMacro = 'AddIn_ReadElement'
 $AddInActionMacro = 'AddIn_RunAction'
+$AddInEnabledMacro = 'AddIn_IsControlEnabled'
 # The toggle buttons of addin/customUI14.xml, one per element.
 $AddInElements = @('tglRibbon', 'tglStatusBar', 'tglScrollBars', 'tglFormulaBar', 'tglHeadings', 'tglWorkbookTabs',
                    'tglGridlines', 'tglTitleBar')
@@ -1269,13 +1273,24 @@ try {
                     }
                     $snapshot = @(
                         @($AddInActionMacro, @('btnCapture'), ''),
+                        @($AddInEnabledMacro, @('btnRestore'), 'True'),
                         @($AddInSetMacro, @('tglGridlines', $false), ''),
                         @($AddInActionMacro, @('btnRestore'), ''),
                         @($AddInReadMacro, @('tglGridlines'), 'VISIBLE'),
                         @($AddInActionMacro, @('btnClear'), ''),
-                        @($AddInActionMacro, @('btnShowAll'), '')
+                        @($AddInEnabledMacro, @('btnRestore'), 'False'),
+                        @($AddInActionMacro, @('btnShowAll'), ''),
+                        'close the blank workbook',
+                        @($AddInEnabledMacro, @('tglGridlines'), 'False'),
+                        @($AddInEnabledMacro, @('tglStatusBar'), 'True')
                     )
                     foreach ($call in $snapshot) {
+                        # With no workbook open, the window elements cannot be read.
+                        if ($call -is [string]) {
+                            Invoke-Excel { $blank.Close($false) } | Out-Null
+                            Add-LogLine $logPath ('NOTE ' + $call)
+                            continue
+                        }
                         $result = & $run $call[0] $call[1]
                         $ok = ($result -eq $call[2])
                         Add-LogLine $logPath ('CHECK {0} {1}: {2}{3}' -f $call[0], ($call[1] -join ' '),
@@ -1284,7 +1299,8 @@ try {
                     }
                     Release-Com $blank
                     $actionsDetail = $(if ($failed.Count -eq 0) {
-                            '8 elements hidden, shown and read back; capture, restore, clear and SHOW ALL UI'
+                            ('8 elements hidden, shown and read back; capture, restore, clear and SHOW ALL UI; ' +
+                             'RESTORE and the toggles enabled only when they can act')
                         } else { 'failed: ' + ($failed -join '; ') })
                     $actionsStatus = $(if ($failed.Count -eq 0) { 'PASS' } else { 'FAIL' })
                     Add-LogLine $logPath "RESULT: $actionsStatus | $actionsDetail"

@@ -4,36 +4,36 @@
     <tabs>
       <tab id="tabExcelUI" label="Excel UI">
         <group id="grpElements" label="Elements (active window)">
-          <toggleButton id="tglRibbon" label="Ribbon" getPressed="AddIn_GetPressed" onAction="AddIn_OnToggle"
+          <toggleButton id="tglRibbon" label="Ribbon" getPressed="AddIn_GetPressed" getEnabled="AddIn_GetEnabled" onAction="AddIn_OnToggle"
             screentip="Ribbon" supertip="Show or hide the Ribbon. Hiding it hides this tab too: press Ctrl+Shift+U to show every element again."/>
-          <toggleButton id="tglStatusBar" label="Status bar" getPressed="AddIn_GetPressed" onAction="AddIn_OnToggle"
+          <toggleButton id="tglStatusBar" label="Status bar" getPressed="AddIn_GetPressed" getEnabled="AddIn_GetEnabled" onAction="AddIn_OnToggle"
             screentip="Status bar" supertip="Show or hide the status bar. Excel shows one status bar for every window."/>
-          <toggleButton id="tglScrollBars" label="Scroll bars" getPressed="AddIn_GetPressed" onAction="AddIn_OnToggle"
+          <toggleButton id="tglScrollBars" label="Scroll bars" getPressed="AddIn_GetPressed" getEnabled="AddIn_GetEnabled" onAction="AddIn_OnToggle"
             screentip="Scroll bars" supertip="Show or hide the scroll bars. Excel applies this to every window."/>
-          <toggleButton id="tglFormulaBar" label="Formula bar" getPressed="AddIn_GetPressed" onAction="AddIn_OnToggle"
+          <toggleButton id="tglFormulaBar" label="Formula bar" getPressed="AddIn_GetPressed" getEnabled="AddIn_GetEnabled" onAction="AddIn_OnToggle"
             screentip="Formula bar" supertip="Show or hide the formula bar. Excel shows one formula bar for every window."/>
-          <toggleButton id="tglHeadings" label="Headings" getPressed="AddIn_GetPressed" onAction="AddIn_OnToggle"
+          <toggleButton id="tglHeadings" label="Headings" getPressed="AddIn_GetPressed" getEnabled="AddIn_GetEnabled" onAction="AddIn_OnToggle"
             screentip="Headings" supertip="Show or hide the row and column headings of the active window."/>
-          <toggleButton id="tglWorkbookTabs" label="Sheet tabs" getPressed="AddIn_GetPressed" onAction="AddIn_OnToggle"
+          <toggleButton id="tglWorkbookTabs" label="Sheet tabs" getPressed="AddIn_GetPressed" getEnabled="AddIn_GetEnabled" onAction="AddIn_OnToggle"
             screentip="Sheet tabs" supertip="Show or hide the sheet tabs of the active window."/>
-          <toggleButton id="tglGridlines" label="Gridlines" getPressed="AddIn_GetPressed" onAction="AddIn_OnToggle"
+          <toggleButton id="tglGridlines" label="Gridlines" getPressed="AddIn_GetPressed" getEnabled="AddIn_GetEnabled" onAction="AddIn_OnToggle"
             screentip="Gridlines" supertip="Show or hide the gridlines of the active window."/>
-          <toggleButton id="tglTitleBar" label="Title bar" getPressed="AddIn_GetPressed" onAction="AddIn_OnToggle"
+          <toggleButton id="tglTitleBar" label="Title bar" getPressed="AddIn_GetPressed" getEnabled="AddIn_GetEnabled" onAction="AddIn_OnToggle"
             screentip="Title bar" supertip="Show or hide the title bar of the active window. Ctrl+Shift+U shows it again."/>
         </group>
         <group id="grpSnapshot" label="Snapshot">
           <button id="btnCapture" label="Capture" imageMso="FileSave" size="large" onAction="AddIn_OnAction"
             screentip="Capture" supertip="Remember the current state of every element. A new capture replaces the earlier one."/>
-          <button id="btnRestore" label="Restore" imageMso="Undo" size="large" onAction="AddIn_OnAction"
+          <button id="btnRestore" label="Restore" imageMso="Undo" size="large" getEnabled="AddIn_GetEnabled" onAction="AddIn_OnAction"
             screentip="Restore" supertip="Put every element back as it was at the last capture. The Ribbon is restored only while the window that was active at the capture is active."/>
-          <button id="btnClear" label="Clear" imageMso="Delete" size="large" onAction="AddIn_OnAction"
-            screentip="Clear" supertip="Forget the captured state."/>
+          <button id="btnClear" label="Clear" imageMso="Delete" size="large" getEnabled="AddIn_GetEnabled" onAction="AddIn_OnAction"
+            screentip="Clear" supertip="Forget the captured state. Restore and Clear stay unavailable until the next capture."/>
         </group>
         <group id="grpRecovery" label="Recovery">
           <button id="btnShowAll" label="Show all UI" imageMso="WindowsArrangeAll" size="large" onAction="AddIn_OnAction"
             screentip="Show all UI (Ctrl+Shift+U)" supertip="Show the Ribbon and title bar of the active window, the headings, sheet tabs and gridlines of every window, and the status bar, formula bar and scroll bars. Ctrl+Shift+U does the same when the Ribbon is hidden."/>
           <button id="btnRefresh" label="Refresh" imageMso="Refresh" size="large" onAction="AddIn_OnAction"
-            screentip="Refresh" supertip="Read every element again after you switch windows, so the buttons show the active window."/>
+            screentip="Refresh" supertip="Read every element again after you switch windows or open a workbook, so the buttons show the active window."/>
         </group>
       </tab>
     </tabs>

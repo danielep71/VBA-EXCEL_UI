@@ -159,13 +159,16 @@ people who do not write VBA. It holds the four production modules and
 | Group | Buttons |
 |---|---|
 | Elements (active window) | One toggle button per managed element: Ribbon, Status bar, Scroll bars, Formula bar, Headings, Sheet tabs, Gridlines, Title bar. A pressed button means the element is visible. |
-| Snapshot | **Capture**, **Restore** and **Clear** the snapshot of every element. |
+| Snapshot | **Capture**, **Restore** and **Clear** the snapshot of every element. **Restore** and **Clear** are unavailable until you capture. |
 | Recovery | **Show all UI** shows the Ribbon and the title bar of the active window, the headings, sheet tabs and gridlines of every window, and the Excel-wide elements; **Refresh** reads the elements again. |
 
 The buttons act on the active window. Excel has one status bar, formula bar
 and scroll-bar setting for all its windows, so those three change everywhere.
 The tab reads the elements after each of its actions; after you switch
-windows, press **Refresh**. **Restore** follows the default Ribbon
+windows or open a workbook, press **Refresh**. A toggle button is unavailable
+when the add-in cannot read its element, for example the headings, sheet tabs,
+gridlines and title bar when no workbook is open. When an action fails, the
+message names the button by its label on the tab. **Restore** follows the default Ribbon
 policy: it restores the Ribbon only while the window that was active at the
 capture is active again.
 
