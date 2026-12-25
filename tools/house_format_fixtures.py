@@ -1,8 +1,7 @@
 """Independent expectations for the house-style normal form (#210).
 
 Each fixture states the text the formatter must produce, so a failure names
-the rule and not a byte count. The gate runs house_selftest() on every push,
-whatever the state of house_style.HOUSE_STYLE_ACTIVE.
+the rule and not a byte count. The gate runs house_selftest() on every push.
 
 LEGACY_MODULE is a small module in the previous layout; HOUSE_MODULE is the
 text the formatter must give for it. HOUSE_MODULE has no deviation from any
@@ -16,7 +15,6 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-import house_style
 import vba_house
 import vba_house_rules
 from vba_lex import LexicalError
@@ -863,13 +861,13 @@ def module_failures() -> list[str]:
 
     with patch.object(vba_house, "format_module", corrupt):
         try:
-            reformat.reformat_text(LEGACY_MODULE, "M_PROBE", "house")
+            reformat.reformat_text(LEGACY_MODULE, "M_PROBE")
             failures.append("module: a changed statement must be refused")
         except LexicalError:
             pass
     # Only the declared renames may differ.
     renamed = LEGACY_MODULE.replace("Safe_Exit", "SafeExit")
-    if renamed == LEGACY_MODULE or reformat.reformat_text(renamed, "M_PROBE", "house") != HOUSE_MODULE:
+    if renamed == LEGACY_MODULE or reformat.reformat_text(renamed, "M_PROBE") != HOUSE_MODULE:
         failures.append("module: a label that already has its house name is left alone")
     return failures
 
@@ -881,32 +879,22 @@ def cli_failures() -> list[str]:
         path = Path(directory) / "M_PROBE.bas"
         path.write_bytes(LEGACY_MODULE.encode("ascii"))
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            if reformat.check([path], "house") != 1:
-                failures.append("cli: --check --style house must fail on the previous layout")
-            if reformat.write([path], "house") != 0:
-                failures.append("cli: --write --style house failed")
+            if reformat.check([path]) != 1:
+                failures.append("cli: --check must fail on the previous layout")
+            if reformat.write([path]) != 0:
+                failures.append("cli: --write failed")
             if path.read_bytes().decode("ascii") != HOUSE_MODULE:
-                failures.append("cli: --write --style house did not produce the style fixture")
-            if reformat.check([path], "house") != 0:
-                failures.append("cli: --check --style house must pass on its own output")
+                failures.append("cli: --write did not produce the style fixture")
+            if reformat.check([path]) != 0:
+                failures.append("cli: --check must pass on its own output")
         if "for a person to settle" in out.getvalue():
             failures.append("cli: a conforming module needs nothing from a person")
         os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
     return failures
 
 
-def default_failures() -> list[str]:
-    import reformat
-    failures: list[str] = []
-    for state, want in ((False, "legacy"), (True, "house")):
-        with patch.object(house_style, "HOUSE_STYLE_ACTIVE", state):
-            if reformat.default_style() != want:
-                failures.append(f"the switch {state} must select the {want} normal form")
-    return failures
-
-
 def house_selftest() -> list[str]:
     """Failure descriptions of the house-style formatter; empty means every rule holds."""
     return (case_failures() + header_failures() + refusal_failures() + module_failures()
-            + cli_failures() + default_failures() + proc_scope_failures() + member_failures()
+            + cli_failures() + proc_scope_failures() + member_failures()
             + collision_failures() + continued_failures())

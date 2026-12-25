@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Compare the repository's live settings with .github/repository-settings.json.
+"""Security: secret scanning, merge methods and the Actions policy live outside Git.
+
+Compare the repository's live settings with .github/repository-settings.json.
 
 Rulesets are versioned under .github/rulesets/ and checked by
 tools/check_rulesets.py. The other settings that protect the repository live in

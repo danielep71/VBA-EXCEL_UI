@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Check the issue metadata that issue forms cannot enforce.
+"""Release: an issue outside the milestone escapes the rule that blocks the tag.
+
+Check the issue metadata that issue forms cannot enforce. A release tag waits
+until every issue of its milestone is closed, so an issue with no milestone or
+no priority is a release blocker nobody sees.
 
 Read-only: the check never changes an issue. It reports findings for me to
 resolve by hand (docs/ISSUE_LABELS.md).

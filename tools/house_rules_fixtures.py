@@ -1,9 +1,7 @@
 """Failing and passing fixtures for the rules of vba_house_rules.py (#210).
 
 Every rule is proved against HOUSE_MODULE, a module that breaks none, with one
-change at a time. The gate runs rules_selftest() on every push, whatever the
-state of house_style.HOUSE_STYLE_ACTIVE, so a rule stays proved whatever the
-switch says.
+change at a time. The gate runs rules_selftest() on every push.
 """
 import house_style
 import vba_house_rules

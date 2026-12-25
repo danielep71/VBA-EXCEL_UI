@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "The VBA projects a workbook built from this repository can hold. Each configuration is one VBA project; modules from different configurations are never combined. tools/Sync-EXCEL_UI-VBA.ps1 imports a configuration, tools/compare_vba_export.py checks an export against one, and tools/check_vba_calls.py analyses each. Each configuration lists its modules in import order, and module_descriptions gives the description tools/render_docs.py writes into the module tables of the documentation.",
+  "description": "The VBA projects a workbook built from this repository can hold. Each configuration is one VBA project; modules from different configurations are never combined. tools/Sync-EXCEL_UI-VBA.ps1 imports a configuration and tools/compare_vba_export.py checks an export against one. Each configuration lists its modules in import order, and module_descriptions gives the description tools/render_docs.py writes into the module tables of the documentation.",
   "project_name_patterns": [
     "^M_",
     "^UI_",
@@ -9,10 +9,6 @@
     "^Demo_",
     "^AddIn_"
   ],
-  "macro_name_functions": [
-  "DEMO_Btn_Macro"
- ],
-  "document_modules": [],
   "module_descriptions": {
     "src/M_EXCEL_UI_RUNTIME.bas": "Host operations, diagnostics, result buffers, and quiet-update scope",
     "src/M_EXCEL_UI_TITLEBAR.bas": "WinAPI declarations, owned title-bar bits, and frame refresh",

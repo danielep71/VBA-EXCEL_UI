@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Check the Ribbon of the add-in against its module, and put it into a built .xlam.
+"""Certification: Excel drops the add-in's tab silently when a callback is missing.
 
-Guards the Excel certification of the add-in: Excel drops the whole tab without
-a message when a callback is missing, and calls a callback with the wrong
-signature only to fail when the control is used, so neither shows up until
-someone clicks through the tab.
+Check the Ribbon of the add-in against its module, and put it into a built .xlam.
+Excel also calls a callback with the wrong signature only to fail when the
+control is used, so neither defect shows up until someone clicks through the tab.
 
 check compares addin/customUI14.xml with addin/M_EXCEL_UI_ADDIN.bas:
 

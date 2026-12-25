@@ -123,13 +123,11 @@ def protected_lines(lines: list[str]) -> tuple[set[int], list[str]]:
 TOKEN = re.compile(r'[A-Za-z_]\w*|\d+(?:\.\d+)?|[^\s]')
 
 
-def executable_signature(
-        text: str, label_map: dict[str, str] | None = None) -> tuple[list[list[Token]], list[list[Token]]]:
+def executable_signature(text: str) -> tuple[list[list[Token]], list[list[Token]]]:
     """Token sequence including statement boundaries, opaque literal bytes,
-    directives and options; only declared house-label substitutions permitted.
-    Whitespace changes never merge two identifier tokens unnoticed.
+    directives and options. Whitespace changes never merge two identifier
+    tokens unnoticed.
     """
-    label_map = label_map or {}
     rows: list[list[Token]] = []
     options: list[list[Token]] = []
     depth, in_proc = 0, False
@@ -144,13 +142,6 @@ def executable_signature(
                 tokens.extend(('code', t) for t in TOKEN.findall(value))
         if not tokens:
             continue
-        for i, (kind, value) in enumerate(tokens):
-            if kind != 'code' or value not in label_map:
-                continue
-            is_label = i == 0 and len(tokens) > 1 and tokens[1] == ('code', ':')
-            is_jump = i > 0 and tokens[i-1][0] == 'code' and tokens[i-1][1].lower() in ('goto', 'resume')
-            if is_label or is_jump:
-                tokens[i] = ('code', label_map[value])
         statement = ' '.join(value for kind, value in tokens if kind == 'code')
         if re.match(r'# If\b', statement, re.I):
             depth += 1

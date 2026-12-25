@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Write the generated tables of the documentation from tools/vba-projects.json.
+"""Certification: the module tables give the import order the workbook tools use.
+
+Write the generated tables of the documentation from tools/vba-projects.json.
 
 A generated table sits between two marker lines:
 

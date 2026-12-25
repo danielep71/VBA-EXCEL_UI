@@ -38,43 +38,6 @@ select = [
 # A function above this needs a reason recorded next to it as a noqa comment.
 max-complexity = 15
 
-[tool.ruff.lint.isort]
-# The gate's modules import one another by bare name from tools/, as the
-# tests do, so Ruff has to treat them as first-party.
-known-first-party = [
-    "check_excel_evidence",
-    "check_external_links",
-    "check_issues",
-    "check_repo",
-    "check_rulesets",
-    "check_settings",
-    "check_vba_calls",
-    "compare_vba_export",
-    "gate_fixture",
-    "house_format_fixtures",
-    "house_rules_fixtures",
-    "house_style",
-    "layout_edit",
-    "make_titlebar_mutant",
-    "reformat",
-    "reformat_fixtures",
-    "release",
-    "release_evidence",
-    "render_docs",
-    "repository_policy",
-    "titlebar_control_fixtures",
-    "vba_analyze",
-    "vba_analyze_fixtures",
-    "vba_api",
-    "vba_house",
-    "vba_house_rules",
-    "vba_lex",
-    "vba_syntax",
-    "vba_syntax_fixtures",
-    "verify",
-    "winapi_capture_fixtures",
-]
-
 [tool.mypy]
 python_version = "3.11"
 strict = true

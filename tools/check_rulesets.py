@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Compare the repository's live rulesets with the versioned copies.
+"""Security: a ruleset changed in the GitHub settings leaves no trace in review.
+
+Compare the repository's live rulesets with the versioned copies.
 
 The rulesets that protect main, the release branches and the release tags are
 configured in GitHub settings. A change there leaves no trace in review, so

@@ -11,7 +11,7 @@ from vba_analyze import analyze
 
 def relabel(text: str) -> str:
     """Spell the labels of a fixture as the tree spells them; the analyzer reads any label."""
-    labels = house_style.labels()
+    labels = house_style.HOUSE_LABELS
     return text.replace('Err_Handler', labels.handler).replace('Safe_Exit', labels.safe_exit)
 
 

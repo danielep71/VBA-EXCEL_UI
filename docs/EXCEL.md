@@ -61,7 +61,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\Sync-EXCEL_UI-VB
 - Every `.bas` file in `src/`, `test/`, `demo/` and `addin/` must be in a configuration,
   or the script stops and `python3 tools/check_repo.py` fails. After changing
   the manifest, run `python3 tools/render_docs.py --write`. Only standard
-  modules are imported; `document_modules` stays empty.
+  modules are imported.
 
 **From a folder.** To try modules from outside the repository, such as files
 downloaded for a review, drag the workbook onto
