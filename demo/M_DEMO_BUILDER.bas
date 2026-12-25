@@ -554,7 +554,7 @@ Public Sub DEMO_Btn_Add( _
 '     Height, in points
 '
 '   ActionMacro
-'     Name of a Public, parameterless macro of this workbook
+'     Name of a Public, parameterless macro of this workbook; not empty
 '
 ' RETURNS
 '   Nothing
@@ -573,6 +573,8 @@ Public Sub DEMO_Btn_Add( _
 '   - The macro is qualified with ThisWorkbook.Name, so the button keeps
 '     working while another workbook is active. An apostrophe in that name
 '     is doubled, as Excel requires inside a quoted workbook name
+'   - An empty ActionMacro is not rejected: the button gets the workbook
+'     prefix and no macro name, so it runs nothing
 '
 ' HISTORY
 '   2026-12-23 - The macro is required and the fill colour fixed (#330).
@@ -633,7 +635,7 @@ Public Sub DEMO_Btn_AddGrid( _
 '     Worksheet that receives the buttons
 '
 '   AnchorCell
-'     Cell the grid starts from
+'     Cell of WS the grid starts from
 '
 '   ButtonSpecs
 '     Array of Array(ShapeName, Caption, DEMO_Btn_Macro("Macro"))
@@ -651,7 +653,10 @@ Public Sub DEMO_Btn_AddGrid( _
 '   - DEMO_Btn_Add
 '
 ' NOTES
-'   None
+'   - Each specification is read as Spec(0), Spec(1) and Spec(2), so it
+'     must be zero-based, as Array() builds it without Option Base 1
+'   - AnchorCell is not checked against WS: only its Left and Top are read,
+'     so a cell of another sheet places the grid at that position on WS
 '
 ' HISTORY
 '   2026-12-23 - Fixed sizes, gaps and colour, which no call changed (#330).

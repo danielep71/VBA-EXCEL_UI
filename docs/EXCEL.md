@@ -461,11 +461,11 @@ A step whose dependency failed is a `FAIL` that names it; the others still run.
 | `open-development` | Opens that workbook in an Excel instance of its own. |
 | one step per runner | Waits up to 10 seconds for `Application.ActiveWindow.Hwnd` to equal `Application.Hwnd`, then runs the runner through `TST_RunRunnerWithLog` into `runner-<name>.log`. |
 | `close-development`, `close-demo`, `close-addin` | Close the workbook or the add-in without saving and quit Excel. |
-| `demo-build`, `demo-open`, `demo-compile` | Build, open and compile `EXCEL_UI-demo.xlsm`. |
+| `demo-build`, `demo-open`, `demo-compile` | Build, open and compile `EXCEL_UI-demo's.xlsm`; the apostrophe tests the quoting of the workbook name. |
 | `demo-create-sheet-1`, `demo-create-sheet-2` | Time `Demo_CreateDemoSheet`. |
 | `demo-selector-checks` | Runs `Demo_Test_RunSelectorChecks` on the demo actions and puts every window back. |
 | `default-printer` | Records the default printer (`INFO`). |
-| `demo-titlebar` | Hides and shows the title bar with `chkTitleBar`; passes when `UI_TryGetTitleBarVisible` reads `HIDDEN`, then `VISIBLE`. |
+| `demo-titlebar` | Runs the macro of the **REFRESH STATE** button from its `OnAction`, then hides and shows the title bar with `chkTitleBar`; passes when `UI_TryGetTitleBarVisible` reads `HIDDEN`, then `VISIBLE`. |
 | `addin-build` | Runs `tools\Build-EXCEL_UI-AddIn.ps1` into `addin-build/`; passes when it builds and checks one `.xlam`. |
 | `addin-actions` | Opens that add-in with a blank workbook and runs, through `Application.Run`, what the tab's buttons run: `AddIn_SetElement` hides and then shows each element and `AddIn_ReadElement` reads it back, then `AddIn_RunAction` captures, restores after a change, clears and shows all, and `AddIn_IsControlEnabled` reports **Restore** enabled after the capture and disabled after the clear. It then closes the blank workbook: the **Gridlines** toggle, which has no window to read, must be disabled, and the **Status bar** toggle enabled. Each call is a line of `addin-actions.log`. Ctrl+Shift+U is not checked: `Application.OnKey` cannot be read back. |
 
@@ -474,7 +474,7 @@ A step whose dependency failed is a `FAIL` that names it; the others still run.
 The bundle holds `summary.txt`, `session.json` (mode, commit, times, host,
 `automation_security`, every step and the result), `session.log`, the
 `certification/` bundle, a `runner-<name>.log` per runner, a log per demo step,
-`EXCEL_UI-demo.xlsm`, the `addin-build/` folder with the add-in and
+`EXCEL_UI-demo's.xlsm`, the `addin-build/` folder with the add-in and
 `addin-actions.log`, and, for a smoke run, `development-build.log` and
 `EXCEL_UI-development.xlsm`. Only `certification/` is release evidence. The
 files can hold local paths and a printer server name; review them before you
