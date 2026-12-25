@@ -5,11 +5,9 @@ cannot write the text of a header field, add the PROC_NAME constant, give a
 Select Case its Case Else or choose a compare mode, because each of those
 changes what a person wrote or what the code does. This module reports them.
 
-``findings`` reads one module and returns every deviation, whatever the state
-of ``house_style.HOUSE_STYLE_ACTIVE``. The gate decides whether to scan the
-tree with it (``check_repo.check_house_style_rules``), where any finding fails;
-its own fixtures call it directly, so each rule stays proved whatever the
-switch says.
+``findings`` reads one module and returns every deviation. The gate scans the
+tree with it (``check_repo.check_house_style_rules``), where any finding fails,
+and runs its fixtures (house_rules_fixtures.py) on every push.
 """
 import re
 from typing import NamedTuple

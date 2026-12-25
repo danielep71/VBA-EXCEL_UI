@@ -67,8 +67,7 @@ class SyncScriptTests(unittest.TestCase):
                            "@{ failed = $failed } " + WRITE_RESULT)
         return str(result["failed"])
 
-    def fake_repository(self, configurations: dict[str, list[str]], extra: tuple[str, ...] = (),
-                        documents: tuple[str, ...] = ()) -> Path:
+    def fake_repository(self, configurations: dict[str, list[str]], extra: tuple[str, ...] = ()) -> Path:
         """A repository with the modules the configurations list, and ``extra`` unlisted ones."""
         repo = self.root / "repo"
         for directory in ("src", "test", "demo", "addin", "tools"):
@@ -77,7 +76,6 @@ class SyncScriptTests(unittest.TestCase):
             (repo / path).parent.mkdir(parents=True, exist_ok=True)
             (repo / path).write_bytes(module(Path(path).stem))
         manifest = {"schema_version": 1, "project_name_patterns": ["^M_", "^UI_"],
-                    "document_modules": list(documents),
                     "configurations": {name: {"modules": paths} for name, paths in configurations.items()}}
         (repo / "tools" / "vba-projects.json").write_text(json.dumps(manifest), encoding="utf-8")
         return repo
@@ -148,11 +146,6 @@ class SyncScriptTests(unittest.TestCase):
         shutil.rmtree(repo)
         repo = self.fake_repository({"production": ["src/C_A.cls"]})
         self.assertIn("is not a standard module (.bas): src/C_A.cls",
-                      self.failure(f"Get-ManifestSources -RepoPath '{repo}' -Mode Production"))
-
-    def test_a_manifest_with_document_modules_is_refused(self) -> None:
-        repo = self.fake_repository({"production": ["src/M_A.bas"]}, documents=("src/ThisWorkbook.cls",))
-        self.assertIn("this synchronizer imports standard modules only",
                       self.failure(f"Get-ManifestSources -RepoPath '{repo}' -Mode Production"))
 
     def test_an_unlisted_module_is_refused(self) -> None:

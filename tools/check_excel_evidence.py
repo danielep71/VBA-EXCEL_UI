@@ -92,7 +92,6 @@ RUN_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 # The first evidence schema whose bundle names its run and the commit's tree, and whose
 # certification document carries the run identifier and a timestamp with its UTC offset (#46).
 RUN_SCHEMA = 2
-DIGEST = re.compile(r"[0-9a-f]{64}")
 VB_NAME = re.compile(rb'^Attribute VB_Name = "([A-Za-z]\w*)"\r?$', re.MULTILINE)
 UNIT_CALL = re.compile(r'^[ \t]*TST_CertRunUnit[ \t]+"([^"]+)"[ \t]*(?:\'.*)?$', re.MULTILINE)
 RESULT_LINE = re.compile(r"^RESULT: .*$", re.MULTILINE)

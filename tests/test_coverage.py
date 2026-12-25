@@ -79,13 +79,10 @@ class ChecksCoverage(unittest.TestCase):
 class GateEndToEnd(unittest.TestCase):
     """The whole gate, run as CI runs it, against a copy of this repository."""
 
-    def test_passes_on_the_current_tree_and_fails_on_a_defect(self) -> None:
+    def test_fails_on_a_defect(self) -> None:
+        # The passing run is verify.py's check-repo step.
         with fixture() as repo:
             script = str(repo.path("tools/check_repo.py"))
-            clean = subprocess.run([sys.executable, script], capture_output=True, text=True)
-            self.assertEqual(clean.returncode, 0, clean.stdout + clean.stderr)
-            self.assertTrue(clean.stdout.rstrip().endswith("RESULT: PASS"), clean.stdout)
-
             repo.remove("LICENSE")
             broken = subprocess.run([sys.executable, script], capture_output=True, text=True)
             self.assertEqual(broken.returncode, 1, broken.stdout)

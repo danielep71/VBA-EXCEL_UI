@@ -57,16 +57,9 @@ ALL_MODULES: list[str] = []
 # module, so they must exist. Which modules make up each configuration is not
 # written here: tools/vba-projects.json lists them, and the module-inventory
 # and VBA-project-manifest checks hold the tracked modules to it.
-REQUIRED_MODULES = [
-    "src/M_EXCEL_UI_RUNTIME.bas",
-    "src/M_EXCEL_UI_TITLEBAR.bas",
-    "src/M_EXCEL_UI_SNAPSHOT.bas",
-    "src/M_EXCEL_UI.bas",
-    "test/M_EXCEL_UI_TEST_TITLEBAR.bas",
-    "test/M_EXCEL_UI_TEST_CERTIFICATION.bas",
-]
-
-REQUIRED_FILES = REQUIRED_MODULES + [
+# The policy, licence and release files. A tool is not listed: the check that
+# imports it already fails without it, and so does a missing module.
+REQUIRED_FILES = [
     ".gitattributes",
     ".gitignore",
     "README.md",
@@ -77,24 +70,9 @@ REQUIRED_FILES = REQUIRED_MODULES + [
     "CODE_OF_CONDUCT.md",
     "LICENSE",
     "VERSION",
-    "tools/reformat.py",
-    "tools/vba_lex.py",
-    "tools/vba_analyze.py",
-    "tools/vba_analyze_fixtures.py",
-    "tools/vba_syntax.py",
-    "tools/vba_syntax_fixtures.py",
-    "tools/titlebar_control_fixtures.py",
-    "tools/winapi_capture_fixtures.py",
-    "tools/reformat_fixtures.py",
-    "tools/vba_api.py",
-    "tools/repository_policy.py",
     "tools/public_api_manifest.txt",
     "tools/binary_allowlist.txt",
-    "tools/check_issues.py",
-    "tools/verify.py",
-    "tools/render_docs.py",
     "tools/vba-projects.json",
-    "tools/certification_manifest.py",
     "tools/certification-manifest.json",
     ".github/labels.json",
     ".github/excel-evidence-policy.json",
@@ -307,41 +285,17 @@ def load_modules() -> list[str]:
     return misplaced
 
 
-INSTALLATION_GUIDE = "INSTALLATION.md"
-PRODUCTION_BLOCK_RE = re.compile(
-    r"^<!-- generated:modules:production -->$(?P<body>.*?)^<!-- /generated:modules:production -->$",
-    re.M | re.S)
-TABLE_SOURCE_RE = re.compile(r"^\|[^|\n]*\|\s*`([^`]+)`", re.M)
-
-
-def documented_import_order() -> list[str] | None:
-    """The module paths of the production table of INSTALLATION.md, in order.
-
-    Returns None after recording why the table cannot be read.
-    """
-    if not os.path.isfile(os.path.join(REPO, INSTALLATION_GUIDE)):
-        fail("module-inventory", f"{INSTALLATION_GUIDE} is missing")
-        return None
-    m = PRODUCTION_BLOCK_RE.search(read(INSTALLATION_GUIDE).decode("utf-8"))
-    if m is None:
-        fail("module-inventory",
-             f"{INSTALLATION_GUIDE}: no generated:modules:production block; the import "
-             f"order must be generated from {VBA_PROJECT_MANIFEST} by tools/render_docs.py")
-        return None
-    return TABLE_SOURCE_RE.findall(m.group("body"))
-
-
 def check_module_inventory() -> None:
     """Certification: every module check and the import read this one module list.
 
     Discover the modules every other module check iterates, and audit them.
 
-    Four things fail here: a VBA module tracked outside src/, test/, demo/ or addin/;
+    Three things fail here: a VBA module tracked outside src/, test/, demo/ or addin/;
     a src/ set that disagrees with the production configuration of
-    tools/vba-projects.json; an INSTALLATION.md import order that is not the
-    order of that configuration; and a production module that tools/vba_api.py
+    tools/vba-projects.json; and a production module that tools/vba_api.py
     assigns to no public API section, whose public declarations would
-    otherwise never reach the manifest.
+    otherwise never reach the manifest. The import order INSTALLATION.md shows
+    is a generated table, which render_docs.py --check compares.
     """
     check = "module-inventory"
     for rel in load_modules():
@@ -362,12 +316,6 @@ def check_module_inventory() -> None:
             fail(check,
                  f"{rel}: listed in the production configuration of {VBA_PROJECT_MANIFEST} "
                  f"but not tracked in src/")
-        documented = documented_import_order()
-        if documented is not None and documented != production:
-            fail(check,
-                 f"{INSTALLATION_GUIDE}: the production import order is "
-                 f"{', '.join(documented) or 'empty'}, but {VBA_PROJECT_MANIFEST} lists "
-                 f"{', '.join(production)}; run python3 tools/render_docs.py --write")
 
     vba_api = import_vba_api()
     if vba_api is None:
@@ -433,12 +381,11 @@ def check_vba_project_manifest() -> None:
 
     Keep tools/vba-projects.json equal to the tracked modules.
 
-    The workbook synchronizer, the export comparison and the call checker all
-    read their module sets from this manifest. It must parse; each tracked
+    The workbook synchronizer and the export comparison read their module sets
+    from this manifest. It must parse; each tracked
     standard module of src/, test/, demo/ and addin/ must be in a configuration; each
     listed path must be tracked; the four configurations must hold exactly
-    the sets of expected_configurations(), each path once; it must list no
-    document modules, since this repository has none; and module_descriptions
+    the sets of expected_configurations(), each path once; and module_descriptions
     must give every listed module a one-line description, which
     tools/render_docs.py writes into the module tables, and describe nothing
     else.
@@ -448,9 +395,6 @@ def check_vba_project_manifest() -> None:
     if manifest is None:
         return
 
-    if manifest.get("document_modules") != []:
-        fail(check, f"{VBA_PROJECT_MANIFEST}: document_modules must be an empty list; "
-                    f"this repository has no document modules")
     patterns = manifest.get("project_name_patterns", [])
     for pattern in patterns if isinstance(patterns, list) else [patterns]:
         try:
@@ -591,19 +535,14 @@ def check_house_style_rules() -> None:
 
     Prove the rules that rewriting cannot settle, and apply them to the modules.
 
-    The fixtures run on every push. The modules are read while
-    house_style.HOUSE_STYLE_ACTIVE is True, and every finding fails the check.
+    The fixtures run on every push, and every finding in a module fails the check.
     """
-    import house_style
     from house_rules_fixtures import rules_selftest
     from vba_house_rules import findings
     errors, count = rules_selftest()
     for finding in errors:
         fail('house-style-rules', finding)
     print(f'  {count} house-style rule fixtures')
-    if not house_style.HOUSE_STYLE_ACTIVE:
-        print('  rules not applied to the modules: HOUSE_STYLE_ACTIVE is False')
-        return
     for rel in ALL_MODULES:
         if not is_standard_module(rel):
             continue
@@ -2501,7 +2440,7 @@ def denies(rel: str, pattern: str) -> bool:
     fnmatch is case-sensitive on Linux, which is where the gate runs. A file
     named independent_code_review_v1.1.2.md passed every pattern while being
     exactly the document they exist to exclude, and it would have been caught
-    only on a maintainer's Windows machine — the one place the check is
+    only on my Windows machine — the one place the check is
     optional.
     """
     rel = rel.casefold()

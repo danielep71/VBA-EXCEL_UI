@@ -308,7 +308,7 @@ class LogSinkSourceTests(unittest.TestCase):
                 self.assertRegex(body, rf"If Len\({state}\) = 0 Or Len\({state[:-4]}Failure\) > 0 Then\n"
                                        r"\s+Exit Sub")
                 self.assertNotIn("Err.Raise", body)
-                self.assertIn(f"Resume {house_style.labels().safe_exit}", body)
+                self.assertIn(f"Resume {house_style.HOUSE_LABELS.safe_exit}", body)
 
     def test_every_demo_harness_line_goes_through_the_sink(self) -> None:
         text = read(DEMO_TESTS)
@@ -319,9 +319,9 @@ class LogSinkSourceTests(unittest.TestCase):
         for path, name in ((TEST_CERTIFICATION, "TST_RunRunnerWithLog"), (DEMO_TESTS, "Demo_Test_RunLogged")):
             with self.subTest(name):
                 body = vba_procedure(path, name)
-                handler = body.split(f"{house_style.labels().handler}:", 1)[1]
+                handler = body.split(f"{house_style.HOUSE_LABELS.handler}:", 1)[1]
                 self.assertNotIn("Err.Raise", handler)
-                self.assertIn(f"Resume {house_style.labels().safe_exit}", handler)
+                self.assertIn(f"Resume {house_style.HOUSE_LABELS.safe_exit}", handler)
                 self.assertIn('Verdict = "RESULT: PASS"', body)
                 self.assertIn('Verdict = "RESULT: FAIL | Error " & CStr(RaisedNumber)', body)
                 self.assertIn('" | LOG WRITE FAILED: "', body)

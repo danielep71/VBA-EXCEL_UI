@@ -27,7 +27,7 @@ Portable text (Markdown, Python, YAML and JSON) uses LF. Exported VBA keeps its 
 
 Every module is written in one form, and the gate holds new code to it. [Formatter verification (#52)](#formatter-verification-52) says how `tools/reformat.py` produces it without changing what the code executes.
 
-**The switch.** `HOUSE_STYLE_ACTIVE` in `tools/house_style.py` is `True`: the modules are in this layout, `tools/reformat.py --check` accepts only it and the *house-style rules* check reads the modules. The formatter fixtures (`tools/house_format_fixtures.py`), the rule fixtures and `tests/test_house_style.py` run in either state of the switch.
+`tools/reformat.py --check` accepts only this layout and the *house-style rules* check reads every module. The formatter fixtures (`tools/house_format_fixtures.py`), the rule fixtures (`tools/house_rules_fixtures.py`) and `tests/test_house_style.py` prove each rule.
 
 ### Files
 
@@ -240,13 +240,12 @@ The formatter never invents the text of a missing field and never adds the `PROC
 
 - Exported VBA source is **ASCII only**, with CRLF line endings. The formatter rejects non-ASCII input, including comments, before writing; it never transliterates or changes the VBE code page.
 - `tools/vba_lex.py` is the code/string/comment scanner the formatter and the analyzer share: it recognizes doubled quotes, apostrophe comments, statement-position `Rem` and bracketed identifiers. It is not a complete VBA parser.
-- `--style house` writes the [house style](#house-style-210) (`tools/vba_house.py`); `--style legacy` writes the earlier layout, which protects conditional blocks and continued statements and reports that it skipped them. Without `--style`, `HOUSE_STYLE_ACTIVE` chooses.
+- The formatter writes the [house style](#house-style-210) (`tools/vba_house.py`).
 - The house form moves a continued statement as one unit and copies conditional directives as written; statements inside a conditional block of a body are indented like any other, and one-line declarations inside one are aligned. A procedure whose block statements do not pair up, or that opens or closes one inside a conditional block, keeps its indentation and is reported.
 - These fail before any file is written: malformed literals, interrupted or unterminated continuations or conditionals, non-ASCII text, an Option statement inside a conditional block, and an ambiguous rename. A rename is ambiguous when `PROC` also names a procedure, variable, parameter, `Declare` or type member outside the procedures that declare `Const PROC`, or when `PROC_NAME`, `ErrorHandler`, `SafeExit`, `CleanExit` or `CleanFail` already names something else in any letter case; the module and line are reported. A member (`Obj.PROC`, `Row!PROC`, `.PROC` in a `With`), an argument label (`PROC:=`) and a bracketed `[PROC]` are never renamed.
 - Before writing, the formatter compares ordered executable tokens and statement boundaries, preserving literal bytes and Option statements. Only the [declared renames](#names-the-style-renames) in a label or jump position and `PROC` inside the procedures that declare it are accepted as differences; the house form never moves, adds or removes a statement. This bounded check is not compilation or Excel runtime certification.
-- `python3 tools/reformat.py --equivalent BASE_DIR NEW_DIR` proves the same between two trees, for a change made by hand or in several steps. It compares each procedure of every `.bas` module, and the module outside its procedures, and accepts only comments, whitespace and blank lines; the renames, applied to `BASE_DIR` first; `Const PROC_NAME As String = "<Module>.<Procedure>"` added, or moved within its procedure with the same literal; and an empty `Case Else` directly before `End Select`. Any other difference is reported with the procedure and the first differing statement, and the command exits 1 (fixtures: `tools/house_equiv_fixtures.py`). Export a base tree with `git archive <ref> src test demo addin` into an empty directory.
 - `--write` preflights all inputs and replaces each changed file through a flushed same-directory temporary file and `os.replace`, keeping permissions and refusing symlinks. It is atomic per file, not across files.
-- With `--style house`, `--check` and `--write` also print a `note` per module naming the rules that rewriting cannot settle ([What enforces what](#what-enforces-what)); the note does not change the exit status.
+- `--check` and `--write` also print a `note` per module naming the rules that rewriting cannot settle ([What enforces what](#what-enforces-what)); the note does not change the exit status.
 
 Always inspect the resulting diff and re-import any changed VBA modules into the VBE before committing them. A formatter change that leaves every module byte-identical does not create a new Excel runtime result.
 

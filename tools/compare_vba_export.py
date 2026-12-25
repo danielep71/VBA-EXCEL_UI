@@ -181,11 +181,8 @@ def expected_components(root: Path, sha: str, mode: str) -> dict[str, tuple[str,
     try:
         manifest: Any = json.loads(committed(root, sha, MANIFEST).decode("utf-8"))
         modules = manifest["configurations"][mode]["modules"]
-        documents = manifest.get("document_modules", [])
     except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError, AttributeError) as error:
         raise ValueError(f"{MANIFEST} at {sha}: no configuration '{mode}' ({error})") from error
-    if documents:
-        raise ValueError(f"{MANIFEST} at {sha} lists document modules, which this tool does not compare")
     expected: dict[str, tuple[str, Component]] = {}
     for path in modules:
         component = parse(committed(root, sha, str(path)), str(path))

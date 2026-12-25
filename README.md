@@ -683,7 +683,6 @@ Excel for macOS, Excel for the web and non-Excel VBA hosts are not supported.
 | [docs/RIBBON_SDI_BEHAVIOR.md](docs/RIBBON_SDI_BEHAVIOR.md) | Measured Ribbon behaviour across workbook windows, and the model it commits the component to |
 | [docs/EXCEL.md](docs/EXCEL.md) | Excel certification, the regression runners, the demo and add-in checks, and importing modules into a workbook or add-in from the command line |
 | [docs/VBA_HOUSE_STYLE.md](docs/VBA_HOUSE_STYLE.md) | Rules for the VBA source |
-| [docs/VBA_CALL_CHECKER.md](docs/VBA_CALL_CHECKER.md) | The advisory check of calls across modules |
 | [docs/REPOSITORY_STRUCTURE.md](docs/REPOSITORY_STRUCTURE.md) | The file tree and what each directory holds |
 | [Regression tests](test/) | Behavioral verification: the harness and one module per suite |
 | [GitHub Releases](https://github.com/danielep71/VBA-EXCEL_UI/releases) | Release notes, source archives, tested demo workbooks and add-ins |

@@ -89,14 +89,6 @@ class ModuleInventory(GateTestCase):
         self.assertFails("src/M_EXCEL_UI_SNAPSHOT.bas: listed in the production configuration of "
                          "tools/vba-projects.json but not tracked")
 
-    def test_fails_when_the_installation_import_order_differs_from_the_manifest(self) -> None:
-        self.repo.replace("INSTALLATION.md", "| 1 | `src/M_EXCEL_UI_RUNTIME.bas`", "| 1 | `src/M_EXCEL_UI.bas`")
-        self.assertFails("INSTALLATION.md: the production import order is src/M_EXCEL_UI.bas, ")
-
-    def test_fails_when_the_installation_import_order_is_not_generated(self) -> None:
-        self.repo.replace("INSTALLATION.md", "<!-- generated:modules:production -->\n", "")
-        self.assertFails("INSTALLATION.md: no generated:modules:production block")
-
     def test_fails_when_the_manifest_cannot_be_read(self) -> None:
         self.repo.write("tools/vba-projects.json", "{ not json\n")
         self.assertFails("tools/vba-projects.json is not valid JSON")
@@ -141,13 +133,11 @@ class VbaProjectManifest(GateTestCase):
         self.assertFails(f"production lists {TESTS}, which does not belong to it",
                          f"demo lists {BUILDER} more than once")
 
-    def test_fails_on_document_modules_or_a_missing_configuration(self) -> None:
+    def test_fails_on_a_missing_configuration(self) -> None:
         def change(manifest: dict[str, Any]) -> None:
-            manifest["document_modules"] = ["src/ThisWorkbook.cls"]
             del manifest["configurations"]["demo"]
         self.edit(change)
-        self.assertFails("document_modules must be an empty list",
-                         "configuration 'demo' has no list of module paths",
+        self.assertFails("configuration 'demo' has no list of module paths",
                          f"{BUILDER}: tracked module is in no configuration")
 
     def test_fails_on_a_missing_or_unusable_module_description(self) -> None:
@@ -286,7 +276,8 @@ class VbaAnalyzerSelfTest(GateTestCase):
 
 class VbaSyntax(GateTestCase):
     check = "VBA syntax"
-    END_SUB = "\r\nEnd Sub\r\n"
+    # Each rule has its fixture in vba_syntax_fixtures.py and its tests in
+    # tests/test_vba_syntax.py; this class proves the gate runs them.
 
     def test_passes_on_the_current_tree(self) -> None:
         self.assertPasses()
@@ -298,61 +289,6 @@ class VbaSyntax(GateTestCase):
                          "a closing parenthesis has no opening parenthesis",
                          "FindingSummary:=FindingSummary)")
 
-    def test_fails_when_a_long_takes_a_longptr_expression(self) -> None:
-        self.repo.replace(TITLEBAR_TESTS,
-                          "    Dim FixtureOwned        As LongPtr         'Owned bits the fixture writes",
-                          "    Dim FixtureOwned        As Long            'Owned bits the fixture writes")
-        self.repo.replace(TITLEBAR_TESTS, "                    FixtureOwned = TST_WS_BORDER\r\n",
-                          "                    FixtureOwned = EntryStyle And TST_TITLEBAR_OWNED_MASK\r\n")
-        found = self.assertFails(f"{TITLEBAR_TESTS}:", "vba7-x64: TST_Case_TitleBarVisibilityRequiresCompleteCaption: ",
-                                 "longptr-assignment: FixtureOwned is declared Long but the expression "
-                                 "reads EntryStyle, a LongPtr")
-        self.assertFalse([f for f in found if "legacy-x86" in f or "vba7-x86" in f], found)
-
-    def test_fails_when_a_block_is_closed_twice(self) -> None:
-        self.repo.replace(RUNTIME, self.END_SUB, "\r\n    End If" + self.END_SUB)
-        self.assertFails(f"{RUNTIME}:", "blocks: End If has no open If")
-
-    def test_fails_when_only_the_legacy_arm_loses_its_end_if(self) -> None:
-        text = self.repo.read_bytes(RUNTIME).decode("ascii")
-        arms = ("#If VBA7 Then\r\n    If True Then\r\n    End If\r\n#Else\r\n    If True Then\r\n#End If\r\n")
-        end = text.index(self.END_SUB)
-        self.repo.write(RUNTIME, (text[:end] + "\r\n" + arms.rstrip("\r\n") + text[end:]).encode("ascii"))
-        found = self.assertFails("legacy-x86: ", "blocks: If opened at line")
-        self.assertFalse([f for f in found if "vba7-" in f], found)
-
-    def test_fails_on_too_many_line_continuations(self) -> None:
-        call = "    Debug.Print 1" + " _\r\n        + 1" * 25
-        self.repo.replace(RUNTIME, self.END_SUB, "\r\n" + call + self.END_SUB)
-        self.assertFails(f"{RUNTIME}:", "continuations: 25 line continuations; VBA allows at most 24")
-
-    def test_fails_on_a_procedure_whose_active_code_reaches_64_kb(self) -> None:
-        self.repo.replace(RUNTIME, self.END_SUB, '\r\n    Debug.Print "' + "x" * 65536 + '"' + self.END_SUB)
-        self.assertFails(f"{RUNTIME}:", "procedure-size: ", "bytes of active code; VBA limits the compiled procedure")
-
-    def test_passes_when_the_bytes_of_a_procedure_are_comments(self) -> None:
-        self.repo.replace(RUNTIME, self.END_SUB, "".join(f"\r\n    '{'c' * 140}" for _ in range(500)) + self.END_SUB)
-        self.assertPasses()
-
-    def test_fails_when_a_long_goes_to_a_byref_longptr(self) -> None:
-        planted = ("\r\n    Dim Small As Integer\r\n    UI_FixtureCount Small\r\nEnd Sub\r\n"
-                   "Private Sub UI_FixtureCount(ByRef Total As Long)\r\nEnd Sub\r\n")
-        self.repo.replace(RUNTIME, self.END_SUB, planted)
-        self.assertFails(f"{RUNTIME}:", "byref-type: Small is declared Integer but UI_FixtureCount takes Total "
-                         "ByRef As Long")
-
-    def test_fails_on_a_conditional_directive_that_cannot_be_read(self) -> None:
-        self.repo.replace(RUNTIME, self.END_SUB, "\r\n#If UnknownHost Then\r\n#End If" + self.END_SUB)
-        self.assertFails(f"{RUNTIME}:", "unreadable: the conditional compilation could not be read")
-
-    def test_fails_when_the_fixtures_stop_detecting_a_stray_parenthesis(self) -> None:
-        with patch("vba_syntax_fixtures.findings", return_value=([], {})):
-            self.assertFails("#203 fixture a closing parenthesis nothing opened is rejected (FindingSummary)")
-
-    def test_fails_when_no_procedure_is_read(self) -> None:
-        with patch("vba_syntax.Reader.open_procedure"):
-            self.assertFails("no procedure was read")
-
 
 class TitleBarControlRegression(GateTestCase):
     check = "title-bar control regression"
@@ -363,7 +299,7 @@ class TitleBarControlRegression(GateTestCase):
     def test_fails_when_cleanup_leaves_its_handler_armed(self) -> None:
         text = self.repo.read_bytes(TITLEBAR_TESTS).decode("ascii")
         start = text.index("Sub TST_Case_TitleBarShowRejectsCaptionlessBaseline")
-        cleanup = text.index(house_style.labels().safe_exit + ":", start)
+        cleanup = text.index(house_style.HOUSE_LABELS.safe_exit + ":", start)
         disarm = text.index("On Error GoTo 0", cleanup)
         text = text[:disarm] + "On Error Resume Next" + text[disarm + len("On Error GoTo 0"):]
         self.repo.write(TITLEBAR_TESTS, text.encode("ascii"))
@@ -1144,18 +1080,10 @@ class HouseStyleRules(GateTestCase):
                                  + house_rules_fixtures.QUALIFIED_CONST.replace("M_PROBE", PLANT))
         self.assertFails("Probe_Describe: the deliberate-value comment stands above")
 
-    def test_does_not_read_the_modules_while_the_style_is_off(self) -> None:
-        self.repo.write(PLANT_PATH, planted_module())
-        with patch.object(house_style, "HOUSE_STYLE_ACTIVE", False):
-            self.assertEqual(self.findings(), [])
-
-    def test_applies_to_an_added_module_only_when_the_style_is_on(self) -> None:
+    def test_applies_to_an_added_module(self) -> None:
         extra = 'Attribute VB_Name = "M_EXCEL_UI_EXTRA"\r\nOption Explicit\r\n\r\nPrivate Sub P()\r\nEnd Sub\r\n'
         self.repo.write("src/M_EXCEL_UI_EXTRA.bas", extra)
-        with patch.object(house_style, "HOUSE_STYLE_ACTIVE", False):
-            self.assertEqual(self.findings(), [])
-        with patch.object(house_style, "HOUSE_STYLE_ACTIVE", True):
-            self.assertFails("src/M_EXCEL_UI_EXTRA.bas:", "no documentation header")
+        self.assertFails("src/M_EXCEL_UI_EXTRA.bas:", "no documentation header")
 
 
 if __name__ == "__main__":

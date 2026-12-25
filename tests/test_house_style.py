@@ -1,26 +1,20 @@
-"""The house style of #210: its vocabulary, its formatter, its rules and the switch.
+"""The house style of #210: its vocabulary, its formatter and its rules.
 
 The formatter and the rules prove themselves with fixtures that the gate runs
 on every push (house_format_fixtures, house_rules_fixtures). These tests prove
 that those fixtures are run, that the formatter carries every real module into
-the style without changing what it executes, and that switching the style on
-leaves only the rules that need a person.
+the style without changing what it executes, and that the tree has no finding
+left for a person.
 """
 
-import contextlib
-import io
 import re
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from gate_fixture import (
     REPO,
     LexicalError,
     executable_signature,
-    house_equiv,
-    house_equiv_fixtures,
     house_format_fixtures,
     house_rules_fixtures,
     house_style,
@@ -42,23 +36,10 @@ def modules() -> list[tuple[str, str, str]]:
 
 class Vocabulary(unittest.TestCase):
 
-    def test_the_two_label_sets_do_not_overlap(self) -> None:
-        self.assertEqual(house_style.PREVIOUS_LABELS.names() & house_style.HOUSE_LABELS.names(), frozenset())
-
-    def test_every_previous_label_has_a_house_name(self) -> None:
-        for old in house_style.PREVIOUS_LABELS:
-            self.assertIn(old, house_style.LABEL_RENAMES)
-            self.assertIn(house_style.LABEL_RENAMES[old], house_style.HOUSE_LABELS)
-
-    def test_the_switch_chooses_the_vocabulary(self) -> None:
-        self.assertEqual(house_style.labels(True), house_style.HOUSE_LABELS)
-        self.assertEqual(house_style.labels(False), house_style.PREVIOUS_LABELS)
-        with patch.object(house_style, "HOUSE_STYLE_ACTIVE", True):
-            self.assertEqual(house_style.labels(), house_style.HOUSE_LABELS)
-            self.assertEqual(reformat.default_style(), "house")
-        with patch.object(house_style, "HOUSE_STYLE_ACTIVE", False):
-            self.assertEqual(house_style.labels(), house_style.PREVIOUS_LABELS)
-            self.assertEqual(reformat.default_style(), "legacy")
+    def test_every_renamed_label_has_a_house_name(self) -> None:
+        for old, new in house_style.LABEL_RENAMES.items():
+            self.assertNotIn(old, house_style.HOUSE_LABELS)
+            self.assertIn(new, house_style.HOUSE_LABELS)
 
     def test_a_title_is_centred_in_the_78_columns_after_the_apostrophe(self) -> None:
         line = house_style.centred_title("EXIT PROCEDURE")
@@ -140,7 +121,7 @@ class Comparison(unittest.TestCase):
                 'Private Sub A()\r\n    Const PROC As String = "x"\r\nEnd Sub\r\n\r\n'
                 "Public Sub PROC()\r\nEnd Sub\r\n")
         with self.assertRaises(LexicalError):
-            reformat.reformat_text(text, "M_PROBE", "house")
+            reformat.reformat_text(text, "M_PROBE")
 
 
 class LayoutEdit(unittest.TestCase):
@@ -172,8 +153,8 @@ class Tree(unittest.TestCase):
     def test_every_module_reaches_the_style_unchanged_in_what_it_executes_and_stable(self) -> None:
         for rel, name, text in modules():
             with self.subTest(module=rel):
-                result = reformat.reformat_text(text, name, "house")
-                self.assertEqual(reformat.reformat_text(result, name, "house"), result)
+                result = reformat.reformat_text(text, name)
+                self.assertEqual(reformat.reformat_text(result, name), result)
                 self.assertEqual(executable_signature(vba_house.renamed_source(text, name)),
                                  executable_signature(result))
 
@@ -181,7 +162,7 @@ class Tree(unittest.TestCase):
         settled = {"header", "sections", "proc-name", "select-case"}
         for rel, name, text in modules():
             with self.subTest(module=rel):
-                result = reformat.reformat_text(text, name, "house")
+                result = reformat.reformat_text(text, name)
                 kinds = {f.rule for f in vba_house_rules.findings(result, name)}
                 self.assertLessEqual(kinds, settled)
 
@@ -196,17 +177,16 @@ class Tree(unittest.TestCase):
 
     def test_a_rename_that_is_ambiguous_is_refused_before_anything_is_written(self) -> None:
         with self.assertRaises(LexicalError):
-            reformat.reformat_text(house_format_fixtures.HOUSE_MODULE + "\r\nFail:\r\n", "M_PROBE", "house")
+            reformat.reformat_text(house_format_fixtures.HOUSE_MODULE + "\r\nFail:\r\n", "M_PROBE")
 
 
-class SwitchedOn(unittest.TestCase):
+class TreeInStyle(unittest.TestCase):
     """The tree is held to the style."""
 
     def found(self) -> list[tuple[str, vba_house_rules.Finding]]:
         return [(name, item) for _, name, text in modules() for item in vba_house_rules.findings(text, name)]
 
-    def test_the_switch_is_on_and_every_module_is_in_the_normal_form(self) -> None:
-        self.assertTrue(house_style.HOUSE_STYLE_ACTIVE)
+    def test_every_module_is_in_the_normal_form(self) -> None:
         for rel, name, text in modules():
             with self.subTest(module=rel):
                 self.assertEqual(reformat.reformat_text(text, name), text)
@@ -241,79 +221,6 @@ class SwitchedOn(unittest.TestCase):
 
     def test_every_select_case_has_a_case_else(self) -> None:
         self.assertEqual([item for _, item in self.found() if item.rule == "select-case"], [])
-
-
-class Equivalence(unittest.TestCase):
-    """reformat.py --equivalent proves two trees differ only as the style allows."""
-
-    def setUp(self) -> None:
-        self.directory = tempfile.TemporaryDirectory()
-        self.addCleanup(self.directory.cleanup)
-        self.root = Path(self.directory.name)
-        self.base = self.root / "base"
-        self.new = self.root / "new"
-        for tree in (self.base, self.new):
-            (tree / "src").mkdir(parents=True)
-        (self.base / "src" / "M_PROBE.bas").write_bytes(house_equiv_fixtures.BASE.encode("ascii"))
-        (self.new / "src" / "M_PROBE.bas").write_bytes(house_equiv_fixtures.STYLED.encode("ascii"))
-
-    def run_it(self) -> tuple[int, str]:
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            status = reformat.main(["--equivalent", str(self.base), str(self.new)])
-        return status, out.getvalue()
-
-    def test_the_fixtures_hold(self) -> None:
-        self.assertEqual(house_equiv_fixtures.equiv_selftest(), [])
-
-    def test_the_formatted_fixture_is_accepted(self) -> None:
-        status, out = self.run_it()
-        self.assertEqual(status, 0, out)
-        self.assertIn("ok   src/M_PROBE.bas", out)
-
-    def test_each_executable_change_is_refused_with_its_difference(self) -> None:
-        for name, before, after, part in (
-            ("operator", "Value > PROBE_LIMIT", "Value >= PROBE_LIMIT", "base has `If Value > PROBE_LIMIT Then`"),
-            ("deleted statement", "        Probe_Describe = Text\r\n", "", "a statement was deleted"),
-            ("literal", '"zero"', '"nil"', '"nil"'),
-            ("inserted statement", "        Probe_Describe = Text\r\n",
-             "        Probe_Describe = Text\r\n        mState = 1\r\n", "a statement was inserted"),
-        ):
-            with self.subTest(change=name):
-                text = house_equiv_fixtures.STYLED.replace(before, after, 1)
-                self.assertNotEqual(text, house_equiv_fixtures.STYLED)
-                (self.new / "src" / "M_PROBE.bas").write_bytes(text.encode("ascii"))
-                status, out = self.run_it()
-                self.assertEqual(status, 1)
-                self.assertIn("FAIL M_PROBE: Function Probe_Describe:", out)
-                self.assertIn(part, out)
-
-    def test_a_module_missing_from_either_tree_is_refused(self) -> None:
-        (self.new / "src" / "M_EXTRA.bas").write_bytes(house_equiv_fixtures.STYLED.encode("ascii"))
-        status, out = self.run_it()
-        self.assertEqual(status, 1)
-        self.assertIn("src/M_EXTRA.bas: the module is not in the base tree", out)
-        (self.new / "src" / "M_EXTRA.bas").unlink()
-        (self.new / "src" / "M_PROBE.bas").unlink()
-        status, out = self.run_it()
-        self.assertEqual(status, 1)
-        self.assertIn("the module is missing from the new tree", out)
-
-    def test_an_empty_tree_is_refused_rather_than_accepted(self) -> None:
-        (self.new / "src" / "M_PROBE.bas").unlink()
-        (self.base / "src" / "M_PROBE.bas").unlink()
-        status, out = self.run_it()
-        self.assertEqual(status, 1)
-        self.assertIn("no .bas module", out)
-
-    def test_the_tree_is_equivalent_to_itself(self) -> None:
-        for rel, name, text in modules():
-            with self.subTest(module=rel):
-                self.assertEqual(house_equiv.compare_modules(text, text, name), [])
-
-    def test_a_statement_that_is_wrapped_differently_is_not_a_difference(self) -> None:
-        wrapped = house_equiv.rows_of(["X = 1 + _", "    2"], 0, 1)
-        self.assertEqual(wrapped[0].tokens, house_equiv.rows_of(["X = 1 + 2"], 0, 0)[0].tokens)
 
 
 if __name__ == "__main__":

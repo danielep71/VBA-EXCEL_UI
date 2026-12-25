@@ -119,6 +119,10 @@ entries use the first six.
 - The add-in's messages name each button by its label on the tab, such as "Title bar" or "Capture", not by its control id. A toggle button whose element the add-in cannot read, for example the sheet tabs with no workbook open, is unavailable instead of looking like a hidden element, and **Restore** and **Clear** are unavailable until a capture ([#405](https://github.com/danielep71/VBA-EXCEL_UI/issues/405)).
 - The release source archives leave out `images/`, about 11 MB of documentation images that no document in the archive links to; `release.py bundle` refuses an archive that still holds it. The binary-file check's tests use PNG bytes of their own instead of a file from `images/` ([#408](https://github.com/danielep71/VBA-EXCEL_UI/issues/408)).
 
+### Removed
+
+- Tooling with no effect: the house-style migration switch with `reformat.py --style legacy` and `--equivalent`, `tools/house_equiv.py`, the empty `document_modules` key of `tools/vba-projects.json`, the import-order check that repeated `render_docs.py --check`, the unused `known-first-party` setting, two unused constants, and the tools listed as required files. The advisory call checker `tools/check_vba_calls.py`, its tests and `docs/VBA_CALL_CHECKER.md` are gone too: it caught nothing in v1.2.0 or v1.3.0. Each remaining checker names the reason it is kept on the first line of its docstring, and the gate tests no longer rerun the VBA syntax check once per rule or the whole gate on a clean tree ([#403](https://github.com/danielep71/VBA-EXCEL_UI/issues/403)).
+
 ### Fixed
 
 - The check that a change to the supported API is declared in the changelog could not fail: it compared the facade with v1.1.2 and accepted the v1.2.0 row. It now compares with v1.3.0 and reads only the sections above that release; RELEASING rebases the baseline after each release ([#401](https://github.com/danielep71/VBA-EXCEL_UI/issues/401)).

@@ -242,8 +242,8 @@ End Function
 '''
 
 # The rules do not read label names; the fixture follows the spelling the tree uses.
-BASE = (BASE.replace('Err_Handler', house_style.labels().handler)
-        .replace('Safe_Exit', house_style.labels().safe_exit))
+BASE = (BASE.replace('Err_Handler', house_style.HOUSE_LABELS.handler)
+        .replace('Safe_Exit', house_style.HOUSE_LABELS.safe_exit))
 
 CAPTURE_LINE = '    DllError = Err.LastDllError\n    If ApiResult'
 X64_CALL = '    ApiResult = GetWindowLongPtr(hWnd, -16)\n'

@@ -190,9 +190,6 @@ function Read-VbaProjectManifest {
     if ($null -eq $manifest.PSObject.Properties["configurations"]) {
         throw "No configurations in $manifestPath"
     }
-    if ($null -ne $manifest.PSObject.Properties["document_modules"] -and @($manifest.document_modules).Count -gt 0) {
-        throw "$manifestPath lists document modules; this synchronizer imports standard modules only."
-    }
     return $manifest
 }
 

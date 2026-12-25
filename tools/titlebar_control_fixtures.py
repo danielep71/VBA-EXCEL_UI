@@ -19,8 +19,8 @@ RESTORE = 'TST_RestoreTitleBarStyle'
 
 def findings(source: str, case: str = CASE, cleanup_label: str | None = None,
              handler_label: str | None = None) -> list[str]:
-    """``cleanup_label`` and ``handler_label`` default to the labels of the tree's style."""
-    labels = house_style.labels()
+    """``cleanup_label`` and ``handler_label`` default to the house-style labels."""
+    labels = house_style.HOUSE_LABELS
     cleanup_label = (cleanup_label or labels.safe_exit).lower()
     handler_label = (handler_label or labels.handler).lower()
     errors: list[str] = []
@@ -76,8 +76,7 @@ def discarded_restores(source: str, helper: str = RESTORE) -> list[str]:
 
 def selftest(root: str | Path, modules: Iterable[str] | None = None) -> list[str]:
     errors: list[str] = []
-    for state in (False, True):
-        errors.extend(_label_selftest(house_style.labels(state)))
+    errors.extend(_label_selftest(house_style.HOUSE_LABELS))
     errors.extend(_restore_selftest())
     errors.extend(module_findings(root, modules))
     return errors

@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Check the external links in the tracked Markdown files.
+"""Caught the broken Stars badge link of the README before v1.2.0.
+
+Check the external links in the tracked Markdown files.
 
 The static gate checks only links inside the repository, because a request to
 another host can fail for reasons unrelated to the change under review. This
