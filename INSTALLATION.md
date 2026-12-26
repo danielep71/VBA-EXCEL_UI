@@ -183,7 +183,8 @@ has a separate VBA project, and so a separate snapshot.
 ### Load the add-in
 
 1. Download `EXCEL_UI_vX.Y.Z.xlam` from the release and compare its SHA-256
-   with the one the release lists:
+   with the digest GitHub shows next to the asset (`SHA256SUMS` covers only the
+   source archives):
 
    ```powershell
    Get-FileHash -Algorithm SHA256 .\EXCEL_UI_vX.Y.Z.xlam
@@ -215,8 +216,8 @@ builds the add-in from the checked-out commit, as
    unloaded neither the tab nor Ctrl+Shift+U can bring them back.
 2. In **File → Options → Add-ins → Excel Add-ins → Go…**, clear the box of the
    add-in, then close Excel and delete the file.
-3. To update, load the new file as above. Each version has its own file name,
-   so clear the old one first; otherwise both tabs appear.
+3. To update, load the new file as above once the old one is cleared: each
+   version has its own file name, and two loaded versions show two tabs.
 
 <a id="validation"></a>
 

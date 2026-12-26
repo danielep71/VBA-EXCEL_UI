@@ -35,11 +35,10 @@ Versioning covers the supported `UI_*` API, enums, parameters, result contracts,
   behavior or documentation they describe.
 - Write from the user's perspective: describe the observable result, contract,
   compatibility impact, and migration need.
-- Link the owning issue or pull request when it contains useful engineering
-  detail.
 - Write each entry in one or two sentences under Added, Changed, Deprecated,
-  Removed, Fixed or Security, and link its issue. The issue and the release
-  evidence carry the detail; add no crosswalk, erratum or status tables.
+  Removed, Fixed or Security, and link its issue. A release section opens
+  with a short Release intent. The issue and the release evidence carry the
+  detail; add no crosswalk, erratum or status tables.
 - Keep each version section, Unreleased included, within 100,000 characters:
   the section becomes the GitHub release body, which takes at most 125,000,
   and `python3 tools/check_repo.py` fails above the limit.
@@ -68,10 +67,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for change and evidence requirements and
 | Patch | Backward-compatible correction or hardening |
 | Minor | Backward-compatible capability |
 | Major | Incompatible public-contract change |
-| Pre-release | State maturity and compatibility boundaries explicitly |
-
-A repository may remain below `1.0.0` while its supported surface is still
-forming. Pre-release status does not excuse undocumented breaking changes.
 
 <details>
 <summary><strong>Entry categories</strong></summary>
@@ -80,6 +75,7 @@ forming. Pre-release status does not excuse undocumented breaking changes.
 
 | Category | Use for |
 |---|---|
+| **Release intent** | A short summary at the top of a release section: what the release is for |
 | **Added** | New supported capabilities, APIs, files, or tests |
 | **Changed** | Changes to existing behavior, contracts, tooling, or documentation |
 | **Deprecated** | Supported behavior scheduled for removal |
@@ -93,7 +89,7 @@ forming. Pre-release status does not excuse undocumented breaking changes.
 
 Use only the categories needed by a release. Documentation, Validation,
 Compatibility and Known limitations appear in sections up to 1.2.0; new
-entries use the first six.
+entries use Release intent and the six after it.
 
 </details>
 
@@ -103,11 +99,11 @@ entries use the first six.
 
 ## [Unreleased]
 
-### Added
+### ➕ Added
 
 - An Excel add-in, `EXCEL_UI_vX.Y.Z.xlam`, with an **Excel UI** Ribbon tab that shows or hides each element of the active window, drives the snapshot and shows all UI, and Ctrl+Shift+U to show all UI when the Ribbon is hidden. `tools\Build-EXCEL_UI-AddIn.cmd` builds and checks it, and `tools\Check-EXCEL_UI.cmd` drives its actions in Excel ([#388](https://github.com/danielep71/VBA-EXCEL_UI/issues/388)).
 
-### Changed
+### 🔧 Changed
 
 - The Wiki is a user guide again: the add-in, the API, snapshots and the Ribbon policy, the title bar, recipes, the demo, troubleshooting, testing, release verification and development each have a page that links to the repository documents. RELEASING has a step and a checklist line to review it for each release ([#390](https://github.com/danielep71/VBA-EXCEL_UI/issues/390)).
 - The README, INSTALLATION, TROUBLESHOOTING and the **Show all UI** tooltip of the add-in say what the code does: **Show all UI** shows the Ribbon and the title bar of the active window only, only the status bar, formula bar and scroll bars are Excel-wide, `UI_RibbonLeaveUnchanged` reports nothing for a closed captured window, and TROUBLESHOOTING lists every Ribbon restore refusal text ([#392](https://github.com/danielep71/VBA-EXCEL_UI/issues/392), [#395](https://github.com/danielep71/VBA-EXCEL_UI/issues/395)).
@@ -120,12 +116,13 @@ entries use the first six.
 - The release source archives leave out `images/`, about 11 MB of documentation images that no document in the archive links to; `release.py bundle` refuses an archive that still holds it. The binary-file check's tests use PNG bytes of their own instead of a file from `images/` ([#408](https://github.com/danielep71/VBA-EXCEL_UI/issues/408)).
 - `tools\Check-EXCEL_UI.cmd` builds the demo as `EXCEL_UI-demo's.xlsm`, so every check builds the demo, assigns each button its macro qualified with the workbook name, and runs the demo macros from a workbook name that has to be quoted. The headers of `DEMO_Btn_Add` and `DEMO_Btn_AddGrid` state what they do not check: an empty macro name, a specification that is not zero-based, and an anchor cell on another sheet ([#394](https://github.com/danielep71/VBA-EXCEL_UI/issues/394)).
 - `docs/VBA_HOUSE_STYLE.md` describes the names and declaration sections the modules use: constants in `UPPER_SNAKE_CASE`, module variables `m_` plus PascalCase, public enumerations `UI` plus PascalCase, types `t` plus PascalCase, and the five declaration sections in their order. Its examples come from `src/`, it no longer requires a trailing comment on every declaration, and it drops the form rules; the formatter no longer renames `Fail_Num`, which no module uses ([#398](https://github.com/danielep71/VBA-EXCEL_UI/issues/398)).
+- Every document puts a glyph on its title and its `##` headings, as the README already did, and the `[Unreleased]` categories use the glyphs of the released sections; an explicit anchor keeps every link the repository or the Wiki makes to a renamed heading. Repeated notes are gone from the README, ARCHITECTURE and REPOSITORY_STRUCTURE, and several sentences are corrected: emergency recovery runs from the Immediate Window, the add-in's SHA-256 is the one GitHub shows next to the asset, the multi-window example visits only visible windows, and the changelog policy lists Release intent ([#399](https://github.com/danielep71/VBA-EXCEL_UI/issues/399)).
 
-### Removed
+### 🗑️ Removed
 
 - Tooling with no effect: the house-style migration switch with `reformat.py --style legacy` and `--equivalent`, `tools/house_equiv.py`, the empty `document_modules` key of `tools/vba-projects.json`, the import-order check that repeated `render_docs.py --check`, the unused `known-first-party` setting, two unused constants, and the tools listed as required files. The advisory call checker `tools/check_vba_calls.py`, its tests and `docs/VBA_CALL_CHECKER.md` are gone too: it caught nothing in v1.2.0 or v1.3.0. Each remaining checker names the reason it is kept on the first line of its docstring, and the gate tests no longer rerun the VBA syntax check once per rule or the whole gate on a clean tree ([#403](https://github.com/danielep71/VBA-EXCEL_UI/issues/403)).
 
-### Fixed
+### 🐛 Fixed
 
 - The check that a change to the supported API is declared in the changelog could not fail: it compared the facade with v1.1.2 and accepted the v1.2.0 row. It now compares with v1.3.0 and reads only the sections above that release; RELEASING rebases the baseline after each release ([#401](https://github.com/danielep71/VBA-EXCEL_UI/issues/401)).
 - `tools\Check-EXCEL_UI.cmd -RepoRoot` builds the add-in from that clone too, not from the folder of the script. The build scripts print the `--asset-file` declaration that RELEASING uses, accept pre-release tags such as `v1.4.0-rc.1` as release builds, and `release.py verify-published` no longer takes `--asset NAME=SHA256`. The Ribbon check ignores ids named only in comments, and the add-in is checked for `Stop` and `Debug.Assert` ([#402](https://github.com/danielep71/VBA-EXCEL_UI/issues/402)).

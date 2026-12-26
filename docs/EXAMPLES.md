@@ -7,7 +7,7 @@ examples can report.
 
 ---
 
-## 1. Lighter shell
+## 🪶 1. Lighter shell
 
 Reduce chrome but keep the worksheet aids.
 
@@ -25,7 +25,7 @@ UI_SetExcelUI _
 
 ---
 
-## 2. Worksheet aids only
+## 📊 2. Worksheet aids only
 
 Omitted arguments are `UI_LeaveUnchanged`, so this touches nothing else.
 
@@ -38,7 +38,7 @@ UI_SetExcelUI _
 
 ---
 
-## 3. Full constrained shell
+## 🔒 3. Full constrained shell
 
 ```vb
 UI_HideExcelUI
@@ -49,7 +49,7 @@ UI_HideExcelUI
 
 ---
 
-## 4. Target the active window only
+## 🎯 4. Target the active window only
 
 ```vb
 UI_SetExcelUI _
@@ -63,7 +63,7 @@ Other open windows keep their current appearance. See [Target scopes](../README.
 
 ---
 
-## 5. Capture, constrain, restore
+## 📸 5. Capture, constrain, restore
 
 The core workflow.
 
@@ -83,7 +83,7 @@ UI_ClearExcelUIStateSnapshot
 
 ---
 
-## 6. Structured diagnostics
+## 🩺 6. Structured diagnostics
 
 ```vb
 Dim OK As Boolean
@@ -109,7 +109,7 @@ End If
 
 ---
 
-## 7. Confirmed capture
+## ✅ 7. Confirmed capture
 
 When you must know the baseline was actually recorded before constraining the shell.
 
@@ -121,7 +121,7 @@ Dim FailureList As Variant
 OK = UI_CaptureExcelUIState_WithResult(FailureCount, FailureList)
 
 If Not OK Then
-    Debug.Print "Capture incomplete: " & FailureCount & " element(s) unreadable"
+    Debug.Print "Capture incomplete: " & FailureCount & " failure(s)"
 End If
 
 If UI_HasExcelUIStateSnapshot Then
@@ -134,7 +134,9 @@ End If
 
 ---
 
-## 8. Production workbook lifecycle
+<a id="8-production-workbook-lifecycle"></a>
+
+## 🏭 8. Production workbook lifecycle
 
 The pattern most application-style workbooks want: change only this workbook's windows, check each result, and give the shell back when the workbook really closes.
 
@@ -209,7 +211,9 @@ End Sub
 
 ---
 
-## 9. Emergency recovery macro
+<a id="9-emergency-recovery-macro"></a>
+
+## 🆘 9. Emergency recovery macro
 
 Keep this reachable from the Quick Access Toolbar during development.
 
@@ -223,7 +227,9 @@ Needs no snapshot, so it also works after a VBA project reset, when the snapshot
 
 ---
 
-## 10. Demo quick start
+<a id="10-demo-quick-start"></a>
+
+## ▶️ 10. Demo quick start
 
 ```vb
 Demo_CreateDemoSheet
@@ -240,7 +246,9 @@ See [Demo and release assets](../README.md#demo-and-release-assets).
 
 ---
 
-## 11. Working with more than one window
+<a id="11-working-with-more-than-one-window"></a>
+
+## 🪟 11. Working with more than one window
 
 Under the Single Document Interface, the Ribbon and the title bar act on the **active** window. Applying a shell to several windows means visiting each.
 
@@ -258,10 +266,12 @@ Public Sub ApplyKioskShellToAllWindows()
         Gridlines:=UI_Hide, _
         TargetScope:=UI_TargetAllExcelWindows
 
-    'The Ribbon and title bar do not, so visit each window
+    'The Ribbon and title bar do not, so visit each visible window
     For Each W In Application.Windows
-        W.Activate
-        UI_SetExcelUI Ribbon:=UI_Hide, TitleBar:=UI_Hide
+        If W.Visible Then
+            W.Activate
+            UI_SetExcelUI Ribbon:=UI_Hide, TitleBar:=UI_Hide
+        End If
     Next W
 
     Original.Activate
@@ -293,7 +303,9 @@ The activation fires `Workbook_WindowActivate` and `Workbook_WindowDeactivate` i
 
 ---
 
-## 12. Verifying a restore actually worked
+<a id="12-verifying-a-restore-actually-worked"></a>
+
+## 🔁 12. Verifying a restore actually worked
 
 Fire-and-forget calls log to the Immediate Window. When the outcome matters, take the failures as data:
 

@@ -8,7 +8,7 @@ Hiding Excel UI is a presentation feature, not access control.
 
 <a id="supported-versions"></a>
 
-## Supported versions
+## 🗓️ Supported versions
 
 | Source | Security support |
 |---|---|
@@ -22,7 +22,7 @@ ship in a new tagged release; I do not normally patch older releases.
 
 <a id="reporting-a-vulnerability"></a>
 
-## Reporting a vulnerability
+## 📣 Reporting a vulnerability
 
 Never disclose a suspected vulnerability in a public issue, pull request,
 commit, Wiki page, workbook or screenshot. Use a private channel:
@@ -50,7 +50,7 @@ within this repository and this policy.
 
 <a id="security-scope"></a>
 
-## Scope
+## 🎯 Scope
 
 In scope:
 
@@ -76,7 +76,7 @@ in Excel; [RELEASING.md](RELEASING.md) describes the release evidence.
 
 <a id="automation"></a>
 
-## Workflows
+## ⚙️ Workflows
 
 Every workflow has read-only default permissions, and only the jobs below hold
 a write scope; `WORKFLOW_WRITES` in `tools/check_repo.py` lists them and the

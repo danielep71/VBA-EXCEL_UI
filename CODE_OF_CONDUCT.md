@@ -7,7 +7,7 @@ responsibilities and enforcement guidelines apply here as written.
 
 <a id="scope"></a>
 
-## Scope
+## 🎯 Scope
 
 It applies to everyone, including me, in this repository's code, issues, pull
 requests, reviews, releases and Wiki, in project-related private messages, and
@@ -18,7 +18,7 @@ confidential, client or personal data, credentials, or unsanitized workbooks.
 
 <a id="reporting"></a>
 
-## Reporting
+## 📣 Reporting
 
 Report unacceptable behaviour privately to me at **danielep71@gmail.com**. Do
 not put sensitive personal information in a public issue. I review every

@@ -53,16 +53,7 @@ Its surface is split deliberately: explicit-handle entry points for callers that
 
 ## 🔗 Dependency graph
 
-```text
-M_EXCEL_UI
-├── M_EXCEL_UI_RUNTIME
-├── M_EXCEL_UI_TITLEBAR
-└── M_EXCEL_UI_SNAPSHOT
-    ├── M_EXCEL_UI_RUNTIME
-    └── M_EXCEL_UI_TITLEBAR
-```
-
-Deliberately acyclic. No snapshot state or title-bar state is duplicated in the facade.
+The README's [Architecture](../README.md#architecture) section draws the graph. It is deliberately acyclic, and no snapshot state or title-bar state is duplicated in the facade.
 
 ---
 
@@ -78,6 +69,7 @@ UI_ApplyExcelUIState                    (shared worker)
         ├─ validate every UIVisibility and the TargetScope
         ├─ Ribbon            ──► UI_RuntimeTrySetRibbonVisibleIfNeeded
         ├─ application-level ──► UI_RuntimeTrySetBooleanPropertyIfNeeded
+        │                        (Scroll Bars through UI_RuntimeSetScrollBarsKeepingTabs)
         ├─ window-level      ──► UI_ApplyWindowLevelState   (per window)
         ├─ title bar         ──► UI_TrySetTitleBarVisibleIfNeeded   (active window)
         └─ leave quiet-update scope
@@ -105,7 +97,7 @@ UI_SnapshotRestoreCore
         └─ per window        ──► retained Window object, liveness-probed
 ```
 
-The apply path acts on the active window; the restore path acts on the **captured** window. The Ribbon has no window argument, so by default restore writes it only while the captured window is the active one, and otherwise reports a failure without activating anything. `RibbonPolicy:=UI_RibbonActivateCapturedWindow` activates the captured window, proves each activation by `Window.hWnd`, writes the Ribbon and returns focus, reporting `RibbonActivate`, `Ribbon` and `RibbonFocus` in that order ([#44](https://github.com/danielep71/VBA-EXCEL_UI/issues/44)). See [Ribbon restore policies](../README.md#ribbon-restore-policies).
+The apply path acts on the active window; the restore path acts on the **captured** window. The Ribbon has no window argument, so by default restore writes it only while the captured window is the active one, and otherwise reports a failure without activating anything. `RibbonPolicy:=UI_RibbonActivateCapturedWindow` activates the captured window, proves each activation by `Window.Hwnd`, writes the Ribbon and returns focus, reporting `RibbonActivate`, `Ribbon` and `RibbonFocus` in that order ([#44](https://github.com/danielep71/VBA-EXCEL_UI/issues/44)). See [Ribbon restore policies](../README.md#ribbon-restore-policies).
 
 ---
 
@@ -126,14 +118,7 @@ Failure containment is layered:
 
 ## 🧰 Internal test seams
 
-The `UI_Internal*` members of `M_EXCEL_UI_RUNTIME`, `M_EXCEL_UI_SNAPSHOT` and `M_EXCEL_UI_TITLEBAR` are `Public` only for same-project regression access; the one exception, `UI_InternalIsTitleBarFrameAlive`, is a liveness probe the snapshot engine uses. `Option Private Module` keeps them out of the cross-project automation namespace, and `tools/public_api_manifest.txt` tracks them under `[project-public]`, with no compatibility promise. **Production code must not call the seams.** The two below shape the title-bar design; [TITLE_BAR.md](TITLE_BAR.md#-regression-seams) lists the title-bar seams, and each seam's header in the source says why it exists.
-
-| Seam | Purpose |
-|---|---|
-| `UI_InternalMergeTitleBarStyleBits` | Validate the merge policy as pure arithmetic, with no window and no host |
-| `UI_InternalResetTitleBarBaseline` | Discard the captured owned-bit baseline, reproducing post-project-reset state |
-
-The second exists because a regression case cannot otherwise reach the cold-start branch: VBA offers no supported way to clear another module's private state, and any earlier title-bar operation in the session captures a baseline first.
+The `UI_Internal*` members of `M_EXCEL_UI_RUNTIME`, `M_EXCEL_UI_SNAPSHOT` and `M_EXCEL_UI_TITLEBAR` are `Public` only for same-project regression access; the one exception, `UI_InternalIsTitleBarFrameAlive`, is a liveness probe the snapshot engine uses. `Option Private Module` keeps them out of the cross-project automation namespace, and `tools/public_api_manifest.txt` tracks them under `[project-public]`, with no compatibility promise. **Production code must not call the seams.** [TITLE_BAR.md](TITLE_BAR.md#-regression-seams) lists the title-bar seams and why each exists, and each seam's header in the source says the same.
 
 ---
 

@@ -26,8 +26,8 @@ With the [Excel add-in](../INSTALLATION.md#excel-add-in) loaded, press
 **Ctrl+Shift+U** instead: it runs **Show all UI**, also when the Ribbon is
 hidden.
 
-If the module is not currently importable, for example in a broken project
-state, restart Excel. The window style belongs to the process and resets with
+If the modules cannot run, for example because the project does not compile,
+restart Excel. The window style belongs to the process and resets with
 it.
 
 An interrupted regression run can leave the UI hidden in the same way: run
