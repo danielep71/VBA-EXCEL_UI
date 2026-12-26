@@ -59,13 +59,12 @@ class LabelSet(NamedTuple):
     safe_exit: str
     clean_exit: str
     clean_fail: str
-    fail_num: str
 
     def names(self) -> frozenset[str]:
         return frozenset(self)
 
 
-HOUSE_LABELS = LabelSet("ErrorHandler", "SafeExit", "CleanExit", "CleanFail", "FailNum")
+HOUSE_LABELS = LabelSet("ErrorHandler", "SafeExit", "CleanExit", "CleanFail")
 
 # Spellings that the house-style formatter rewrites, mapped to the house name.
 # "Fail" is a label an older form of the formatter produced from.
@@ -75,7 +74,6 @@ LABEL_RENAMES = {
     "Safe_Exit": HOUSE_LABELS.safe_exit,
     "Clean_Exit": HOUSE_LABELS.clean_exit,
     "Clean_Fail": HOUSE_LABELS.clean_fail,
-    "Fail_Num": HOUSE_LABELS.fail_num,
 }
 
 
