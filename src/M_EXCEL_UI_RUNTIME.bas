@@ -86,6 +86,7 @@ Option Private Module
 '     - UI_RuntimeTrySetRibbonVisibleIfNeeded
 '     - UI_RuntimeTryGetBooleanProperty
 '     - UI_RuntimeTrySetBooleanPropertyIfNeeded
+'     - UI_RuntimeSetScrollBarsKeepingTabs
 '
 '   Regression seams:
 '     - UI_InternalInjectFailureListGrowthFailure
@@ -224,17 +225,17 @@ Option Private Module
     'exercise would otherwise be unreachable. Kinds are private on purpose: the
     'seam takes a Long rather than exposing an enumeration, so the project-public
     'surface gains one procedure and no type.
-    '
-    '   0  no fault
-    '   1  the entry read fails
-    '   2  the write is ineffective - refused or silently ignored, which are
-    '      indistinguishable from inside this procedure
-    '   3  the readback fails, after a real write has already happened
     'Raised only by the seam, to stand in for a host refusal. The number is never
     'seen by a caller: both raises happen inside On Error Resume Next and are
     'consumed by the same procedure.
     Private Const UI_ERR_INJECTED_QUIET_FAULT   As Long = vbObjectError + 5400
 
+    'Quiet-update fault kinds:
+    '   0  no fault
+    '   1  the entry read fails
+    '   2  the write is ineffective - refused or silently ignored, which are
+    '      indistinguishable from inside this procedure
+    '   3  the readback fails, after a real write has already happened
     Private Const QUIET_FAULT_NONE      As Long = 0
     Private Const QUIET_FAULT_ENTRY     As Long = 1
     Private Const QUIET_FAULT_WRITE     As Long = 2
@@ -311,6 +312,7 @@ Public Sub UI_RuntimeHandleFailure( _
 '   operations.
 '
 ' CALLED FROM
+'   - This module
 '   - M_EXCEL_UI
 '   - M_EXCEL_UI_SNAPSHOT
 '
@@ -617,7 +619,6 @@ Private Sub UI_RuntimeAddFailure( _
 ' HISTORY
 '   2026-11-14 - Leaves the list Empty when the first entry cannot be
 '                allocated (#38).
-'   2026-08-19
 '
 ' UPDATED
 '   2026-11-14
@@ -781,7 +782,6 @@ Private Function UI_RuntimeTryAppendFailureEntry( _
 '
 ' HISTORY
 '   2026-11-14 - Honours the first-allocation seam (#38).
-'   2026-08-19
 '
 ' UPDATED
 '   2026-11-14
@@ -1566,6 +1566,7 @@ Public Function UI_RuntimeTrySetBooleanPropertyIfNeeded( _
 '   write only. A write is never skipped because the read failed.
 '
 ' CALLED FROM
+'   - This module
 '   - M_EXCEL_UI
 '   - M_EXCEL_UI_SNAPSHOT
 '
@@ -1839,6 +1840,7 @@ Public Function UI_RuntimeTryGetRibbonVisible( _
 ' CALLED FROM
 '   - UI_RuntimeTrySetRibbonVisibleIfNeeded
 '   - M_EXCEL_UI_SNAPSHOT
+'   - M_EXCEL_UI_ADDIN
 '
 ' UPDATED
 '   2026-08-18
@@ -1973,7 +1975,9 @@ Public Function UI_RuntimeTryGetBooleanProperty( _
 '
 ' CALLED FROM
 '   - UI_RuntimeTrySetBooleanPropertyIfNeeded
+'   - UI_RuntimeSetScrollBarsKeepingTabs
 '   - M_EXCEL_UI_SNAPSHOT
+'   - M_EXCEL_UI_ADDIN
 '
 ' UPDATED
 '   2026-08-18
@@ -2293,6 +2297,7 @@ Public Function UI_RuntimeBuildErrorText() _
 '   - This module
 '   - M_EXCEL_UI
 '   - M_EXCEL_UI_SNAPSHOT
+'   - M_EXCEL_UI_ADDIN
 '
 ' UPDATED
 '   2026-08-18
@@ -2380,6 +2385,7 @@ Public Function UI_RuntimeBuildWindowLabel( _
 '   to the fixed text "Excel window".
 '
 ' CALLED FROM
+'   - This module
 '   - M_EXCEL_UI
 '   - M_EXCEL_UI_SNAPSHOT
 '

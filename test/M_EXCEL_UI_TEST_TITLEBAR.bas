@@ -219,7 +219,6 @@ Public Sub Test_EXCEL_UI_RunTitleBarOnly()
 '
 ' HISTORY
 '   2026-11-27 - States that it is not release certification (#42).
-'   2026-07-29
 '
 ' UPDATED
 '   2026-11-27
@@ -312,7 +311,6 @@ Public Sub Test_EXCEL_UI_RunTitleBarSdiIdentity()
 '                the API under test, and failed when it could not (#66).
 '   2026-11-06 - Registered the pair-refusal and closed-and-reopened-frame
 '                cases (#45).
-'   2026-08-19
 '
 ' UPDATED
 '   2026-12-17
@@ -549,7 +547,6 @@ Private Sub TST_RunTitleBarOnlyPack(ByVal CallerProc As String)
 '   2026-11-06 - Put the entry frame's style back through the harness and
 '                failed the pack when it could not (#66).
 '   2026-11-06 - Registered the WinAPI error-capture case (#27).
-'   2026-08-21
 '
 ' UPDATED
 '   2026-11-18
@@ -828,7 +825,6 @@ Public Sub TST_Case_TitleBarShowRejectsCaptionlessBaseline()
 '   2026-11-06 - Verified and reported the entry-style restoration, disabled
 '                the handler before cleanup, and asserted the captionless
 '                precondition (#66).
-'   2026-09-10
 '
 ' UPDATED
 '   2026-11-06
@@ -2474,7 +2470,6 @@ Public Sub TST_Case_TitleBarRoundTrip()
 ' HISTORY
 '   2026-11-06 - Restored the entry style through the harness on every exit
 '                and failed when it could not (#66).
-'   2026-07-25
 '
 ' UPDATED
 '   2026-11-06
@@ -2843,7 +2838,6 @@ Public Sub TST_Case_TitleBarShowRecoversWithoutBaseline()
 ' HISTORY
 '   2026-11-06 - Restored the entry style in one cleanup path with the
 '                handler disabled, and failed when it could not (#66).
-'   2026-08-18
 '
 ' UPDATED
 '   2026-11-06
@@ -3055,7 +3049,6 @@ Public Sub TST_Case_TitleBarSdiRestoreTargetsCapturedFrame()
 '                failed when it could not (#66).
 '   2026-11-06 - Hid the active frame before restore and compared its
 '                complete style (#45).
-'   2026-08-19
 '
 ' UPDATED
 '   2026-11-06
@@ -3411,7 +3404,6 @@ Public Sub TST_Case_TitleBarCapturedFrameClosedIsReported()
 ' HISTORY
 '   2026-11-06 - Activated the survivor before restore and compared its
 '                complete style (#45).
-'   2026-08-19
 '
 ' UPDATED
 '   2026-11-06
@@ -4358,7 +4350,6 @@ Public Sub TST_Case_TitleBarFrameRefreshDebtRetried()
 '   2026-11-06 - Captured the entry style before the case changes anything
 '                and restored it through the harness instead of the API
 '                under test (#66).
-'   2026-08-19
 '
 ' UPDATED
 '   2026-11-06
@@ -4594,8 +4585,6 @@ Public Sub TST_Case_TitleBarStaleFrameEntryNotReused()
 ' HISTORY
 '   2026-11-06 - Captured the entry style before the case changes anything
 '                and restored it through the harness alone (#66).
-'   2026-11-02
-'   2026-08-21
 '
 ' UPDATED
 '   2026-11-06
@@ -5073,7 +5062,6 @@ Public Sub TST_Case_TitleBarApiErrorCapture()
 ' HISTORY
 '   2026-12-07 - CALLED FROM names the direct callers (#213).
 '   2026-11-06 - Checked both entry-style restorations (#66).
-'   2026-11-06
 '
 ' UPDATED
 '   2026-12-07
