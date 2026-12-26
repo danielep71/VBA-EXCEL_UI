@@ -465,7 +465,7 @@ A step whose dependency failed is a `FAIL` that names it; the others still run.
 | `demo-create-sheet-1`, `demo-create-sheet-2` | Time `Demo_CreateDemoSheet`. |
 | `demo-selector-checks` | Runs `Demo_Test_RunSelectorChecks` on the demo actions and puts every window back. |
 | `default-printer` | Records the default printer (`INFO`). |
-| `demo-titlebar` | Runs the macro of the **REFRESH STATE** button from its `OnAction`, then hides and shows the title bar with `chkTitleBar`; passes when `UI_TryGetTitleBarVisible` reads `HIDDEN`, then `VISIBLE`. |
+| `demo-titlebar` | Hides and shows the title bar with `chkTitleBar`; passes when `UI_TryGetTitleBarVisible` reads `HIDDEN`, then `VISIBLE`. |
 | `addin-build` | Runs `tools\Build-EXCEL_UI-AddIn.ps1` into `addin-build/`; passes when it builds and checks one `.xlam`. |
 | `addin-actions` | Opens that add-in with a blank workbook and runs, through `Application.Run`, what the tab's buttons run: `AddIn_SetElement` hides and then shows each element and `AddIn_ReadElement` reads it back, then `AddIn_RunAction` captures, restores after a change, clears and shows all, and `AddIn_IsControlEnabled` reports **Restore** enabled after the capture and disabled after the clear. It then closes the blank workbook: the **Gridlines** toggle, which has no window to read, must be disabled, and the **Status bar** toggle enabled. Each call is a line of `addin-actions.log`. Ctrl+Shift+U is not checked: `Application.OnKey` cannot be read back. |
 

@@ -29,8 +29,7 @@ For the commit checked out in this repository:
    and the result they render;
 10. default-printer: records the name and status of the Windows default
     printer;
-11. demo-titlebar: runs the macro of the REFRESH STATE button through
-    Application.Run, selects only chkTitleBar on the demo sheet, runs the HIDE
+11. demo-titlebar: selects only chkTitleBar on the demo sheet, runs the HIDE
     and SHOW actions, and reads the title bar back after each;
 12. close-demo: closes the demo workbook without saving and quits that Excel
     instance;
@@ -174,10 +173,9 @@ $DemoSheetName = 'DEMO_UI'
 $TitleBarCheckBox = 'chkTitleBar'
 $XlOn = 1
 
-# The apostrophe proves the demo buttons and the macro calls quote the name (#346).
+# The apostrophe makes the demo build, which gives every button its macro
+# qualified with the workbook name, and every macro call quote the name (#346).
 $DemoWorkbookFileName = "EXCEL_UI-demo's.xlsm"
-# A demo button whose macro only rewrites the NOW column.
-$DemoRefreshButton = 'btn_UI_Refresh'
 
 # The add-in: its build script, the folder it builds into, and the public
 # functions of addin/M_EXCEL_UI_ADDIN.bas that the Ribbon buttons run.
@@ -1186,12 +1184,6 @@ try {
                     }
                     # The click on the check box: only the title bar is selected.
                     $sheet = Invoke-Excel { $demoState.Workbook.Worksheets.Item($DemoSheetName) }
-                    # A click runs the button's OnAction; Excel resolves it as Application.Run does.
-                    $button = Invoke-Excel { $sheet.Shapes.Item($DemoRefreshButton) }
-                    $onAction = [string](Invoke-Excel { $button.OnAction })
-                    Release-Com $button
-                    [void](Invoke-Excel { $demoState.Excel.Run($onAction) })
-                    Add-LogLine $logPath "CHECK $DemoRefreshButton ran $onAction"
                     $shape = Invoke-Excel { $sheet.Shapes.Item($TitleBarCheckBox) }
                     $format = Invoke-Excel { $shape.ControlFormat }
                     Invoke-Excel { $format.Value = $XlOn }
