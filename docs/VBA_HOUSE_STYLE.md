@@ -12,9 +12,7 @@ Portable text (Markdown, Python, YAML and JSON) uses LF. Exported VBA keeps its 
 
 - Use `Option Explicit`.
 - Preserve the repository's VBE export metadata, module names, encoding, and line-ending policy.
-- Match `.bas`, `.cls`, and `.frm` filenames to their component identity.
-- Keep every required `.frm` / `.frx` pair together; treat `.frx` as binary.
-- Do not edit a binary form resource as text.
+- Match each `.bas` filename to its module name; the repository has standard modules only, no class modules or forms.
 - Do not use a workbook or add-in as the only record of a code change.
 - Do not commit Office lock files, recovery copies, local exports, test output, or generated binaries unless the repository explicitly designates them as source.
 - Qualify workbook, worksheet, range, and application references.
@@ -92,10 +90,10 @@ When I change behaviour I set `UPDATED` to the day of the change; reformatting a
 
 ### Declarations
 
-The declarations at the top of a module use section banners, in this order, and omit the empty ones: `PRIVATE TYPES`, `WINDOWS API DECLARATIONS`, `PRIVATE CONSTANTS`, `PUBLIC CONSTANTS`, `PUBLIC ENUMS`, `PUBLIC TYPES`, `PUBLIC STATE`, `PRIVATE STATE`. A module may add sections with a clear name of its own, such as `TEST FAULT INJECTION STATE`.
+The declarations at the top of a module use section banners, in this order, and omit the empty ones: `WIN32 / WIN64 API DECLARATIONS`, `PRIVATE CONSTANTS`, `PRIVATE TYPES`, `PUBLIC ENUMS`, `PRIVATE MODULE STATE`. A module may add sections with a clear name of its own, such as `TEST CONFIGURATION` or `RIBBON PROBE STATE`.
 
 - Everything under a section banner is indented 4 spaces.
-- Within a run of one-line declarations, `As` sits in one column and the trailing comment in another, both on a multiple of 4. A blank line, a comment line or a statement ends a run. Every declaration gets a trailing comment with no space after the apostrophe (`'Live clock interval`).
+- Within a run of one-line declarations, `As` sits in one column and the trailing comment in another, both on a multiple of 4. A blank line, a comment line or a statement ends a run. A trailing comment has no space after the apostrophe (`'Live clock interval`).
 - A blank line separates logical groups inside a section. Error-number constants form one block per procedure family, with a comment line above it.
 - An API declaration keeps the `#If VBA7 Then` / `PtrSafe` / legacy arms nested 4 spaces per level, one parameter per line after `( _`, each with `ByVal` or `ByRef`.
 
@@ -151,27 +149,26 @@ Inside a section, a statement or a small group of closely related statements is 
 
 ```vba
 '------------------------------------------------------------------------------
-' VALIDATE REFERENCES
+' VALIDATE OWNER
 '------------------------------------------------------------------------------
-    'Reject a missing owner form
-        If OwnerForm Is Nothing Then
-            Err.Raise vbObjectError + UI_ERR_NO_OWNER, PROC_NAME, _
-                "OwnerForm cannot be Nothing"
+    'The captured window must still be open and still be the captured window
+        If Not UI_SnapshotTryVerifyRibbonOwner(FailMsg) Then
+            GoTo SafeExit
         End If
-    'Store the owner form reference
-        Set mOwnerForm = OwnerForm
 ```
 
 - Labels (`ErrorHandler:`, `SafeExit:`, `CleanExit:`, `CleanFail:`) stand at column 0.
 - `Else`, `ElseIf` and `End If` sit at the column of their `If`; `Next`, `Loop`, `Wend`, `End With` and `End Select` at the column of their opening statement. In a `Select Case`, each `Case` is indented 4 from `Select Case` and its statements 4 more, and `Case Else` is always written:
 
 ```vba
-    'Pick the label for the style
-        Select Case Style
-            Case UI_StyleFormal
-                Label = "Formal"
+    'An unknown policy is reported once, and the Ribbon is then left alone
+        Select Case RibbonPolicy
+            Case RIBBON_POLICY_REFUSE_INACTIVE, _
+                RIBBON_POLICY_ACTIVATE_CAPTURED, _
+                RIBBON_POLICY_LEAVE_UNCHANGED
+                RibbonPolicyValid = True
             Case Else
-                Label = "Plain"
+                RibbonPolicyValid = False
         End Select
 ```
 
@@ -206,12 +203,14 @@ Statement conventions:
 ### Names
 
 - A public or private procedure in a standard module is `<Prefix>_<Area>_<Verb><Object>` or `<Prefix>_<Verb><Object>`, with the prefix of its module family: `UI_` for the component, `TST_` and `Test_` for the regression modules, `DEMO_` and `Demo_` for the demo, `AddIn_` for the add-in. An event handler keeps the name VBA requires. A class member is PascalCase.
-- A constant is `UPPER_SNAKE_CASE` with the project prefix; a Win32 constant keeps its SDK name. A module-private variable is `m` followed by PascalCase, and a public variable `g` followed by the prefix and a name. An enumeration or type is `<Prefix>_PascalCase`, except a Win32 structure, which keeps its SDK name.
+- A constant is `UPPER_SNAKE_CASE` (`RIBBON_POLICY_REFUSE_INACTIVE`); a Win32 constant keeps its SDK name (`GWL_STYLE`).
+- A module-level variable is `m_` followed by PascalCase (`m_CertActive`), whether it is `Private` or `Public`; a few demo and add-in variables still use `m` without the underscore.
+- A public enumeration is `UI` followed by PascalCase (`UIVisibility`), and its members `UI_` followed by PascalCase (`UI_TargetActiveWindow`). A type is `t` followed by PascalCase (`tTitleBarFrameState`), except a Win32 structure, which keeps its SDK name.
 - The formatter and the gate never rename a procedure, a variable or a parameter. Public names are contracts (see below), and an internal name moves only in a change of its own.
 
 ### Names the style renames
 
-Two names change, because the style fixes them. The formatter rewrites them in code and in the comments that describe a jump, never inside a string literal, and refuses a module where the rewrite would be ambiguous.
+The `PROC_NAME` constant and the labels change, because the style fixes them. The formatter rewrites them in code and in the comments that describe a jump, never inside a string literal, and refuses a module where the rewrite would be ambiguous.
 
 | Before | After |
 |---|---|
