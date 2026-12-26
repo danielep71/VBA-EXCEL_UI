@@ -18,7 +18,7 @@ For the commit checked out in this repository:
    what the runner prints to runner-<name>.log and returns its verdict;
 5. close-development: closes that workbook without saving and quits the
    Excel instance;
-6. demo-build: creates EXCEL_UI-demo.xlsm with
+6. demo-build: creates EXCEL_UI-demo's.xlsm with
    tools\Sync-EXCEL_UI-VBA.ps1 -Mode Demo -NewWorkbook;
 7. demo-open and demo-compile: opens it in another Excel instance of its own,
    waits for Enable Content and runs Debug > Compile VBAProject;
@@ -173,7 +173,9 @@ $DemoSheetName = 'DEMO_UI'
 $TitleBarCheckBox = 'chkTitleBar'
 $XlOn = 1
 
-$DemoWorkbookFileName = 'EXCEL_UI-demo.xlsm'
+# The apostrophe makes the demo build, which gives every button its macro
+# qualified with the workbook name, and every macro call quote the name (#346).
+$DemoWorkbookFileName = "EXCEL_UI-demo's.xlsm"
 
 # The add-in: its build script, the folder it builds into, and the public
 # functions of addin/M_EXCEL_UI_ADDIN.bas that the Ribbon buttons run.

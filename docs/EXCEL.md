@@ -461,7 +461,7 @@ A step whose dependency failed is a `FAIL` that names it; the others still run.
 | `open-development` | Opens that workbook in an Excel instance of its own. |
 | one step per runner | Waits up to 10 seconds for `Application.ActiveWindow.Hwnd` to equal `Application.Hwnd`, then runs the runner through `TST_RunRunnerWithLog` into `runner-<name>.log`. |
 | `close-development`, `close-demo`, `close-addin` | Close the workbook or the add-in without saving and quit Excel. |
-| `demo-build`, `demo-open`, `demo-compile` | Build, open and compile `EXCEL_UI-demo.xlsm`. |
+| `demo-build`, `demo-open`, `demo-compile` | Build, open and compile `EXCEL_UI-demo's.xlsm`; the apostrophe tests the quoting of the workbook name. |
 | `demo-create-sheet-1`, `demo-create-sheet-2` | Time `Demo_CreateDemoSheet`. |
 | `demo-selector-checks` | Runs `Demo_Test_RunSelectorChecks` on the demo actions and puts every window back. |
 | `default-printer` | Records the default printer (`INFO`). |
@@ -474,7 +474,7 @@ A step whose dependency failed is a `FAIL` that names it; the others still run.
 The bundle holds `summary.txt`, `session.json` (mode, commit, times, host,
 `automation_security`, every step and the result), `session.log`, the
 `certification/` bundle, a `runner-<name>.log` per runner, a log per demo step,
-`EXCEL_UI-demo.xlsm`, the `addin-build/` folder with the add-in and
+`EXCEL_UI-demo's.xlsm`, the `addin-build/` folder with the add-in and
 `addin-actions.log`, and, for a smoke run, `development-build.log` and
 `EXCEL_UI-development.xlsm`. Only `certification/` is release evidence. The
 files can hold local paths and a printer server name; review them before you
