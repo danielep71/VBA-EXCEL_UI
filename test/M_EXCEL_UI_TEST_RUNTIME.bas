@@ -1168,7 +1168,6 @@ Public Sub TST_Case_WithResult_SuccessWithoutFailureList(ByVal IncludeTitleBarTe
 '
 ' HISTORY
 '   2026-11-06 - Failure messages carry the structured result (#135).
-'   2026-07-25
 '
 ' UPDATED
 '   2026-11-06
@@ -1315,7 +1314,6 @@ Public Sub TST_Case_WithResult_InvalidVisibility()
 '
 ' HISTORY
 '   2026-11-06 - Failure messages carry the structured result (#135).
-'   2026-07-25
 '
 ' UPDATED
 '   2026-11-06
@@ -2250,7 +2248,6 @@ Public Sub TST_Case_FailureAccumulatorDegradesSafely()
 '   2026-12-14 - Asserts the marker is written in place into a Variant()
 '                list (#277).
 '   2026-11-14 - Asserts the exact marker text and an Empty list (#38).
-'   2026-08-19
 '
 ' UPDATED
 '   2026-12-14

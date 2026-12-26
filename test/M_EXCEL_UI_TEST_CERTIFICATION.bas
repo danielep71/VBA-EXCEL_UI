@@ -677,7 +677,6 @@ Public Sub Test_EXCEL_UI_RunReleaseCertification()
 '                could not be stored (#50).
 '   2026-11-06 - A snapshot a unit left behind fails cleanup, although it is
 '                released before the next unit runs (#135).
-'   2026-08-19
 '
 ' UPDATED
 '   2026-12-11
@@ -1080,7 +1079,6 @@ Private Sub TST_CertRunUnit( _
 '   2026-11-18 - The leak is recorded as a cleanup finding (#35).
 '   2026-11-06 - Execution moved to TST_CertExecuteUnit; a snapshot the unit
 '                left behind is recorded for the cleanup verdict (#135).
-'   2026-08-19
 '
 ' UPDATED
 '   2026-11-27
@@ -1400,7 +1398,6 @@ Private Sub TST_CertExecuteUnit( _
 ' HISTORY
 '   2026-11-27 - Dispatches the isolated units and the run-fault units, and
 '                runs single-case units through TST_CertRunCase (#42).
-'   2026-11-06
 '
 ' UPDATED
 '   2026-11-27
@@ -3524,7 +3521,6 @@ Private Function TST_CertEvaluateCleanup( _
 '   2026-11-18 - Compares the retained entry windows, every managed property,
 '                the title bar and the frame registry, and records findings
 '                instead of joining text (#35).
-'   2026-08-21
 '
 ' UPDATED
 '   2026-11-18
@@ -5204,7 +5200,6 @@ Public Sub Test_EXCEL_UI_RunOwnershipCleanupChecks()
 '   2026-11-27 - Added cases F and G, the forced failed unit and the forced
 '                inventory gap, and its role as an isolated unit (#42).
 '   2026-11-18 - Added case E, the forced cleanup failure (#35).
-'   2026-08-29
 '
 ' UPDATED
 '   2026-11-28
@@ -5906,7 +5901,6 @@ Public Sub Test_EXCEL_UI_RunCore()
 '
 ' HISTORY
 '   2026-11-27 - States that it is not release certification (#42).
-'   2026-07-25
 '
 ' UPDATED
 '   2026-11-27
@@ -6171,7 +6165,6 @@ Private Sub TST_RunRegressionPack( _
 '   2026-11-06 - Registered the certification unit-isolation case (#135).
 '   2026-08-21 - Registered the frame-refresh-debt and stale-frame-entry cases,
 '                which certification did not reach.
-'   2026-07-29
 '
 ' UPDATED
 '   2026-11-27
@@ -6571,7 +6564,6 @@ Private Sub TST_Case_CertificationCleanupUsesBaseline()
 '
 ' HISTORY
 '   2026-11-18 - Drives the retained-window baseline and records findings (#35).
-'   2026-08-21
 '
 ' UPDATED
 '   2026-11-18
@@ -9629,10 +9621,6 @@ Private Sub TST_Case_DestructiveRunnersPreserveCallerSnapshot()
 '
 ' CALLED FROM
 '   - TST_RunRegressionPack
-'
-' HISTORY
-'   2026-11-06
-'   2026-08-29
 '
 ' UPDATED
 '   2026-11-06

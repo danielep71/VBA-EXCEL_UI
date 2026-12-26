@@ -214,7 +214,6 @@ Public Sub Test_EXCEL_UI_RunRibbonSdiProbe()
 '
 ' HISTORY
 '   2026-08-20 - README.md now states the active-window Ribbon scope.
-'   2026-08-19
 '
 ' UPDATED
 '   2026-08-20
@@ -749,7 +748,6 @@ Public Sub Test_EXCEL_UI_RunSnapshotIdentity()
 ' HISTORY
 '   2026-08-19 - Anchor the captured title-bar frame to the surviving window,
 '                so the case asserts window identity alone.
-'   2026-07-29
 '
 ' UPDATED
 '   2026-08-19
@@ -1337,7 +1335,6 @@ Public Sub TST_Case_SnapshotResetResultNoSnapshot( _
 '
 ' HISTORY
 '   2026-11-06 - Compared the active frame's complete style (#45).
-'   2026-07-29
 '
 ' UPDATED
 '   2026-11-06
@@ -1507,10 +1504,6 @@ Public Sub TST_Case_SnapshotCapturePartialApplicationRead()
 '
 ' CALLED FROM
 '   - TST_RunRegressionPack
-'
-' HISTORY
-'   2026-11-06
-'   2026-08-18
 '
 ' UPDATED
 '   2026-11-06
@@ -1916,7 +1909,6 @@ Public Sub TST_Case_ResetWithoutSnapshot_NoOp(ByVal IncludeTitleBarTests As Bool
 '
 ' HISTORY
 '   2026-11-06 - Compared the active frame's complete style (#45).
-'   2026-07-25
 '
 ' UPDATED
 '   2026-11-06
@@ -2085,7 +2077,6 @@ Public Sub TST_Case_RibbonRestoreRefusesOtherActiveWindow()
 '
 ' HISTORY
 '   2026-11-06 - Compared the active frame's complete style (#45).
-'   2026-11-03
 '
 ' UPDATED
 '   2026-11-06
@@ -2324,7 +2315,6 @@ Public Sub TST_Case_RibbonRestoreRefusesClosedWindow()
 '
 ' HISTORY
 '   2026-11-06 - Compared the surviving active frame's complete style (#45).
-'   2026-11-03
 '
 ' UPDATED
 '   2026-11-06

@@ -365,7 +365,6 @@ Public Sub Demo_CreateDemoSheet()
 '                argument it never read (#213).
 '   2026-11-14 - Fast-mode cleanup restores the entry cursor and reports a
 '                failed restoration (#70).
-'   2026-07-25
 '
 ' UPDATED
 '   2026-12-23
@@ -1108,7 +1107,6 @@ Public Sub Demo_CaptureUIState()
 ' HISTORY
 '   2026-12-17 - Renders the structured result instead of a message box that
 '                confirmed even a failed capture (#22).
-'   2026-07-25
 '
 ' UPDATED
 '   2026-12-17
@@ -1202,7 +1200,6 @@ Public Sub Demo_ResetUIToCapturedState()
 ' HISTORY
 '   2026-12-17 - Takes the Ribbon policy, renders the structured result, and
 '                no longer rewrites the check boxes (#22, #44).
-'   2026-07-25
 '
 ' UPDATED
 '   2026-12-17
@@ -1476,7 +1473,6 @@ Private Sub Demo_ApplySelectedUI( _
 ' HISTORY
 '   2026-12-17 - Applies through UI_SetExcelUI_WithResult in the chosen target
 '                scope and renders the result; no message box (#22).
-'   2026-07-25
 '
 ' UPDATED
 '   2026-12-17
@@ -2753,7 +2749,6 @@ Private Function Demo_TryGetFrameCaptionVisible( _
 '   2026-11-18 - Tests the complete WS_CAPTION mask instead of any caption
 '                bit (#6).
 '   2026-11-15 - Err.LastDllError captured right after the call (#144).
-'   2026-07-25
 '
 ' UPDATED
 '   2026-12-17
@@ -2878,7 +2873,6 @@ Private Function Demo_GetRuntimeErrorText() As String
 ' HISTORY
 '   2026-08-21 - Capture Err before suppressing errors, so diagnostics carry the
 '                failure they were invoked to describe.
-'   2026-07-25
 '
 ' UPDATED
 '   2026-08-21

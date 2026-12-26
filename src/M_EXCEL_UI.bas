@@ -581,7 +581,6 @@ Public Function UI_SetExcelUI_WithResult( _
 '                so a variable that cannot take the list no longer loops the
 '                exit path (#276).
 '   2026-11-14 - FailureList states its degraded forms (#38).
-'   2026-08-18
 '
 ' UPDATED
 '   2026-12-13
@@ -832,7 +831,6 @@ Public Function UI_CaptureExcelUIState_WithResult( _
 '                so a variable that cannot take the list no longer loops the
 '                exit path (#276).
 '   2026-11-14 - FailureList states its degraded forms (#38).
-'   2026-08-18
 '
 ' UPDATED
 '   2026-12-13
@@ -1023,7 +1021,6 @@ Public Sub UI_ResetExcelUIToSnapshot( _
 '
 ' HISTORY
 '   2026-12-17 - Takes the optional RibbonPolicy (#44).
-'   2026-08-18
 '
 ' UPDATED
 '   2026-12-17
@@ -1179,7 +1176,6 @@ Public Function UI_ResetExcelUIToSnapshot_WithResult( _
 '                so a variable that cannot take the list no longer loops the
 '                exit path (#276).
 '   2026-11-14 - FailureList states its degraded forms (#38).
-'   2026-08-18
 '
 ' UPDATED
 '   2026-12-17
@@ -1306,7 +1302,6 @@ Public Sub UI_ClearExcelUIStateSnapshot()
 '
 ' HISTORY
 '   2026-12-17 - Deferred while a snapshot restore runs (#44).
-'   2026-08-18
 '
 ' UPDATED
 '   2026-12-17
@@ -1744,7 +1739,7 @@ SafeExit:
 ' ERROR HANDLER
 '------------------------------------------------------------------------------
 ErrorHandler:
-    'Record the unexpected failure, then restore ScreenUpdating via Safe_Exit
+    'Record the unexpected failure, then restore ScreenUpdating via SafeExit
         UI_RuntimeHandleFailure _
             ProcName, LogFailures, Succeeded, FailureCount, FailureList, _
             CaptureFailureList, "Unexpected", UI_RuntimeBuildErrorText
