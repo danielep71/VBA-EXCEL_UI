@@ -22,7 +22,7 @@ that process. The Python tools need Python 3.11 or later and Git, not Excel.
 
 <a id="workbook-sync"></a>
 
-## Workbook synchronization
+## 🔄 Workbook synchronization
 
 [`Sync-EXCEL_UI-VBA.ps1`](../tools/Sync-EXCEL_UI-VBA.ps1) imports the modules
 of one configuration of [`vba-projects.json`](../tools/vba-projects.json), or
@@ -96,7 +96,7 @@ The launchers wait for a key and return the same code.
 
 <a id="round-trip"></a>
 
-## Source round trip
+## 🔁 Source round trip
 
 To show that a workbook holds exactly the source of one commit, build it from
 a clean checkout of that commit, use it, save and close it, then export it to a
@@ -132,7 +132,7 @@ exits with 0 on a pass, 1 on a difference or failed binding, 2 on bad input.
 
 <a id="certification"></a>
 
-## Certification
+## 🏅 Certification
 
 `tools\Certify-EXCEL_UI.cmd` builds a development workbook from the checked-out
 commit, compiles it, runs `Test_EXCEL_UI_RunReleaseCertification` and writes an
@@ -220,7 +220,7 @@ bundle as it is.
 | `session.log` | The script's output, with local paths; review it before you publish it. |
 | `EXCEL_UI-development.xlsm`, `export/` | The workbook that ran; its VBA and `export-manifest.json`. |
 
-## The evidence policy
+## 📜 The evidence policy
 
 `.github/excel-evidence-policy.json` is the contract that the script and the
 validator read. The script stops when it is missing or incomplete; the
@@ -246,7 +246,7 @@ Change the policy, the script, its help and this page together:
 
 <a id="validate"></a>
 
-## Validate a bundle
+## ✅ Validate a bundle
 
 ```bash
 python3 tools/check_excel_evidence.py <bundle> --commit <full-sha>
@@ -285,7 +285,7 @@ paths under `docs/`.
 
 <a id="case-inventory"></a>
 
-## The case inventory
+## 📋 The case inventory
 
 [`tools/certification-manifest.json`](../tools/certification-manifest.json)
 lists the units in run order with their mandatory cases (named by the
@@ -329,7 +329,7 @@ which compare the active frame's `GWL_STYLE` before and after a refused call.
 
 <a id="achieved-state"></a>
 
-## Achieved-state verification
+## 🔬 Achieved-state verification
 
 The mandatory `AchievedStateVerification` unit checks that Excel kept each state
 the setters asked for; it adds no guarantee to the fire-and-forget API. Each
@@ -379,7 +379,7 @@ that could not be verified.
 
 <a id="cleanup"></a>
 
-## What cleanup=OK covers
+## 🧹 What cleanup=OK covers
 
 Certification reads its own baseline before the first unit, into a local
 variable and without `UI_CaptureExcelUIState`. It retains every `Window` open on
@@ -416,7 +416,7 @@ a zero handle); and state the component does not manage, such as `Calculation`,
 
 <a id="checks"></a>
 
-## Excel checks
+## 🧪 Excel checks
 
 `tools\Check-EXCEL_UI.cmd` runs, in one bundle: the certification script
 unchanged, each regression runner with its own log, the demo checks, two timed

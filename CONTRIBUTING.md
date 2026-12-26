@@ -10,9 +10,7 @@ and the Git diff is what I review.
 [docs/REPOSITORY_STRUCTURE.md](docs/REPOSITORY_STRUCTURE.md) describes every
 directory and file.
 
-<a id="start-here"></a>
-
-## Before you start
+## 🧭 Before you start
 
 - Search open and closed issues and pull requests for related work.
 - Open an issue before a feature, a public-API change, a new dependency or a
@@ -20,16 +18,14 @@ directory and file.
 - Keep credentials, client or personal data and proprietary workbooks out of
   the repository, issues and pull requests. Use synthetic data.
 
-<a id="issues"></a>
-
-## Issues
+## 🐛 Issues
 
 Use the issue forms. [docs/ISSUE_LABELS.md](docs/ISSUE_LABELS.md) holds the
 triage rules every issue meets: assignee, priority, type and area labels,
 milestone, the `## Planning` dates and dependencies. Describe a finding with
 its file and line, the evidence, why it matters and the proposed fix.
 
-## Setup
+## 🛠️ Setup
 
 You need:
 
@@ -49,9 +45,7 @@ You need:
   workbook scripts are skipped without it.
 - **Windows with desktop Excel**, for any change to VBA behaviour.
 
-<a id="validation-and-evidence"></a>
-
-## Static checks
+## 🔍 Static checks
 
 Before you push, run every static check:
 
@@ -92,9 +86,7 @@ reason in the first line of its docstring. Propose a new check only together
 with the problem it would have caught, and give it a passing and a failing test
 in `tests/test_gate_checks.py`.
 
-<a id="source-first-vba"></a>
-
-## VBA source
+## 📜 VBA source
 
 Follow [docs/VBA_HOUSE_STYLE.md](docs/VBA_HOUSE_STYLE.md): line endings,
 headers, layout, WinAPI error capture, public contracts and Excel state
@@ -145,11 +137,7 @@ control of `M_EXCEL_UI_TITLEBAR` into the ignored `.mutation-scratch/` folder;
 its source header gives the variants, how to run one in Excel and the expected first
 failure. Never commit a control.
 
-<a id="development-workflow"></a>
-
-## Branches and commits
-
-<a id="base-branch"></a>
+## 🌿 Branches and commits
 
 Start from `main` on a short branch named `fix/`, `feat/`, `docs/`, `test/` or
 `chore/` plus a description. Keep one coherent change per branch. Write
@@ -157,9 +145,7 @@ imperative commit subjects such as `fix: preserve caller-owned UI snapshots`.
 [docs/GOVERNANCE.md](docs/GOVERNANCE.md) holds the base-branch rule, the
 rulesets and the repository settings.
 
-<a id="documentation-and-release-hygiene"></a>
-
-## Documentation and the changelog
+## 📝 Documentation and the changelog
 
 - Document behaviour in `README.md`, `INSTALLATION.md` or `docs/`, never only
   on the Wiki. The Wiki is a user guide that links to those files, and I
@@ -177,16 +163,12 @@ Independent review documents are not committed: the gate denies any path
 matching `*INDEPENDENT_CODE_REVIEW*`. Cite each finding by the issue that
 records it, with a self-contained issue body.
 
-<a id="pull-requests"></a>
-
-## Pull requests
+## 🔀 Pull requests
 
 Fill in the pull request template: what changes and why, the issue, the
 `tools/verify.py --ci` result, and for a VBA change the certification verdict
 on the head. Write `NOT RUN` with a reason rather than claim a check you did
 not run. Name any environment you did not test.
-
-<a id="closing-issues"></a>
 
 - Write `Closes #N` only when the pull request meets every acceptance
   criterion of the issue, including the Excel check for a VBA change.
@@ -201,7 +183,7 @@ not run. Name any environment you did not test.
 I may edit, squash, defer or decline a contribution to keep the project
 coherent.
 
-## Licensing
+## 📄 Licensing
 
 By contributing, you agree that your contribution is licensed under the
 [MIT License](LICENSE), and you confirm that you have the right to submit

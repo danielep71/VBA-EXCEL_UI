@@ -47,7 +47,7 @@ Every operation in this module therefore takes an **explicit handle**. The calle
 | `UI_TryGetActiveFramePair` | The active Excel `Window` and the handle read from it; used by capture and by both wrappers |
 | `UI_TryGetActiveTitleBarHwnd` | Resolves and validates the handle Excel currently reports as active |
 
-The wrappers read the handle from `Application.ActiveWindow.hWnd`. They refuse, writing nothing, when no Excel window is active (`no active Excel Window is available`) or when `Application.Hwnd` names another frame (`the active Excel Window is not the active native frame`). The check narrows an activation race; it cannot close it.
+The wrappers read the handle from `Application.ActiveWindow.Hwnd`. They refuse, writing nothing, when no Excel window is active (`no active Excel Window is available`) or when `Application.Hwnd` names another frame (`the active Excel Window is not the active native frame`). The check narrows an activation race; it cannot close it.
 
 > [!IMPORTANT]
 > `UI_HideExcelUI`, `UI_ShowExcelUI` and `UI_SetExcelUI` use the wrappers and act on the **active** window — a contract this module can actually keep. Snapshot restoration uses the explicit form and targets the **captured** window. See [Snapshot lifecycle and identity](../README.md#snapshot-lifecycle-and-identity).
@@ -94,7 +94,7 @@ Frame state is keyed by handle, not held once for the process. Each entry holds:
 
 Alongside each entry the module retains the Excel `Window` that reported the handle when the entry was created: the entry's generation identity.
 
-Operating on one workbook window no longer discards the baseline captured for another. Before the registry grows, every entry that fails the ownership test is reclaimed. That includes every entry whose window has closed, so a long session that opens and closes many windows does not accumulate dead slots. A handle that no open Excel window reports gets no entry, and the operation fails with `unable to allocate title-bar frame state`.
+Operating on one workbook window does not discard the baseline captured for another. Before the registry grows, every entry that fails the ownership test is reclaimed. That includes every entry whose window has closed, so a long session that opens and closes many windows does not accumulate dead slots. A handle that no open Excel window reports gets no entry, and the operation fails with `unable to allocate title-bar frame state`.
 
 ### A handle is not an identity
 

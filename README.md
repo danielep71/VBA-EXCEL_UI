@@ -8,12 +8,12 @@
 
 <br>
 
-[![Excel VBA](https://img.shields.io/badge/Excel_VBA-64--bit-217346?style=for-the-badge&logo=microsoft-excel&logoColor=white)](#-requirements)
-[![Windows](https://img.shields.io/badge/Platform-Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)](#-requirements)
-[![API](https://img.shields.io/badge/API-Backward_compatible-1f3a5f?style=for-the-badge)](#-public-api)
+[![Excel VBA](https://img.shields.io/badge/Excel_VBA-64--bit-217346?style=for-the-badge&logo=microsoft-excel&logoColor=white)](#requirements)
+[![Windows](https://img.shields.io/badge/Platform-Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)](#requirements)
+[![API](https://img.shields.io/badge/API-Backward_compatible-1f3a5f?style=for-the-badge)](#public-api)
 [![Modules](https://img.shields.io/badge/Production_modules-4-1f3a5f?style=for-the-badge)](INSTALLATION.md)
 [![Release](https://img.shields.io/github/v/release/danielep71/VBA-EXCEL_UI?style=for-the-badge&label=Release&color=2ea44f)](https://github.com/danielep71/VBA-EXCEL_UI/releases/latest)
-[![Excel certification](https://img.shields.io/badge/Excel_certification-6%2F6_units_PASS-2ea44f?style=for-the-badge)](#-regression-testing)
+[![Excel certification](https://img.shields.io/badge/Excel_certification-6%2F6_units_PASS-2ea44f?style=for-the-badge)](#regression-testing)
 [![Regression](https://img.shields.io/badge/Regression-69_cases_%C2%B7_70_observations-2ea44f?style=for-the-badge)](#what-the-case-inventory-covers)
 [![License](https://img.shields.io/badge/License-MIT-2ea44f?style=for-the-badge)](LICENSE)
 [![OpenSSF Best Practices](https://img.shields.io/cii/level/18296?style=for-the-badge&label=OpenSSF%20Best%20Practices)](https://www.bestpractices.dev/projects/18296)
@@ -51,10 +51,6 @@
 > [!IMPORTANT]
 > This component ships as a **four-module production package**. Importing only
 > `M_EXCEL_UI.bas` is not a valid installation. See [INSTALLATION.md](INSTALLATION.md).
-
-> [!NOTE]
-> The macro-enabled demo workbook is **not versioned in the repository**.
-> Tested `.xlsm` demo builds are distributed only as GitHub Release assets.
 
 ## ✨ What this project is
 
@@ -174,8 +170,6 @@ UI_SetExcelUI _
     TargetScope:=UI_TargetActiveWorkbookWindows
 ```
 
-`TargetScope` reaches only Headings, Workbook Tabs and Gridlines ([Target scopes](#target-scopes)).
-
 ### 4. Request structured diagnostics
 
 ```vb
@@ -277,7 +271,7 @@ as `invalid UIVisibility value: <n>` instead of being treated as a hide.
 | Member | Type | Purpose | Diagnostic behavior |
 |---|---|---|---|
 | `UIVisibility` | Public enum | Show, hide, or leave unchanged | Not applicable |
-| `UIWindowTargetScope` | Public enum | Select window-level target scope | Invalid values are controlled by the apply path |
+| `UIWindowTargetScope` | Public enum | Select window-level target scope | A value outside the enum is a `TargetScope` failure ([Target scopes](#target-scopes)) |
 | `UIRibbonRestorePolicy` | Public enum | Choose how snapshot restore treats the Ribbon | Invalid values are a `RibbonPolicy` failure |
 | `UI_SetExcelUI` | Public `Sub` | Apply selective managed UI state | Logs failures |
 | `UI_SetExcelUI_WithResult` | Public `Function` | Apply selective state with structured result | Boolean + count + optional list |
@@ -440,9 +434,9 @@ restores a whole historical style, so unrelated style changes are preserved.
   does not own a hidden state for a window, it re-reads the live owned bits, so
   a frame change made by Excel or another add-in is adopted, not reverted.
 - **Active frame checks.** `UI_SetExcelUI`, `UI_HideExcelUI`, `UI_ShowExcelUI`
-  and capture read the handle from `Application.ActiveWindow.hWnd`. They write
+  and capture read the handle from `Application.ActiveWindow.Hwnd`. They write
   nothing when no window is active (`no active Excel Window is available`) or
-  when `Application.hWnd` names another frame (`the active Excel Window is not
+  when `Application.Hwnd` names another frame (`the active Excel Window is not
   the active native frame`). This narrows an activation race; it does not
   close it.
 - **Refresh is part of the write.** A frame repaint that Windows declines is
@@ -609,7 +603,7 @@ The macro-enabled demo workbook is not committed to Git. A tested workbook is
 published as a GitHub Release asset, named for the tag it was built from:
 
 ```text
-EXCEL_UI_DEMO_v<major>.<minor>.<patch>.xlsm
+EXCEL_UI_DEMO_vX.Y.Z.xlsm
 ```
 
 Use the workbook of the release you install. Not every release carries one, and
@@ -620,7 +614,7 @@ Each release also carries the source archives `VBA-EXCEL_UI-X.Y.Z.zip` and
 [RELEASING.md](RELEASING.md) lists every asset.
 
 From v1.4.0 on, a release also carries the Excel add-in
-`EXCEL_UI_v<major>.<minor>.<patch>.xlam`. It adds an **Excel UI** tab to the
+`EXCEL_UI_vX.Y.Z.xlam`. It adds an **Excel UI** tab to the
 Ribbon that shows or hides each element of the active window, captures,
 restores and clears the snapshot, and shows every element again; Ctrl+Shift+U
 does the same when the Ribbon is hidden. No VBA is needed to use it.
@@ -632,7 +626,7 @@ checkout.
 
 ## 🆘 Emergency recovery
 
-Run:
+Run it from the Immediate Window (Ctrl+G): the `UI_*` procedures are in an `Option Private Module`, so Alt+F8 does not list them.
 
 ```vb
 UI_ShowExcelUI
@@ -665,7 +659,7 @@ Excel for macOS, Excel for the web and non-Excel VBA hosts are not supported.
 - **Best-effort Ribbon and frame behavior.** Excel, Windows, add-ins, and window mode can affect visible results.
 - **Not a security boundary.** Hidden Excel UI does not prevent other code or informed users from changing state.
 
-## Documentation map
+## 🗺️ Documentation map
 
 | Document | Purpose |
 |---|---|

@@ -2,13 +2,13 @@
 
 These are the rules for the source in this repository: how exported VBA is written, formatted, analysed and kept compatible, and which Excel state it may change. A review checks a change against them. [CONTRIBUTING.md](../CONTRIBUTING.md) describes how to propose, validate and submit a change, and [REPOSITORY_STRUCTURE.md](REPOSITORY_STRUCTURE.md) where each kind of file belongs.
 
-## Source files
+## 📄 Source files
 
 Exported source is authoritative.
 
 Portable text (Markdown, Python, YAML and JSON) uses LF. Exported VBA keeps its existing CRLF policy. Windows-native `.bat`, `.cmd`, `.ps1`, `.psm1`, `.psd1`, `.vbs`, `.reg` and `.ini` files use CRLF in editors and Git checkouts. This is a repository consistency policy, not a claim that every host rejects LF.
 
-## Exported-source rules
+## 📤 Exported-source rules
 
 - Use `Option Explicit`.
 - Preserve the repository's VBE export metadata, module names, encoding, and line-ending policy.
@@ -21,7 +21,9 @@ Portable text (Markdown, Python, YAML and JSON) uses LF. Exported VBA keeps its 
 - Preserve useful diagnostic context and clean up on success and failure.
 - Avoid new references, APIs, dependencies, or platform assumptions until their support and deployment impact is agreed.
 
-## House style (#210)
+<a id="house-style-210"></a>
+
+## 🎨 House style (#210)
 
 Every module is written in one form, and the gate holds new code to it. [Formatter verification (#52)](#formatter-verification-52) says how `tools/reformat.py` produces it without changing what the code executes.
 
@@ -233,7 +235,9 @@ A title that repeats the identifier of its procedure becomes the words of that i
 
 The formatter never invents the text of a missing field and never adds the `PROC_NAME` constant, because either would change what a person wrote or what the module contains. It prints a `note` for each module that names the rules a person still has to settle, and the *house-style rules* check fails on every one of them.
 
-## Formatter verification (#52)
+<a id="formatter-verification-52"></a>
+
+## 🧾 Formatter verification (#52)
 
 `tools/reformat.py` writes the normal form; `--help` lists its modes.
 
@@ -248,7 +252,9 @@ The formatter never invents the text of a missing field and never adds the `PROC
 
 Always inspect the resulting diff and re-import any changed VBA modules into the VBE before committing them. A formatter change that leaves every module byte-identical does not create a new Excel runtime result.
 
-## Bounded VBA analyzer (#31)
+<a id="bounded-vba-analyzer-31"></a>
+
+## 🔬 Bounded VBA analyzer (#31)
 
 `python3 tools/vba_analyze.py` checks all `.bas` files in `src/`, `test/`, `demo/` and `addin/`; the static gate runs it on every tracked module, with its fixtures. A diagnostic names the path, the first physical line of the statement, the rule and the compilation (VBA7 x64, VBA7 x86 or legacy x86). Dynamic dispatch appears as `INVENTORY`: unresolved host/binding work, not a validated call.
 
@@ -261,7 +267,9 @@ It checks:
 
 The gate's `certification manifest` check (`tools/certification_manifest.py`, #42) holds the mandatory case identifiers of `tools/certification-manifest.json` to the registry, dispatch and call sites in `test/M_EXCEL_UI_TEST_CERTIFICATION.bas`. Static analysis is not runtime evidence: run `Debug -> Compile VBAProject` and the relevant Excel tests after VBA edits; only the certification evidence shows that a case ran.
 
-## WinAPI error capture (#27)
+<a id="winapi-error-capture-27"></a>
+
+## 🪟 WinAPI error capture (#27)
 
 In every tracked module, read a native error code only through `Err.LastDllError`, and do not declare `GetLastError`. The next `Declare` call, `Err.Clear` and any `On Error` statement replace it. Write every native call whose error you report as three adjacent statements:
 
@@ -275,7 +283,7 @@ Put nothing between them: no other call, no formatting or logging helper and no 
 
 The gate's `WinAPI error capture` check (`tools/winapi_capture_fixtures.py`) enforces this order per compilation and proves itself on fixtures first. It reads statement order only, so `TST_Case_TitleBarApiErrorCapture` must still pass on a real Excel host.
 
-## VBA syntax rules (#203)
+## 📏 VBA syntax rules (#203)
 
 The gate's `VBA syntax` check (`tools/vba_syntax.py`, fixtures in `tools/vba_syntax_fixtures.py`) reads every module of every configuration of `tools/vba-projects.json`, per compilation, and fails on these mistakes:
 
@@ -288,7 +296,7 @@ The gate's `VBA syntax` check (`tools/vba_syntax.py`, fixtures in `tools/vba_syn
 
 A finding names the file, the first physical line, the compilations, the procedure, the rule and the statement. A rule stays silent when the text does not settle the question (a call or array element in the expression, a `Variant` or undeclared name, a procedure name two modules declare, an inline `If`), so it can miss a defect but never reports a statement that compiles. A conditional directive it cannot read is reported as `unreadable`. The check is bounded source evidence and does not replace `Debug -> Compile VBAProject` on a real Excel host.
 
-## Public contracts and compatibility
+## 🤝 Public contracts and compatibility
 
 Treat documented procedures, functions, classes, enums, parameters, defaults, return values, errors, side effects, workbook formats, and supported platforms as contracts.
 
@@ -304,13 +312,13 @@ Do not make an internal helper public merely to simplify a test. Use an explicit
 
 External compatibility is a promise about the `[supported]` facade in `M_EXCEL_UI`; internal boundaries between the four `src/` modules may move in a patch release, which is why they are always replaced together. Unless an explicitly approved breaking release requires otherwise, preserve the facade's public names, parameter order, optional defaults, enum values, show/hide/leave-unchanged semantics, fire-and-forget behavior, ordered structured-result behavior, application and window scope, and `UI_ShowExcelUI` as the emergency show-all operation. New backward-compatible parameters are normally optional and trailing.
 
-## Excel state ownership
+## 🔐 Excel state ownership
 
 Assume these surfaces belong to the caller or host unless the project explicitly owns them: `Application.Calculation`, `EnableEvents`, `ScreenUpdating`, `DisplayAlerts` and `StatusBar`; the active workbook, worksheet and selection; window styles, shortcuts, timers, names, links, connections, and shapes.
 
 Capture state before changing it. Restore only state the component successfully changed and still owns. Cleanup must not conceal the original failure.
 
-## Project engineering contract
+## 🏗️ Project engineering contract
 
 | Area | Required behavior |
 |---|---|

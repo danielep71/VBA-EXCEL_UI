@@ -93,7 +93,7 @@ The Git tag adds the lower-case prefix: version `1.2.3` becomes annotated tag `v
 - `VERSION` equals the newest release heading, so I bump `VERSION` and date the changelog section in the same change;
 - no version section, `[Unreleased]` included, exceeds 100,000 characters, because the section becomes the release body and GitHub refuses a body longer than 125,000 characters. Condense a long section in a pull request, never after the tag.
 
-## 1. Freeze and identify the candidate
+## 🧊 1. Freeze and identify the candidate
 
 1. Update refs. The candidate is a commit of `main`; releases have no branch of their own ([docs/GOVERNANCE.md](docs/GOVERNANCE.md#base-branch)).
 2. From the freeze until the tag, merge into `main` only the pull requests the release needs. Any other change waits for the tag.
@@ -109,11 +109,11 @@ git diff --stat <previous-tag>...HEAD
 
 A dirty tree, unknown generated file, or unreviewed binary delta is blocking.
 
-## 2. Synchronize version surfaces
+## 🔄 2. Synchronize version surfaces
 
 Update in one reviewable change: `VERSION`, `CHANGELOG.md`, the four production VBA module headers, the test, demo and add-in version stamps, and README compatibility and installation examples. Search for the prior version and retain only intentional historical references. Never rewrite historical changelog sections or immutable evidence.
 
-## 3. Finalize the changelog
+## 📝 3. Finalize the changelog
 
 Move relevant entries from **Unreleased** into a dated `[MAJOR.MINOR.PATCH] - YYYY-MM-DD` section, and keep an empty Unreleased section.
 
@@ -124,7 +124,7 @@ Move relevant entries from **Unreleased** into a dated `[MAJOR.MINOR.PATCH] - YY
 - If the `[supported]` facade of `tools/public_api_manifest.txt` differs from its `[baseline]`, the section has a `| Supported API contract | … |` row that names patch, minor or major; the gate fails without it.
 - The section is the release body (section 10), so include the user-facing summary, upgrade or migration notes, the supported platform statement, known limitations, and the installation, comparison and security-reporting links.
 
-## 4. Verify documentation and installation
+## 📖 4. Verify documentation and installation
 
 - Follow [INSTALLATION.md](INSTALLATION.md) from a clean environment: source paths, import order, module names, prerequisites, and upgrades.
 - Confirm README examples use the supported API and current version.
@@ -140,7 +140,7 @@ Then fill in the documentation-diff checklist for the release pull request (sect
 
 Then review the [Wiki](https://github.com/danielep71/VBA-EXCEL_UI/wiki) against the candidate. It is a user guide built on these documents, so every behavior change of the checklist above can make a page wrong. Check each page whose subject the release touches, update every *Applies to* line to `vX.Y.Z`, and the version in `_Sidebar` and `_Footer`. The Wiki is a separate Git repository: prepare its changes now and push them once the release is published (section 11), so that the Wiki never describes a release nobody can download.
 
-## 5. Run static gates
+## 🔍 5. Run static gates
 
 - Run `python3 tools/verify.py --ci` on the candidate. It runs every static check of the required **Repository and module checks** job except actionlint, which runs only in CI, and needs Node.js, plus Ruff and mypy from `tools/requirements-quality-ci.txt`; with `--ci`, a check whose tool is missing fails instead of being skipped.
 - Run `tools/check_settings.py --strict` with my administrator token; it must end with `PASS`, so the live repository settings still match `.github/repository-settings.json` ([docs/GOVERNANCE.md](docs/GOVERNANCE.md)):
@@ -153,7 +153,9 @@ Then review the [Wiki](https://github.com/danielep71/VBA-EXCEL_UI/wiki) against 
 
 Capture commands, tool versions, timestamps, and complete results. Rerun affected gates after any change.
 
-## 6. Certify in Excel
+<a id="6-certify-in-excel"></a>
+
+## 🧪 6. Certify in Excel
 
 - Run **Debug → Compile VBAProject** and `Test_EXCEL_UI_RunReleaseCertification` on the exact candidate, preferably with `tools\Certify-EXCEL_UI.cmd` from a clean checkout, and validate the evidence folder it writes with `python3 tools/check_excel_evidence.py <folder> --commit <sha>` ([docs/EXCEL.md](docs/EXCEL.md#certification)).
 - `tools\Check-EXCEL_UI.cmd` runs the same certification, then the regression runners and the demo checks, and writes a `summary.txt` to quote in the evidence record ([docs/EXCEL.md](docs/EXCEL.md#checks)). It does not replace the checks below.
@@ -168,7 +170,7 @@ Certification rules:
 - Keep the bundle folder the certification wrote: section 9 binds it to the tag.
 - Only a `.md` file or a path under `docs/` may change between the certified commit and the tagged one, and `release.py evidence` records each such path; any other change, including a tool or a test, needs new static and Excel validation.
 
-## 7. Build release artifacts
+## 📦 7. Build release artifacts
 
 The Release workflow builds the source archives `VBA-EXCEL_UI-X.Y.Z.zip` and `VBA-EXCEL_UI-X.Y.Z.tar.gz` with `SHA256SUMS` from the pushed tag with `git archive`, so the `export-ignore` rules in `.gitattributes` apply. Before tagging, compare what the archive will hold with the previous release, and explain every added or removed path and any large change in size; an unexpected file blocks the tag:
 
@@ -215,7 +217,7 @@ Publish only the artifacts the installation guide promises: the demo workbook an
 
 Disposable mutants and their output belong only in `/.mutation-scratch/`, which is ignored and marked `export-ignore`; never force-add it. Package from tracked candidate inputs, never from a recursive working-tree copy.
 
-## 8. Review and merge
+## 🔀 8. Review and merge
 
 Make these items easy to verify in the release pull request:
 
@@ -232,7 +234,7 @@ The `main` ruleset requires the pull request to be up to date, so the merge comm
 
 <a id="release-proof"></a>
 
-## 9. Create the annotated tag
+## 🏷️ 9. Create the annotated tag
 
 Tag the merge commit of the release pull request on `main`. A pushed `v*` tag cannot be deleted or moved, and pushing it starts publication, so create the tag in your clone and check it there first, with a token in `GITHUB_TOKEN`:
 
@@ -298,11 +300,13 @@ The evidence files of section 9 are attached to the GitHub Release (section 11),
 
 A release note summarizes evidence; it does not replace it.
 
-## 10. Publish the GitHub Release
+## 📣 10. Publish the GitHub Release
 
 The Release workflow creates the release from the annotated tag, as a draft that nobody else sees. Its body is the version's `CHANGELOG.md` section at the tagged commit (section 3), and its assets are the source archives and `SHA256SUMS` from the bundle job; the publish job checks the bundle against `SHA256SUMS` before it uploads anything. Do not edit the release body by hand: `verify-published` compares it with the changelog section. Do not rebuild between tagging and upload. The workflow does not publish the release: section 11 publishes it once the workbook, the add-in and the evidence are attached and checked, so the release is never public without them.
 
-## 11. Verify after publication
+<a id="11-verify-after-publication"></a>
+
+## 🔎 11. Verify after publication
 
 The publish job runs `verify-published --draft --bundle-only` on the draft and `gh attestation verify` on every file of the bundle, and leaves the release a draft. Anyone can check the provenance of a downloaded source archive or `SHA256SUMS` with the GitHub CLI:
 

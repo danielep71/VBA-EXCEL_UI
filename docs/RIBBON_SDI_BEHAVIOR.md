@@ -1,4 +1,4 @@
-# Ribbon behaviour under the Single Document Interface
+# 🎀 Ribbon behaviour under the Single Document Interface
 
 > **Model:** active-window only, measured on two 64-bit hosts.
 > **Produced by:** `Test_EXCEL_UI_RunRibbonSdiProbe` in `test/M_EXCEL_UI_TEST_SNAPSHOT.bas`, a characterization that asserts nothing and is not part of the release gate.
@@ -13,7 +13,7 @@ Application.ExecuteExcel4Macro("Show.TOOLBAR(""Ribbon"",…)")  no window argume
 
 So a per-window Ribbon can only show up as a difference between readings taken while different windows are active, or as a disagreement between the mechanisms. This document records that measurement and the contract built on it.
 
-## How to reproduce
+## 🔁 How to reproduce
 
 Save unsaved work first: the probe creates and closes temporary workbooks and toggles the Ribbon.
 
@@ -27,7 +27,7 @@ Test_EXCEL_UI_RunRibbonSdiProbe
 
 The probe writes `EXCEL_UI_certification_*.ribbon.txt` and `.ribbon.json` to `%TEMP%` and prints both. Add a new host to the measurements below when its readings differ.
 
-## What is measured
+## 📏 What is measured
 
 | Reading | Why it is recorded |
 |---|---|
@@ -43,7 +43,7 @@ The probe writes `EXCEL_UI_certification_*.ribbon.txt` and `.ribbon.json` to `%T
 | 4 | Create window C after a hide, observe C then A | Does a new window inherit the hidden state? |
 | 5 | Capture on A, hide, activate B, restore, observe B then A | Does the snapshot contract hold for the Ribbon? |
 
-## Measurements
+## 📊 Measurements
 
 | Host | Excel | Windows | Recorded |
 |---|---|---|---|
@@ -71,7 +71,7 @@ In scenario 5, host 2 also logged the refused restore:
 UI_ResetExcelUIToSnapshot failed @ Ribbon | captured Ribbon window is not the active window; the Ribbon acts only on the active window, so no state was applied and no window was activated | EXCEL_UI_Development.xlsm :: EXCEL_UI_Development.xlsm
 ```
 
-## Findings
+## 🔎 Findings
 
 - **The Ribbon is per-window.** Hiding with A active left B visible (scenario 2); showing with B active left A hidden (scenario 3). Each write affects the active window and nothing else.
 - **A window created after a hide is hidden** (scenario 4). At that moment the last write and the active window's state were both hidden, so the measurement cannot tell which one a new window inherits.
@@ -86,7 +86,7 @@ UI_ResetExcelUIToSnapshot failed @ Ribbon | captured Ribbon window is not the ac
 | Cached and propagated | Partly true: new windows inherit at creation (scenario 4), a property of window creation, not of the write scope. |
 | Host-dependent | Not ruled out; two hosts gave the same readings. |
 
-## Contract
+## 📜 Contract
 
 Unlike the title bar, whose style the component writes to a captured window handle, the Ribbon can be restored to a specific window only by activating that window, writing, and returning focus. Activation is visible and can fire `Workbook_WindowActivate` handlers in caller code, so the caller chooses it with the `RibbonPolicy` argument of the restore calls. When the captured window is not active, `UI_RibbonRefuseInactiveWindow` (the default) reports a `Ribbon` failure and writes nothing, `UI_RibbonActivateCapturedWindow` activates the captured window, writes, and activates the previous window again, and `UI_RibbonLeaveUnchanged` leaves the Ribbon alone. [Ribbon restore policies](../README.md#ribbon-restore-policies) in the README gives the full contract.
 
@@ -97,7 +97,7 @@ Open questions, with no current decision depending on them:
 - whether `UI_SetExcelUI(Ribbon:=…)` should apply to every window or only the active one, the public-contract question the `UIWindowTargetScope` enum already raises for other elements;
 - whether a new window inherits from the active window or from the last write.
 
-## Limitations
+## ⚠️ Limitations
 
 - The probe measures what the host reports, not what is drawn on screen.
 - Two 64-bit hosts are two data points. Ribbon behaviour can vary by Office channel, update ring and administrative policy, and 32-bit Office is neither measured nor certified ([#51](https://github.com/danielep71/VBA-EXCEL_UI/issues/51)).

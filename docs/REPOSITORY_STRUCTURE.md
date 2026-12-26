@@ -4,7 +4,7 @@ This is a **source-first Excel UI library**. The Git diff, not an opaque
 workbook, is the review artifact. This page lists what the repository holds and
 where each kind of file belongs.
 
-## File tree
+## 🌳 File tree
 
 ```text
 VBA-EXCEL_UI/
@@ -58,16 +58,10 @@ VBA-EXCEL_UI/
 └─ pyproject.toml
 ```
 
-`tools/` holds the Python static gate and its helpers, the release tool, and
-the Windows workbook tools (synchronization, export, certification, the demo
-and add-in builds and the scripted Excel checks), `tests/` the unit tests for
-those tools, and `images/` the documentation images.
+The repository contains no demo `.xlsm` or add-in `.xlam`; both are attached
+to the tagged GitHub Releases.
 
-The source repository intentionally contains no versioned demo `.xlsm` or
-add-in `.xlam`. Release
-binaries are attached to tagged GitHub Releases.
-
-## Directories
+## 📁 Directories
 
 | Location | Purpose |
 |---|---|
@@ -85,10 +79,7 @@ The root also holds `.editorconfig` (editor formatting settings),
 `.gitattributes` (line endings and which files Git treats as binary) and
 `.gitignore`.
 
-The current tree is authoritative if a listed optional directory is not
-present.
-
-## Binary files
+## 🖼️ Binary files
 
 Binary files belong under `images/`. Anywhere else, `tools/check_repo.py`
 rejects a tracked file that Git treats as binary (its `text` attribute is unset
