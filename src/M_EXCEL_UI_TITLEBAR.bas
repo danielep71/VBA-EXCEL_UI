@@ -384,9 +384,9 @@ Option Private Module
     Private Const WS_MINIMIZEBOX    As Long = &H20000
     Private Const WS_MAXIMIZEBOX    As Long = &H10000
 
-    'Union of the five owned bits above, held as a literal so the merge helper
-    'needs a single mask rather than five OR-ed constants on every call.
-    Private Const TITLEBAR_OWNED_STYLE_MASK As Long = &HCF0000
+    'Union of the five owned bits above (&HCF0000), evaluated at compile time
+    Private Const TITLEBAR_OWNED_STYLE_MASK As Long = WS_CAPTION Or WS_SYSMENU _
+        Or WS_THICKFRAME Or WS_MINIMIZEBOX Or WS_MAXIMIZEBOX
 
     'Owned bits assumed when a show is requested and no baseline was ever captured
     'for the current handle. Restoring the full owned frame is the only safe
@@ -795,7 +795,6 @@ Public Function UI_TryGetActiveTitleBarHwnd( _
 ' HISTORY
 '   2026-09-03 - Paired the active Excel Window with its own hWnd, then
 '                delegated to UI_TryGetActiveFramePair.
-'   2026-08-19
 '
 ' UPDATED
 '   2026-09-03
@@ -890,7 +889,6 @@ Public Function UI_TryGetTitleBarVisibleForHwnd( _
 '
 ' HISTORY
 '   2026-11-18 - Tests the complete mask instead of any caption bit (#6).
-'   2026-08-19
 '
 ' UPDATED
 '   2026-11-18
@@ -1009,9 +1007,9 @@ Public Function UI_TryGetTitleBarVisible( _
 '   for anything that spans two operations.
 '
 ' CALLED FROM
-'   M_EXCEL_UI_TEST_TITLEBAR.TST_Case_TitleBarVisibilityRequiresCompleteCaption
-'   and M_DEMO_TESTS.Demo_Test_TitleBarState. No production procedure
-'   calls it.
+'   - M_EXCEL_UI_ADDIN.AddIn_ReadElement
+'   - M_EXCEL_UI_TEST_TITLEBAR.TST_Case_TitleBarVisibilityRequiresCompleteCaption
+'   - M_DEMO_TESTS.Demo_Test_TitleBarState
 '
 ' UPDATED
 '   2026-08-19
@@ -1319,7 +1317,6 @@ Public Function UI_InternalIsTitleBarFrameAlive( _
 '   2026-09-03 - Both pairings now rest on a retained Window object.
 '   2026-08-21 - Recorded the second pairing, added with the frame-registry
 '                proof.
-'   2026-08-19
 '
 ' UPDATED
 '   2026-09-03
@@ -1419,7 +1416,6 @@ Public Sub UI_InternalResetTitleBarBaseline()
 '
 ' HISTORY
 '   2026-11-06 - Also disarms the window-style seam (#27).
-'   2026-08-19
 '
 ' UPDATED
 '   2026-11-06
@@ -2104,7 +2100,6 @@ Private Function UI_TrySetTitleBarVisibleForHwndWorker( _
 '   2026-11-18 - The fallback condition and both readbacks test the complete
 '                WS_CAPTION mask instead of any caption bit (#6).
 '   2026-08-21 - Recorded the owned bits behind every adoption of ownership.
-'   2026-08-19
 '
 ' UPDATED
 '   2026-11-18
@@ -2495,7 +2490,6 @@ Private Function UI_FrameStateIndexForHwnd( _
 ' HISTORY
 '   2026-09-03 - Returns -1 when no Excel Window reports the handle, and
 '                retains that Window with each new entry.
-'   2026-08-21
 '
 ' UPDATED
 '   2026-09-03
@@ -2667,8 +2661,6 @@ Private Function UI_FrameStateSlotForHwnd( _
 '
 ' HISTORY
 '   2026-11-16 - Called by the two registry seams (#32).
-'   2026-09-03
-'   2026-08-21
 '
 ' UPDATED
 '   2026-11-16
@@ -2779,7 +2771,6 @@ Private Function UI_FrameStateEntryHolds( _
 ' HISTORY
 '   2026-09-03 - Required retained Window/hWnd generation identity; also
 '                applied by UI_CompactFrameStates.
-'   2026-08-21
 '
 ' UPDATED
 '   2026-09-03
@@ -2933,10 +2924,6 @@ Private Sub UI_DiscardFrameStateEntry( _
 ' CALLED FROM
 '   - UI_FrameStateIndexForHwnd
 '
-' HISTORY
-'   2026-09-03
-'   2026-08-21
-'
 ' UPDATED
 '   2026-09-03
 '------------------------------------------------------------------------------
@@ -3047,7 +3034,6 @@ Private Sub UI_CompactFrameStates()
 ' HISTORY
 '   2026-09-03 - Applies the full ownership test in UI_FrameStateEntryHolds
 '                instead of a liveness probe.
-'   2026-08-19
 '
 ' UPDATED
 '   2026-09-03
@@ -3194,7 +3180,6 @@ Private Function UI_TryGetWindowStyle( _
 '                place of GetLastError, and named the API, operation, error
 '                and hWnd in the failure text (#27).
 '   2026-08-21 - Recorded the two callers the list had never named.
-'   2026-08-18
 '
 ' UPDATED
 '   2026-11-06
@@ -3382,7 +3367,6 @@ Private Function UI_TrySetWindowStyle( _
 '   2026-11-06 - Captured Err.LastDllError immediately after the call in
 '                place of GetLastError, and named the API, operation, error
 '                and hWnd in the failure text (#27).
-'   2026-08-18
 '
 ' UPDATED
 '   2026-11-06
@@ -3555,7 +3539,6 @@ Private Function UI_TryRefreshWindowFrame( _
 '   2026-11-06 - Captured Err.LastDllError immediately after the call in
 '                place of GetLastError, and named the API, operation, error
 '                and hWnd in the failure text (#27).
-'   2026-08-18
 '
 ' UPDATED
 '   2026-11-06

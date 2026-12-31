@@ -65,7 +65,8 @@ Option Explicit
 '   - AddIn_ShowAllUI, the macro of the shortcut, and Auto_Close
 '   - AddIn_SetElement, AddIn_RunAction, AddIn_ReadElement and
 '     AddIn_IsControlEnabled, which the callbacks and tools\Check-EXCEL_UI.ps1
-'     call
+'     call; tools\Build-EXCEL_UI-AddIn.ps1 calls AddIn_RunAction and
+'     AddIn_ReadElement
 '
 ' AUTHOR
 '   Daniele Penza
@@ -786,7 +787,8 @@ Public Function AddIn_RunAction(ByVal ControlId As String) As String
 '
 ' WHY THIS EXISTS
 '   AddIn_OnAction and AddIn_ShowAllUI need it, and tools\Check-EXCEL_UI.ps1
-'   calls it through Application.Run, which cannot pass a Ribbon control
+'   and tools\Build-EXCEL_UI-AddIn.ps1 call it through Application.Run,
+'   which cannot pass a Ribbon control
 '
 ' INPUTS
 '   ControlId
@@ -891,8 +893,8 @@ Public Function AddIn_ReadElement(ByVal ControlId As String) As String
 '   Read whether one managed element is visible in the active window
 '
 ' WHY THIS EXISTS
-'   AddIn_GetPressed needs it, and tools\Check-EXCEL_UI.ps1 reads the result
-'   of each toggle through Application.Run
+'   AddIn_GetPressed needs it, and tools\Check-EXCEL_UI.ps1 and
+'   tools\Build-EXCEL_UI-AddIn.ps1 read the result through Application.Run
 '
 ' INPUTS
 '   ControlId

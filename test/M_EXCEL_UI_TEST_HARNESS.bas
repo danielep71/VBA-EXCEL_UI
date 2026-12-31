@@ -1076,7 +1076,6 @@ Public Sub TST_CertResetCounters()
 '   2026-11-16 - Clears the record through TST_CertResetRecord and disarms
 '                the record fault (#50).
 '   2026-11-06 - Clears the record of snapshots units left behind (#135).
-'   2026-08-19
 '
 ' UPDATED
 '   2026-11-16
@@ -1270,7 +1269,6 @@ Public Sub TST_CertRecordSkip( _
 ' HISTORY
 '   2026-11-16 - Stores the skip through the shared record path, which
 '                publishes it only once it is complete (#50).
-'   2026-08-19
 '
 ' UPDATED
 '   2026-11-16
@@ -1362,7 +1360,6 @@ Public Sub TST_CertRecordUnit( _
 '                the m_CertActive test is safe (#213).
 '   2026-11-16 - Stores the outcome through the shared record path, which
 '                publishes it only once it is complete (#50).
-'   2026-08-19
 '
 ' UPDATED
 '   2026-12-07
@@ -5346,8 +5343,6 @@ Public Function TST_CertAppendDetail( _
 '
 ' HISTORY
 '   2026-11-06 - Also joins unit release detail and the leak record (#135).
-'   2026-08-21
-'   2026-08-19
 '
 ' UPDATED
 '   2026-11-06
@@ -5490,7 +5485,6 @@ Public Function TST_CertBuildJsonEvidence( _
 '                "cleanupChecked" (#35).
 '   2026-11-16 - Reads the record it is given, and reports "recording" and
 '                "recordingDetail" (#50).
-'   2026-08-19
 '
 ' UPDATED
 '   2026-12-11
@@ -5861,7 +5855,6 @@ Public Function TST_CertBuildTextReport( _
 '   2026-11-18 - Lists every cleanup finding and unverified surface (#35).
 '   2026-11-16 - Takes the composed lines and reports a recording failure
 '                (#50).
-'   2026-08-19
 '
 ' UPDATED
 '   2026-11-27
@@ -6172,7 +6165,6 @@ Public Function TST_RestoreTitleBarStyle( _
 '                readback instead of discarding it (#66).
 '   2026-11-06 - Recorded the refusal cases as callers (#45).
 '   2026-11-06 - Recorded the error-capture case as a caller (#27).
-'   2026-08-18
 '
 ' UPDATED
 '   2026-11-06
@@ -6683,7 +6675,6 @@ Public Function TST_RestoreState( _
 ' HISTORY
 '   2026-11-18 - Became a Function that reports every step it could not
 '                complete instead of suppressing it (#35).
-'   2026-07-25
 '
 ' UPDATED
 '   2026-11-18
@@ -7342,7 +7333,6 @@ Public Sub TST_WaitUI(ByVal SecondsToWait As Double)
 '
 ' HISTORY
 '   2026-11-06 - Capped the wait at TEST_WAIT_MAX_SECONDS (#66).
-'   2026-07-25
 '
 ' UPDATED
 '   2026-11-06
@@ -7795,7 +7785,6 @@ Public Sub TST_AssertResultSuccess( _
 '
 ' HISTORY
 '   2026-11-06 - Messages carry the failure count and list (#135).
-'   2026-07-25
 '
 ' UPDATED
 '   2026-11-06
@@ -7892,7 +7881,6 @@ Public Sub TST_AssertSingleFailurePrefix( _
 '
 ' HISTORY
 '   2026-11-06 - Messages carry the failure count and list (#135).
-'   2026-07-29
 '
 ' UPDATED
 '   2026-11-06
@@ -8537,7 +8525,6 @@ Public Function TST_TryGetBooleanProperty( _
 '
 ' HISTORY
 '   2026-11-18 - Public, so that certification reads through it (#35).
-'   2026-07-25
 '
 ' UPDATED
 '   2026-11-18
@@ -8657,7 +8644,6 @@ Public Function TST_TrySetBooleanProperty( _
 ' HISTORY
 '   2026-11-28 - Public, so that the achieved-state unit restores through it
 '                (#28).
-'   2026-07-25
 '
 ' UPDATED
 '   2026-11-28
@@ -8876,7 +8862,6 @@ Public Function TST_TrySetRibbonVisible( _
 ' HISTORY
 '   2026-11-28 - Public, so that the achieved-state unit restores through it
 '                (#28).
-'   2026-07-25
 '
 ' UPDATED
 '   2026-11-28
@@ -8995,7 +8980,6 @@ Public Function TST_TryGetWindowStyle( _
 ' HISTORY
 '   2026-11-06 - Captured Err.LastDllError in place of GetLastError, and
 '                named the API, operation, error and hWnd on failure (#27).
-'   2026-07-29
 '
 ' UPDATED
 '   2026-11-06
@@ -9132,7 +9116,6 @@ Public Function TST_TrySetWindowStyle( _
 ' HISTORY
 '   2026-11-06 - Captured Err.LastDllError in place of GetLastError, and
 '                named the API, operation, error and hWnd on failure (#27).
-'   2026-07-29
 '
 ' UPDATED
 '   2026-11-06
@@ -9261,7 +9244,6 @@ Public Function TST_TryRefreshWindowFrame( _
 ' HISTORY
 '   2026-11-06 - Captured Err.LastDllError in place of GetLastError, and
 '                named the API, operation, error and hWnd on failure (#27).
-'   2026-07-29
 '
 ' UPDATED
 '   2026-11-06
@@ -9441,7 +9423,6 @@ Private Function TST_TryGetTitleBarVisible( _
 '   2026-11-18 - Requires the complete caption mask (#6).
 '   2026-11-06 - Reads the style through TST_TryGetWindowStyle, so the
 '                harness has one GWL_STYLE read and one capture (#27).
-'   2026-07-25
 '
 ' UPDATED
 '   2026-11-18
@@ -9587,7 +9568,6 @@ Public Function TST_TitleBarVisibleForHwndOrRaise( _
 '
 ' HISTORY
 '   2026-11-18 - Requires the complete caption mask (#6).
-'   2026-08-19
 '
 ' UPDATED
 '   2026-11-18
@@ -9880,7 +9860,6 @@ Public Sub TST_AssertFailureListContainsPrefix( _
 '
 ' HISTORY
 '   2026-11-06 - Messages carry the failure count and list (#135).
-'   2026-08-19
 '
 ' UPDATED
 '   2026-11-06
@@ -9999,7 +9978,6 @@ Public Sub TST_Log( _
 '
 ' HISTORY
 '   2026-11-16 - Mirrors the line to the opt-in log sink (#197).
-'   2026-07-25
 '
 ' UPDATED
 '   2026-11-16

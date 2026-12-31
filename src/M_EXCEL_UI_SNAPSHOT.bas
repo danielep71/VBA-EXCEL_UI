@@ -158,8 +158,9 @@ Option Private Module
 '   code, so it happens only when the caller asks for it. The activation
 '   policy reports RibbonActivate when the captured window does not become
 '   active (and writes nothing), Ribbon when the write fails, and RibbonFocus
-'   when focus cannot be returned. Focus is returned whenever the active
-'   window has changed, including after a failed write.
+'   when focus cannot be returned. When a window was active on entry, focus
+'   is returned whenever the active window has changed, including after a
+'   failed write.
 '
 ' DESIGN PRINCIPLES
 '   - Capture replaces any prior snapshot outright; snapshots do not merge.
@@ -415,7 +416,6 @@ Public Function UI_SnapshotCaptureCore( _
 '                UI_TryGetActiveFramePair; a failed resolution records a
 '                TitleBar failure and leaves the identity cleared.
 '   2026-08-19 - Title bar captured with its own window identity.
-'   2026-08-18
 '
 ' UPDATED
 '   2026-12-17
@@ -843,7 +843,6 @@ Public Function UI_SnapshotRestoreCore( _
 '   2026-12-17 - Takes RibbonPolicy and consumes the Ribbon activation fault
 '                seam (#44). Holds a restore guard against re-entry from
 '                event handlers.
-'   2026-08-18
 '
 ' UPDATED
 '   2026-12-17
@@ -1220,7 +1219,6 @@ Public Sub UI_SnapshotClear()
 '
 ' HISTORY
 '   2026-12-17 - Defers a clear requested during a restore pass (#44).
-'   2026-08-18
 '
 ' UPDATED
 '   2026-12-17
@@ -1484,7 +1482,6 @@ Private Function UI_SnapshotTryResolveTitleBarFrame( _
 ' HISTORY
 '   2026-09-03 - Rejected a handle without its Window and required the
 '                retained Window.hWnd to equal the captured handle.
-'   2026-08-19
 '
 ' UPDATED
 '   2026-09-03
@@ -1672,7 +1669,6 @@ Private Function UI_SnapshotTryCaptureRibbon( _
 ' HISTORY
 '   2026-11-06 - Windows compared by Window.hWnd: Is rejects the same
 '                window on a real host.
-'   2026-11-03
 '
 ' UPDATED
 '   2026-11-06
@@ -1860,7 +1856,6 @@ Private Function UI_SnapshotTryResolveRibbonWindow( _
 '                change.
 '   2026-11-06 - Windows compared by Window.hWnd: Is rejects the same
 '                window on a real host.
-'   2026-11-03
 '
 ' UPDATED
 '   2026-12-17
@@ -2608,6 +2603,7 @@ Private Function UI_SnapshotTryActivateWindow( _
 '
 ' CALLED FROM
 '   - UI_SnapshotRestoreRibbonByActivation
+'   - UI_SnapshotReturnRibbonFocus
 '
 ' UPDATED
 '   2026-12-17
