@@ -44,7 +44,7 @@ Option Private Module
 ' DEPENDENCIES
 '   - M_EXCEL_UI_TEST_HARNESS
 '   - M_EXCEL_UI_TEST_CERTIFICATION, for TST_CertRunCase, whose dispatcher
-'     runs the SDI identity cases, the two Ribbon cases of
+'     runs the SDI identity cases, the seven Ribbon cases of
 '     M_EXCEL_UI_TEST_SNAPSHOT included
 '   - M_EXCEL_UI_TITLEBAR: the title-bar readers and writers and the
 '     UI_Internal* frame seams under test
@@ -100,6 +100,8 @@ Option Private Module
 '   1.3.0
 '
 ' HISTORY
+'   2026-12-17 - Test_EXCEL_UI_RunTitleBarSdiIdentity runs the five Ribbon
+'                restore policy cases (#44).
 '   2026-12-13 - Module header reviewed against the v1.1.3 behavior: how each
 '                runner runs its cases, the case dispatcher and the
 '                dependencies (#36). No behavior change.
@@ -130,7 +132,7 @@ Option Private Module
 '                debt case.
 '
 ' UPDATED
-'   2026-12-13
+'   2026-12-17
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -250,8 +252,8 @@ Public Sub Test_EXCEL_UI_RunTitleBarSdiIdentity()
 '   to the captured frame" from "wrote to the active frame", because the two are
 '   the same window. Only a second window makes the difference observable.
 '
-'   The two cases below are the ones that would have caught #14 before
-'   release.
+'   The redirect and closed-frame title-bar cases are the ones that would have
+'   caught #14 before release.
 '
 ' INPUTS
 '   None

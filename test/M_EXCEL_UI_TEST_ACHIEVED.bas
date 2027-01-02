@@ -2504,9 +2504,10 @@ Private Function TST_AchRunScenario( _
 '   active, and into a local record otherwise.
 '
 ' WHY THIS EXISTS
-'   The regression packs are shared with the legacy runners, so recording is
-'   inert outside a certification run: no count may leak from one invocation
-'   into the next (#28). The choice is made here once, for every case.
+'   The regression packs are shared with the interactive runners, so
+'   recording is inert outside a certification run: no count may leak from one
+'   invocation into the next (#28). The choice is made here once, for every
+'   case.
 '
 ' INPUTS
 '   Element / Scope / Surface / PropertyName / ScopeValue

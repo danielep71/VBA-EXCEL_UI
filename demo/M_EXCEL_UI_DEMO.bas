@@ -147,6 +147,8 @@ Option Explicit
 '   2026-12-23 - Demo_CreateDemoSheet prepares the sheet through
 '                DEMO_Sheet_Prepare and only switches screen updating off;
 '                the button click effect is removed (#330).
+'   2027-01-02 - Demo_AddChoiceList takes no worksheet argument; it never
+'                read one (#406).
 '   2026-12-17 - The check boxes are only the selection: a read-only state
 '                column replaces the sync, the presets apply complete views,
 '                every action renders its structured result, SHOW and HIDE
@@ -177,7 +179,7 @@ Option Explicit
 '   2026-08-18 - Reformatted to the project house style. No behavior change.
 '
 ' UPDATED
-'   2026-12-17
+'   2027-01-02
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -351,6 +353,8 @@ Public Sub Demo_CreateDemoSheet()
 '     result cells are the constants the actions write
 '
 ' HISTORY
+'   2027-01-02 - Calls Demo_AddChoiceList without the worksheet argument it
+'                never read (#406).
 '   2026-12-23 - Prepares the sheet through DEMO_Sheet_Prepare and saves
 '                and restores screen updating only; the fast mode and the
 '                click feedback are removed (#330).
@@ -367,7 +371,7 @@ Public Sub Demo_CreateDemoSheet()
 '                failed restoration (#70).
 '
 ' UPDATED
-'   2026-12-23
+'   2027-01-02
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -445,10 +449,10 @@ Public Sub Demo_CreateDemoSheet()
         WS.Range("G18").Value = "Target scope"
         WS.Range("G19").Value = "Ribbon restore"
     'Offer the three target scopes, the first selected
-        Demo_AddChoiceList WS, WS.Range("H18:I18"), WS.Range(SCOPE_LIST), _
+        Demo_AddChoiceList WS.Range("H18:I18"), WS.Range(SCOPE_LIST), _
             Array(SCOPE_ALL, SCOPE_ACTIVE, SCOPE_WORKBOOK)
     'Offer the three Ribbon policies, the default selected
-        Demo_AddChoiceList WS, WS.Range("H19:I19"), WS.Range(POLICY_LIST), _
+        Demo_AddChoiceList WS.Range("H19:I19"), WS.Range(POLICY_LIST), _
             Array(POLICY_REFUSE, POLICY_ACTIVATE, POLICY_LEAVE)
 
 '------------------------------------------------------------------------------
@@ -730,9 +734,7 @@ Public Sub Demo_RefreshUIState()
 '   - Demo_WriteUIState
 '
 ' NOTES
-'   Runs from the button that Demo_CreateDemoSheet adds as btn_UI_Refresh.
-'   It replaces Demo_SyncCheckBoxesToUI, which wrote the state into the check
-'   boxes
+'   Runs from the button that Demo_CreateDemoSheet adds as btn_UI_Refresh
 '
 ' UPDATED
 '   2026-12-17
@@ -2210,7 +2212,6 @@ Private Sub Demo_FormatStateCells( _
 End Sub
 
 Private Sub Demo_AddChoiceList( _
-    ByVal WS As Worksheet, _
     ByVal ValueRange As Range, _
     ByVal ListRange As Range, _
     ByVal Choices As Variant)
@@ -2227,9 +2228,6 @@ Private Sub Demo_AddChoiceList( _
 '   A literal list in Formula1 depends on the regional settings
 '
 ' INPUTS
-'   WS
-'     The demo sheet
-'
 '   ValueRange
 '     The cells that hold the choice; they are merged into one
 '
@@ -2256,8 +2254,11 @@ Private Sub Demo_AddChoiceList( _
 ' NOTES
 '   None
 '
+' HISTORY
+'   2027-01-02 - Drops the WS parameter, which it never read (#406).
+'
 ' UPDATED
-'   2026-12-17
+'   2027-01-02
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -2494,7 +2495,7 @@ Private Function Demo_CheckBoxToUIVisibility(ByVal WS As Worksheet, ByVal _
 '     Demo worksheet containing the check box control
 '
 '   CheckBoxName
-'     Name of the Forms or ActiveX check box
+'     Name of the Forms check box
 '
 '   SelectedVisibility
 '     The visibility to apply when the check box is checked:

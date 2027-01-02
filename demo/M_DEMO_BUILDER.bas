@@ -701,9 +701,11 @@ Public Function DEMO_Btn_Macro(ByVal MacroName As String) As String
 ' WHY THIS EXISTS
 '   A macro name inside a DEMO_Btn_AddGrid specification is only data: no
 '   compiler and no call site checks it, so a renamed, Private or
-'   parameterized target would leave a button that does nothing. The static
-'   call checker treats the argument of every DEMO_Btn_Macro call as a macro
-'   that runs with no argument and resolves it against the demo project.
+'   parameterized target would leave a button that does nothing. Wrapping
+'   every target in DEMO_Btn_Macro marks it as a button action, so a search
+'   for DEMO_Btn_Macro lists every macro a button runs, and
+'   tests/test_check_script.py reads the targets of the buttons that
+'   tools/Check-EXCEL_UI.ps1 drives.
 '
 ' INPUTS
 '   MacroName
@@ -722,8 +724,6 @@ Public Function DEMO_Btn_Macro(ByVal MacroName As String) As String
 '   None
 '
 ' NOTES
-'   - tools/vba-projects.json lists DEMO_Btn_Macro in macro_name_functions;
-'     docs/VBA_CALL_CHECKER.md describes the check
 '   - Example:
 '       ButtonSpecs = Array(Array("btn_Run", "RUN", DEMO_Btn_Macro("Demo_Run")))
 '
