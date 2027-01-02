@@ -86,7 +86,7 @@ Option Private Module
 '     - Test_EXCEL_UI_RunSnapshotIdentity (M_EXCEL_UI_TEST_SNAPSHOT): the
 '       SnapshotIdentity unit
 '     - Test_EXCEL_UI_RunTitleBarSdiIdentity (M_EXCEL_UI_TEST_TITLEBAR): the
-'       TitleBarSdiIdentity unit, its six cases through TST_CertRunCase
+'       TitleBarSdiIdentity unit, its eleven cases through TST_CertRunCase
 '     - Test_EXCEL_UI_RunAchievedStateVerification (M_EXCEL_UI_TEST_ACHIEVED):
 '       the AchievedStateVerification unit, its eight cases through
 '       TST_CertRunCase
@@ -223,7 +223,7 @@ Option Private Module
 '   2026-08-19 - Added the certification runner.
 '
 ' UPDATED
-'   2026-12-13
+'   2026-12-17
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -1046,10 +1046,11 @@ Private Sub TST_CertRunUnit( _
 '   propagating a failure.
 '
 ' WHY THIS EXISTS
-'   The legacy runners raise on the first assertion failure, which is right for
-'   interactive debugging and wrong for certification: it reports one defect and
-'   conceals the state of everything after it. Trapping per unit means a single
-'   run tells you everything that is broken, not merely the first thing.
+'   The interactive runners raise on the first assertion failure, which is
+'   right for interactive debugging and wrong for certification: it reports one
+'   defect and conceals the state of everything after it. Trapping per unit
+'   means a single run tells you everything that is broken, not merely the
+'   first thing.
 '
 ' INPUTS
 '   UnitName
@@ -2540,7 +2541,7 @@ Public Sub TST_CertRunCase( _
 '
 ' BEHAVIOR
 '   - While no certification is active, runs the case and records nothing, so
-'     the legacy runners and the interactive packs behave as they did.
+'     the interactive runners behave as they did.
 '   - While one is active, records the start, runs the case, and records PASS;
 '     when the case raises, records FAIL with the failure text and raises the
 '     same error, unchanged.

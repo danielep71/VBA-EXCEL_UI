@@ -57,7 +57,7 @@ Option Private Module
 '
 '   The cases are Public so that the case dispatcher in
 '   M_EXCEL_UI_TEST_CERTIFICATION can run them, for the regression pack and,
-'   for the two Ribbon cases, for Test_EXCEL_UI_RunTitleBarSdiIdentity
+'   for the seven Ribbon cases, for Test_EXCEL_UI_RunTitleBarSdiIdentity
 '
 ' TEST SCOPE
 '   Structured-result tests
@@ -106,6 +106,8 @@ Option Private Module
 '   1.3.0
 '
 ' HISTORY
+'   2026-12-17 - Added the five Ribbon restore policy cases and their helpers
+'                (#44).
 '   2026-12-13 - Module header reviewed against the v1.1.3 behavior: the
 '                post-capture fault, the certification unit, the case
 '                dispatcher and the dependencies (#36). No behavior change.
@@ -114,7 +116,7 @@ Option Private Module
 '                visibility (#90).
 '
 ' UPDATED
-'   2026-12-13
+'   2026-12-17
 '==============================================================================
 
 '------------------------------------------------------------------------------
@@ -169,12 +171,10 @@ Public Sub Test_EXCEL_UI_RunRibbonSdiProbe()
 '   and record the result as evidence.
 '
 ' WHY THIS EXISTS
-'   README.md once stated the Ribbon scope as "Excel application", which a
-'   reader would take to mean one state shared by every workbook window. Under
-'   the Single Document Interface each workbook window has its own Ribbon UI,
-'   and nothing in the component verified that claim. This probe measured it:
-'   README.md now states the Ribbon scope as the active window, and
-'   docs/RIBBON_SDI_BEHAVIOR.md records the measurement.
+'   Under the Single Document Interface each workbook window has its own
+'   Ribbon UI, so the Ribbon scope is the active window, not the application.
+'   This probe measures that behavior; docs/RIBBON_SDI_BEHAVIOR.md records the
+'   measurement.
 '
 '   This is deliberately a PROBE and not a test. It asserts nothing, because
 '   there is no agreed correct answer yet: the point is to discover what the

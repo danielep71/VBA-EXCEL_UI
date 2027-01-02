@@ -455,8 +455,8 @@ Option Private Module
     End Type
 
     'Accrued only while a certification run is active. The regression packs are
-    'shared with the legacy runners, so recording must be inert outside a run rather
-    'than leaking counts from one invocation into the next.
+    'shared with the interactive runners, so recording must be inert outside a
+    'run rather than leaking counts from one invocation into the next.
     Public m_CertActive As Boolean
 
     'The record of the certification run in progress. Only the TST_Cert* record
@@ -1037,10 +1037,10 @@ Public Sub TST_CertResetCounters()
 '   before a run.
 '
 ' WHY THIS EXISTS
-'   The regression packs are shared with the legacy runners, so skip recording
-'   is module state rather than a parameter. Without an explicit reset a second
-'   certification run in the same session would inherit the first run's counts
-'   and report a verdict about work it did not do.
+'   The regression packs are shared with the interactive runners, so skip
+'   recording is module state rather than a parameter. Without an explicit
+'   reset a second certification run in the same session would inherit the
+'   first run's counts and report a verdict about work it did not do.
 '
 '   A run that follows a recording failure must also start clean: the fatal
 '   flag of the earlier run is cleared, and a record fault left armed is
@@ -1232,8 +1232,8 @@ Public Sub TST_CertRecordSkip( _
 '   survived the session. Counting the skip is what lets the certification
 '   verdict report INCOMPLETE rather than quietly reporting PASS.
 '
-'   Recording is inert outside a certification run, so the legacy runners keep
-'   their existing behavior exactly.
+'   Recording is inert outside a certification run, so the interactive runners
+'   keep their existing behavior exactly.
 '
 ' INPUTS
 '   CallerProc
@@ -1277,7 +1277,7 @@ Public Sub TST_CertRecordSkip( _
 '------------------------------------------------------------------------------
 ' LOG SKIP
 '------------------------------------------------------------------------------
-    'Preserve the existing diagnostic line for the legacy runners
+    'Preserve the existing diagnostic line for the interactive runners
         TST_Log CallerProc, "SKIP", Reason
 
 '------------------------------------------------------------------------------
@@ -1994,8 +1994,8 @@ Public Sub TST_CertCaseStart( _
 ' ERROR POLICY
 '   - Does not raise. A start that cannot be stored sets
 '     m_CertRecord.RecordFailed, which forces FAIL | INCOMPLETE.
-'   - Inert outside a certification run, so the legacy runners behave exactly
-'     as they did before cases were recorded.
+'   - Inert outside a certification run, so the interactive runners behave
+'     exactly as they did before cases were recorded.
 '
 ' DEPENDENCIES
 '   - TST_CertRecordEntry
@@ -4619,7 +4619,7 @@ Public Sub TST_CertComposeEvidence( _
 '   2026-11-16 - Added (#50).
 '
 ' UPDATED
-'   2026-11-27
+'   2026-11-28
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
@@ -5857,7 +5857,7 @@ Public Function TST_CertBuildTextReport( _
 '                (#50).
 '
 ' UPDATED
-'   2026-11-27
+'   2026-11-28
 '------------------------------------------------------------------------------
 
 '------------------------------------------------------------------------------
